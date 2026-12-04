@@ -10,6 +10,7 @@ build=$(jq -er --arg id "$runtime" 'first(.runtimes[] | select(.identifier == $i
     exit 1
 }
 echo "build=$build" >> "$GITHUB_OUTPUT"
+command -v tesseract >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install tesseract
 phone=$(xcrun simctl create simyard-reference "$device" "$runtime")
 trap 'xcrun simctl delete "$phone"' EXIT
 mkdir reference
@@ -30,15 +31,25 @@ printf 'xcrun simctl io %q recordVideo --codec=h264 reference/open-settings.mp4\
 xcrun simctl io "$phone" recordVideo --codec=h264 reference/open-settings.mp4 &
 recorder=$!
 sleep 2
-sim launch "$phone" com.apple.Preferences
+sim launch "$phone" com.apple.Preferences &
+launcher=$!
 sleep 8
 kill -INT "$recorder"
 wait "$recorder"
+wait "$launcher"
 sim io "$phone" screenshot reference/settings.png
-sim openurl "$phone" 'App-prefs:root=General'
-sleep 4
-sim io "$phone" screenshot reference/general.png
-swift scripts/ci/reference-screen.swift reference/settings.png 'Settings' 'General'
-swift scripts/ci/reference-screen.swift reference/general.png 'General' 'About'
+# Verify the destination because Settings can accept a URL and remain at its root.
+labels() { tesseract "$1" stdout --psm 11; }
+root=$(labels reference/settings.png)
+grep -Eiq '^[[:space:]]*Settings[[:space:]]*$' <<< "$root" || { echo "$root"; exit 1; }
+for url in 'App-prefs:root=General' 'prefs:root=General' 'settings-navigation://com.apple.Settings.General'; do
+    sim openurl "$phone" "$url" || continue
+    sleep 4
+    sim io "$phone" screenshot reference/general.png
+    general=$(labels reference/general.png)
+    if grep -Eiq '^[[:space:]]*About[[:space:]]*$' <<< "$general"; then break; fi
+    echo "$general"
+done
+grep -Eiq '^[[:space:]]*About[[:space:]]*$' <<< "${general:-}" || { echo "::error::General did not open"; exit 1; }
 jq -n --arg xcode "$(xcodebuild -version)" --arg runtimeBuild "$build" --arg deviceType "$device" \
     --rawfile commands "$commands" '{ $xcode, $runtimeBuild, $deviceType, scale: 3, commands: ($commands | split("\n") | map(select(length > 0))) }' > reference/manifest.json
