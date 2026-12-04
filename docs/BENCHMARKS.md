@@ -1,0 +1,203 @@
+# Stock x86Sim on devbox
+
+2026-12-04. x86Sim v0.10.2,
+iOS 27.2 (24B8117), iPhone 17 Pro, `fidelity high` (1206 × 2622, 3×), Metal on CPU Vulkan.
+devbox runs Debian 13 with kernel 6.12.113, eight Ryzen 7 1700 vCPUs, 9.7 GiB RAM,
+disk-backed swap, ext4 and KSM off. Darling ran in its stock rootless user namespace.
+Stock CPU selection picked Debian's lavapipe (Mesa 25.0.7, LLVM 19.1.7), confirmed in
+`mtlvk-cpu.log`. There was no hub or viewer. x86Sim's 3 GiB minimum available RAM check stayed enabled.
+[x86Sim release](https://github.com/x86sim/x86sim/releases/tag/v0.10.2)
+
+## Disk and runtime setup
+
+Sizes in this section are decimal. Times are elapsed wall clock on devbox.
+
+| Stage | Before (`df -B1 --output=avail /`) | Bytes written | Estimated free at peak | Time |
+| --- | ---: | ---: | ---: | ---: |
+| AppImage download | 29.24 GB | 286,579,192 | 28.95 GB | |
+| Apple runtime download (`curl`, size checked against GDMF) | 27.66 GB | 8,321,499,136 | 19.33 GB | 76.0 s |
+| AEA decryption (bundled `ipsw fw aea`) | 19.33 GB | 8,285,876,731 | 11.04 GB | 13.1 s |
+| Apple Archive extraction (`x86sim runtime aa … extract`) | 19.37 GB | 8,315,434,484 | 11.05 GB | 19.5 s |
+
+The largest pair of files on disk was 16.61 GB (decrypted archive and DMG). The projected low
+point from stage-start `df` minus the measured output size was about 11.04 GB free, or about
+18.4 GB of peak growth from the initial 29.44 GB free. The guard never tripped. The DMG occupies
+8,315,469,824 bytes (`du -B1`). The encrypted download and decrypted archive were removed as
+soon as their successors were verified.
+
+The DMG itself is the read-only compressed runtime image. `apfs-fuse` reads its APFS volume and
+`fuse-overlayfs` provides a small writable layer at the stock `extracted/` path. The overlay holds
+176 symlink repairs (261 total targets checked against `7zz l -slt -ba`) and x86Sim's own writes,
+including the Metal executable it extracts from the dyld cache. It occupied 5.05 MB after
+the first boot (`du -sB1` on `upper/`).
+
+To reproduce, install the pinned release AppImage at
+`~/.local/share/simyard/x86sim/x86sim-0.10.2-x86_64.AppImage` and verify it with the
+release's `SHA256SUMS`. Put `apfs-fuse` and `fuse-overlayfs` on PATH. This run built
+apfs-fuse at `66b86bd` with its pinned lzfse submodule and CMake, and used Debian's
+fuse-overlayfs 1.14-1+b1. Debian
+build dependencies and tools were unpacked from `apt-get download` with `dpkg-deb -x` into
+`~/.local/share/simyard/tools/`. There was no sudo.
+[Pinned apfs-fuse source](https://github.com/sgan81/apfs-fuse/commit/66b86bd525e8cb90f9012543be89b1f092b75cf3)
+
+```sh
+scripts/disk-guard.sh / scripts/prepare-baseline-runtime.sh prepare
+# Reuse the image after unmounting
+scripts/prepare-baseline-runtime.sh mount
+# After all phones and builders stop
+scripts/prepare-baseline-runtime.sh unmount
+```
+
+The plain route would have to hold the 8.32 GB DMG through extraction. The 7-Zip listing
+accounts for 18.18 GB in unique regular files rounded to 4 KiB, before accounting for 231,487
+directories and other filesystem overhead. That is at least 26.50 GB during extraction,
+even with both archives deleted early. About 19.65 GB was available for writes above the
+8 GB floor after installing x86Sim and the helpers. Keeping the DMG as stock fetch does
+would also leave no room for a phone or the translation cache.
+
+## Boot and device size
+
+| Measurement | Result |
+| --- | ---: |
+| Fresh phone, first home frame, no AOT image | 715.7 s |
+| AOT build, two workers, measured with shell `time` | 68.7 s |
+| Same phone, subsequent boot with AOT, first home frame | 128.5 s |
+| Fresh second phone with AOT while the first was idle, first home frame | 561.7 s |
+| AOT image (`stat -c %s` logical, `du -sB1` allocated) | 2.477 GB logical, 1.460 GB allocated |
+| Combined AOT, JIT and builder cache after build (`du -sB1 cache/jc-24B8117`) | 4.848 GB |
+| Device data at first home (`du -sB1` on `var/device-a64-baseline-1`) | 1.497 GB |
+| Darling writable prefix at first home (`du -sB1` on `cache/a64prefix-baseline-1`) | 18.75 MB |
+| Shared JIT cache at first home (`du -sB1` on `cache/jc-24B8117`) | 1.911 GB |
+
+Boot timing runs from `x86sim start baseline-1` to a successful
+`x86sim --phone baseline-1 wait home`, checked against a screenshot. The first boot includes
+Metal extraction and first-use iOS data setup. The first 600-second wait was interrupted by
+the command session and the second wait continued on the same live phone. The screenshot
+at the first home frame still had icon placeholders. Stock AOT maintenance began planning
+late in that boot and was stopped before it built an image. The separate build uses
+`x86sim-aot --device baseline-1 update --workers 2` with the phone stopped.
+The successful build followed a failed start in a mount namespace that hid writable
+access to `/dev/null`. It translated all 153 selected chunks. The first boot fell back
+to stock transient IPC paths in `/run/user/1000` and `/dev/shm`. The AOT run bound these
+paths and `/tmp` to project directories in a private mount namespace. x86Sim reported
+that systemd scopes were unavailable in both runs.
+The AOT reboot reused first-boot device data and the live translation cache, so the two
+boot times include different initialization work.
+
+The CLI accepts the health state `none:` when SimulatorHID is absent. The pool also accepts
+that state if the phone is running, at home, and SpringBoard answers. No readiness override
+was needed. Pool behavior was checked in source.
+[CLI wait](https://github.com/x86sim/x86sim/blob/v0.10.2/tools/launcher/core/src/framecheck.rs)
+[Pool readiness](https://github.com/x86sim/x86sim/blob/v0.10.2/tools/launcher/core/src/pool.rs)
+
+## Idle home screen with AOT
+
+After two minutes without a viewer, one phone used **1,189 MiB PSS across 61 processes**
+including the GPU helper. Sum `Pss:` from `/proc/PID/smaps_rollup` for the phone's
+`darlingserver` and its descendants. Include the `mtlvk` process whose socket matches
+`X86SIM_MTLVK_SOCKET` in the server's environment. Count a shared GPU helper once across
+both phones.
+
+| Process | PSS (MiB) |
+| --- | ---: |
+| mtlvk | 457.0 |
+| SpringBoard | 159.1 |
+| backboardd | 61.0 |
+| MercuryPosterExtension | 51.9 |
+| iconservicesagent | 31.1 |
+| darlingserver | 27.1 |
+| homed | 25.4 |
+| itunescloudd | 23.1 |
+| assistantd | 22.5 |
+| InputUI | 22.1 |
+
+With two phones at home the same PSS method measured **2,885 MiB across 136
+distinct processes**, an increase of **1,712 MiB** from the 1,173 MiB snapshot
+immediately before starting phone 2. Phone 1 had 50 processes using 201 MiB,
+phone 2 had 85 using 1,940 MiB, and the shared `mtlvk` helper used 743 MiB.
+Two minutes after reaching home, the fresh second phone was still preparing
+wallpapers. The sample therefore includes that first-use work. The memory
+reserve stayed above 1.5 GiB. System-wide swap in use grew by 1.60 GiB
+between the pre-boot and paired snapshots.
+
+| Next nine processes by PSS with both phones running | PSS (MiB) |
+| --- | ---: |
+| RhizomePoster | 443.7 |
+| RhizomePoster | 208.6 |
+| KaleidoscopePoster | 124.4 |
+| SpringBoard | 120.5 |
+| KaleidoscopePoster | 98.7 |
+| ExtragalacticPoster | 97.8 |
+| MTLCompilerService | 95.0 |
+| backboardd | 86.6 |
+| MercuryPosterExtension | 43.7 |
+
+Over 60 seconds the phone used **4.88 CPU seconds**, or 8.1% of one core. The sample
+added changes in `utime + stime` from `/proc/PID/stat` once per second and divided
+by `getconf CLK_TCK`. Processes that start and exit between polls may be missed.
+SpringBoard used 1.73 s, darlingserver 1.15 s, mldr 0.24 s, backboardd 0.23 s,
+locationd 0.20 s and mtlvk 0.03 s.
+
+**The phone can render unwatched.** A read-only sample of the ring header showed
+one render submit and one published frame across the minute, with its reader deadline
+expired throughout. Read the little-endian counters at byte 32 (sequence), 48
+(reader deadline), 192 (submits) and 216 (copies) without changing the deadline.
+The source checks reader demand after a present. Gating earlier could save work on
+unwatched animations. At the settled home screen there was little rendering left to save.
+
+## Capture
+
+`x86sim --phone baseline-1 screenshot home.png` captured the settled home screen at
+1206 × 2622. Stock `io recordVideo --secs 10` selected NVENC from FFmpeg's compiled
+encoder list and failed to load `libcuda.so.1`. A local FFmpeg wrapper removed
+`*_nvenc` entries from the encoder listing so x86Sim selected its built-in
+software path (`libx264`). The recorder ran with `--fps 30` at native size.
+
+With the bridge-backed Settings launch refused, the first usable recording was idle.
+`ffprobe -count_frames -show_entries stream=codec_name,width,height,avg_frame_rate,duration,nb_read_frames`
+reported 298 H.264 frames at 30 fps over 9.933 s. No new frame was published during
+capture. Over the overlapping 11 s process sample, the phone used 0.97 CPU seconds.
+The recorder and FFmpeg used 31.57 CPU seconds over 10.67 s wall time (`time`).
+
+The stock LaunchServices route `x86sim --phone baseline-1 openurl 'ls App-prefs:root=General'`
+opened Settings without the Bridge. A follow-up after waking Settings issued URLs for
+Accessibility and General during recording. Settings stayed on its main page while
+icons filled in. The file contains 292 frames at 30 fps over 9.733 s; the ring
+published six new sequences with five pixel copies during the 11 s sample.
+The phone used 17.03 CPU seconds, including 3.56 s in mtlvk and 2.06 s in Settings.
+The recorder and FFmpeg used 21.32 CPU seconds over 10.97 s wall time.
+The recording stress of a continuous scroll remains unmeasured.
+
+## What stock already does
+
+| Already in x86Sim v0.10.2 | Still open for simyard |
+| --- | --- |
+| Read-only AOT code shared across phones, live JIT for uncovered code, idle trimming of clean file-backed pages. | Measure steady-state incremental RAM after fresh-phone wallpaper setup finishes. |
+| Device pool, on-disk saved states, reflink copies on supported filesystems and KSM opt-in. | Share more device storage on ext4. Saved states copy data, without live process checkpointing. |
+| The framebuffer ring suppresses redundant copies and delays publishing with no reader (one new publish per second at most by default). | Gate drawing before the GPU submits work. The ring's reader flag controls publication after the compositor has rendered. |
+
+Default `A64_JOBS=std` combines the iOS `MIN` and `UI` lists, host jobs, and device
+feature defaults. Typical jobs include SpringBoard, backboardd, sleepd, preferences,
+LaunchServices, RunningBoard, notification and log daemons, and x86Sim's iosurfaced,
+metalhostd and openurl. There were 123 generated service plists in the device's
+`LaunchDaemons/`, including on-demand jobs. SimulatorHID and its indigohid job were absent.
+The stock `std` profile also suppressed home-screen widgets. This baseline measures that
+profile with native rendering and effects enabled.
+[Boot job profiles](https://github.com/x86sim/x86sim/blob/v0.10.2/tools/launcher/core/src/boot/jobs.rs)
+[Frame publication](https://github.com/x86sim/x86sim/blob/v0.10.2/host/simfb/simfb.c)
+
+## What this means
+
+Start with a thin layer over pinned x86Sim releases. The read-only 8.32 GB DMG
+fits devbox with a small writable layer, and stock already provides shared AOT
+code, GPU helper sharing and a device pool. The GPU helper used about 38% of
+one idle phone's PSS. SpringBoard and Darling accounted for most idle CPU.
+That favors measuring GPU memory and animated workloads before replacing the
+runner. The current disk and startup costs are in the runtime image, translation
+cache, and first-use iOS state. Keep the compressed runtime path and address
+input setup and CPU-only recording as release integration work.
+
+After shutdown and unmounting, devbox had **9.97 GB free** (`df -B1 --output=avail /`).
+The AppImage, DMG, overlay and 6.13 GB translation cache stayed under
+`~/.local/share/simyard/`. The stopped device directories occupied about 1.51 GB
+and 1.59 GB. The PNG and MP4 files are in `~/.local/share/simyard/baseline/`.
