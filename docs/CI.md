@@ -21,7 +21,7 @@ Boot-smoke restores only the already-compressed DMG (about 8.3 GB) with an exact
 
 The free arm64 `xcode-27` runner ships Xcode 27.2 and the iOS 27.2 simulator. The job creates an iPhone 17 Pro, preserves the default appearance and fixes the status bar. The artifact includes three native PNGs, a Settings launch movie and a command manifest. [Runner inventory](https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-arm64-Readme.md).
 
-Run `gh run download RUN_ID -n fidelity-reference-BUILD -D reference`. On a prepared Linux host, run `scripts/fidelity-capture.sh candidate BUILD` and `node scripts/fidelity-compare.ts reference candidate`. The table and `candidate/report.json` report RGB pixel differences and FFmpeg SSIM. Defaults allow a 4-level per-channel tolerance, at most 1% differing pixels and SSIM of at least 0.99. Use `--mask-clock` to exclude the clock area from the pixel count and obscure it in both SSIM inputs.
+The job waits out transient state first (the "Optimizing Search and Siri" row, blank widgets) and records the outcome in `manifest.json`. How to download, capture on Linux and compare is in [FIDELITY.md](FIDELITY.md).
 
 ## Sample app
 
