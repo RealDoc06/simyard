@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import {
 	animation,
+	blurFrames,
 	differentShare,
 	parseSsim,
 	parseSsimFrames,
@@ -59,4 +60,16 @@ it("rates a sharp edge above a blurred one", () => {
 			soft[y * 5 + x] = x * 60;
 		}
 	expect(sharpness(edge, 5)).toBeGreaterThan(sharpness(soft, 5));
+});
+it("counts softened animation frames but not black ones", () => {
+	const edge = new Uint8Array(25),
+		soft = new Uint8Array(25),
+		black = new Uint8Array(25);
+	for (let y = 0; y < 5; y++)
+		for (let x = 0; x < 5; x++) {
+			edge[y * 5 + x] = x < 2 ? 40 : 255;
+			soft[y * 5 + x] = 100 + x * 10;
+		}
+	const frames = [edge, soft, black, edge];
+	expect(blurFrames(frames, { start: 1, end: 3 }, 5)).toBe(1);
 });

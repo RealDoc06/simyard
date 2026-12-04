@@ -55,7 +55,7 @@ darkest() {
 mkdir -p "$out"
 native status_bar override --time 9:41 --wifiBars 3 --cellularBars 4 --batteryState charged --batteryLevel 100 > /dev/null
 # The same simulated location as the reference (Apple Park), for the Maps widget.
-native location start 37.3349,-122.0090 > /dev/null
+native location set 37.3349,-122.0090 > /dev/null
 # Wait out "Optimizing Search and Siri" in Settings, as the reference does; then leave Settings warm at Home.
 start=$SECONDS
 while :; do
@@ -97,7 +97,7 @@ if ! grep -Fq '"General"' <<< "$screen" || grep -Fq '"About"' <<< "$screen"; the
     exit 1
 fi
 stable_shot "$out/settings.png"
-native tap '"General"' > /dev/null
+native tap id:com.apple.settings.general > /dev/null
 for attempt in {1..45}; do
     screen | grep -Fq '"About"' && break
     sleep 1

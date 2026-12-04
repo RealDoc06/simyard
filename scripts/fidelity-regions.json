@@ -12,6 +12,11 @@
 			},
 			"masks": [
 				{
+					"name": "maps-widget",
+					"rect": [75, 270, 492, 490],
+					"why": "shows the map around the phone's region, which follows the host's network location, not the simulated one"
+				},
+				{
 					"name": "calendar-icon",
 					"rect": [84, 864, 204, 204],
 					"why": "shows today's weekday and date"
@@ -43,6 +48,11 @@
 	"videos": {
 		"open-settings.mp4": {
 			"masks": [
+				{
+					"name": "maps-widget",
+					"rect": [75, 270, 492, 490],
+					"why": "shows the map around the phone's region, which follows the host's network location, not the simulated one"
+				},
 				{
 					"name": "calendar-icon",
 					"rect": [84, 864, 204, 204],

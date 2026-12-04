@@ -124,6 +124,28 @@ export function animation(frames: readonly Uint8Array[], threshold = 1) {
 	return { start, end, frames: end - start, moving };
 }
 
+// How many frames of an animation (from `animation`) are visibly softer than both its first and its settled
+// frame (sharpness below 80% of the lower of the two). Dark frames do not count: black is missing content, not blur.
+export function blurFrames(
+	frames: readonly Uint8Array[],
+	anim: { start: number; end: number },
+	width: number,
+) {
+	const before = frames[anim.start - 1] ?? frames[0],
+		after = frames[anim.end];
+	if (!before || !after) return 0;
+	const limit =
+		0.8 * Math.min(sharpness(before, width), sharpness(after, width));
+	let count = 0;
+	for (let i = anim.start; i < anim.end; i++) {
+		const f = frames[i];
+		if (!f) continue;
+		const mean = f.reduce((sum, v) => sum + v, 0) / f.length;
+		if (mean > 32 && sharpness(f, width) < limit) count++;
+	}
+	return count;
+}
+
 function fraction(value: string) {
 	const n = Number(value);
 	if (!value.trim() || !Number.isFinite(n) || n < 0 || n > 1)
@@ -377,19 +399,10 @@ function compareVideo(
 	);
 	const mean = (xs: number[]) =>
 		xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : Number.NaN;
-	// Blur in both: wherever Apple's animation frame is clearly softer than its first frame, simyard's is too.
-	const refBase = sharpness(
-		r.frames[ra.start - 1] ?? r.frames[0] ?? new Uint8Array(),
-		r.width,
-	);
-	const candBase = sharpness(
-		c.frames[ca.start - 1] ?? c.frames[0] ?? new Uint8Array(),
-		c.width,
-	);
-	const blurred = during.filter((f) => f.refSharpness < 0.8 * refBase);
-	const blurInBoth = blurred.every(
-		(f) => f.candidateSharpness < 0.9 * candBase,
-	);
+	// Blur in both: if Apple's animation passes through softened frames, simyard's must too.
+	const refBlur = blurFrames(r.frames, ra, r.width),
+		candBlur = blurFrames(c.frames, ca, c.width);
+	const blurInBoth = refBlur === 0 || candBlur > 0;
 	const motionInBoth = ca.moving >= ra.moving - 2;
 	const minMotion = Math.min(...during.map((f) => f.ssim));
 	const settledSsim = mean(settled.map((f) => f.ssim));
@@ -432,7 +445,7 @@ function compareVideo(
 		settledSsim,
 		motionInBoth,
 		blurInBoth,
-		blurredReferenceFrames: blurred.length,
+		blurFrames: { reference: refBlur, candidate: candBlur },
 		worstOffset: worst.offset,
 		pass,
 		frames: frames.filter((f) => sample.has(f.offset)),

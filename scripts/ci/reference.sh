@@ -62,7 +62,8 @@ darkest() {
 # both out (bounded) so the reference shows the settled phone, and record the outcome in the manifest.
 settle_start=$SECONDS
 optimizing=true
-while (( SECONDS - settle_start < 900 )); do
+# Each round relaunches Settings; the loop always ends with Settings launched, so it is warm for the recording.
+while :; do
     sim launch "$phone" com.apple.Preferences
     sleep 5
     stable_shot "$RUNNER_TEMP/warm.png"
@@ -71,6 +72,7 @@ while (( SECONDS - settle_start < 900 )); do
         optimizing=false
         break
     fi
+    (( SECONDS - settle_start < 600 )) || break
     sim terminate "$phone" com.apple.Preferences || true
     sleep 30
 done
