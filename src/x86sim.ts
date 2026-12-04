@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { type } from "arktype";
+import { scheduleIdleFreeze, thawPhone } from "./freeze.ts";
 import { parseUpstreamPins } from "./upstream.ts";
 
 // Everything simyard keeps on disk: x86Sim, its data, Apple's runtimes, caches.
@@ -48,15 +49,25 @@ const env = {
 // environment (setup: the Apple sign-in at a terminal, toolchain installs, builds with a relocated toolchain).
 export const appImageCommand = { file: appImage, env } as const;
 
+function phoneArg(args: readonly string[]): string | undefined {
+	const flagIdx = args.indexOf("--phone");
+	if (flagIdx >= 0 && args[flagIdx + 1]) return args[flagIdx + 1];
+	if (args[0] === "stop" && args[1]) return args[1];
+	return undefined;
+}
+
 // Runs one of the AppImage's tools and returns its stdout. `tool` is "x86sim" (devices, apps, screen) or "aot"
 // (x86sim-aot: start, stop and status of phones). Throws with x86Sim's stderr when the command fails.
 export async function run(tool: "x86sim" | "aot", args: readonly string[]) {
 	await mkdir(env.TMPDIR, { recursive: true });
+	const target = tool === "x86sim" ? phoneArg(args) : undefined;
+	if (target) await thawPhone(target);
 	try {
 		const { stdout } = await promisify(execFile)(appImage, [tool, ...args], {
 			env,
 			maxBuffer: 64 * 1024 * 1024,
 		});
+		if (target && args[0] !== "stop") await scheduleIdleFreeze(target);
 		return stdout;
 	} catch (error) {
 		const e = error as { stderr?: string; message: string };
@@ -180,6 +191,7 @@ export function deviceUrl(url: string) {
 
 // The AppImage shell sets the same runtime environment as its CLI.
 export async function record(phone: string, path?: string) {
+	await thawPhone(phone);
 	const dir = join(home, "recordings");
 	await mkdir(dir, { recursive: true, mode: 0o700 });
 	const worker = fileURLToPath(new URL("./record.ts", import.meta.url));
@@ -198,6 +210,7 @@ export async function record(phone: string, path?: string) {
 	const { stdout } = await promisify(execFile)(appImage, args, {
 		env: { ...env, SHELL: "/bin/sh" },
 	});
+	if (!path) await scheduleIdleFreeze(phone);
 	return JSON.parse(stdout) as unknown;
 }
 
@@ -259,6 +272,8 @@ export async function mountRuntime(version: string, build: string) {
 
 // Upstream's MCP tools preserve literal text and return the settled screen with the action.
 export async function agentAction(name: string, args: Record<string, unknown>) {
+	const target = typeof args.phone === "string" ? args.phone : undefined;
+	if (target) await thawPhone(target);
 	const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
 	const { StdioClientTransport } = await import(
 		"@modelcontextprotocol/sdk/client/stdio.js"
@@ -287,6 +302,7 @@ export async function agentAction(name: string, args: Record<string, unknown>) {
 			data.structuredContent?.text ??
 			data.content.map((c) => c.text).join("\n");
 		if (data.isError) throw new Error(message);
+		if (target) await scheduleIdleFreeze(target);
 		return message;
 	} finally {
 		await client.close();
