@@ -50,11 +50,14 @@ Details behind item 1:
   1.3 s, first take on a cold machine about 11 min (pool template plus first boot), Settings launch with the
   screen that follows 22 to 27 s, native-size PNG and 30 fps MP4.
   Not yet checked: tap, type, swipe, scroll and app install. They need Apple's parts from Xcode (see blocker).
+- iOS 27.3 beta 2 (24C5049d), the newest runtime Apple offers, boots to the home screen on stock x86Sim
+  v0.10.2 with placement and AOT generated locally: first boot 702 s, AOT boot 115 s, 1,109 MiB idle.
+  `scripts/runtime.sh install|mount|unmount|rm BUILD` installs any iOS runtime straight from Apple.
 - Swift 6.4.2 toolchain under `~/.local/share/simyard/x86sim/dev`.
 
 ## In progress
-- Boot of iOS 27.3 beta 2 with a generic `scripts/runtime.sh` (GPT Sol).
-- Next: xtool build, then, once Xcode is downloaded, input and app builds (milestone 4).
+- xtool and the rest of the app toolchain are building (`x86sim dev setup toolchain`).
+- Next, once Xcode is downloaded: input check, sample SwiftUI app and a real Xcode project (milestone 4).
 - Later: make the cold take and the action round trip faster (each action starts x86Sim's own MCP server once).
 
 ## Notes
@@ -65,8 +68,6 @@ Details behind item 1:
   1.19 GB per idle phone, 8% of one core at idle, 30 fps recording at native size. agent-sim's published
   12 to 30 s boots were on faster hosts. Boot time and idle CPU are the first things to attack; warm pools
   hide boot time.
-- **iOS 27.3 beta.** x86Sim v0.10.2 ships placement tables and training profiles for 27.0, 27.1 and 27.2 only.
-  The baseline uses 27.2. Booting 27.3 beta 2 (requirement 6) is a follow-up once the baseline works.
 - **boot-smoke, sample-app, release workflows** come with milestones 2 to 4: they need a phone that boots on a
   runner (14 GB disk class, 10 GB cache) and that depends on the compressed runtime image.
 - **iPadOS.** Apple ships one iOS simulator runtime that serves both iPhone and iPad. There is no separate iPadOS
@@ -78,8 +79,9 @@ Details behind item 1:
 
 - **Apple sign-in.** Automated with x86Sim's own `account login --password-file` and the code on stdin.
   The credentials go through T3 Code's private prompt, never through chat or the repo. The session is a 0600
-  file under `~/.local/share/simyard/x86sim/xdg-config`. Apple ends web sessions after about a day; signing in
-  again needs the password only.
+  file under `~/.local/share/simyard/x86sim/xdg-config`. Apple ended the first web session within two hours;
+  signing in again needs the password only (no code until 2027-01-03), so the password prompt comes once more
+  right before the Xcode download.
 
 - **Device panel (milestone 5), studied read-only on 2026-12-04.** A fake `xcrun simctl` cannot work: T3 Code's
   local host, its SSH host probe and the `agent-device` daemon each refuse anything that is not macOS, and the
