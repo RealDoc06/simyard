@@ -10,17 +10,7 @@ build=$(jq -er --arg id "$runtime" 'first(.runtimes[] | select(.identifier == $i
     exit 1
 }
 echo "build=$build" >> "$GITHUB_OUTPUT"
-# simctl captures the screen but has no tap command. AXe supplies that one input.
-axe_dir="$RUNNER_TEMP/axe"
-mkdir "$axe_dir"
-archive="$axe_dir/axe.tgz"
-curl -fsSL --retry 2 -o "$archive" https://github.com/cameroncooke/AXe/releases/download/v2.2.0/AXe-macOS-v2.2.0-universal.tar.gz
-echo "456772eeec29cc3a4bcdf7f8fa46dfea39aa5e21350feea027e7e7c2f1c76922  $archive" | shasum -a 256 -c -
-tar xzf "$archive" -C "$axe_dir"
-axe=$(find "$axe_dir" -type f -name axe | head -1)
-test -x "$axe"
-HOMEBREW_NO_AUTO_UPDATE=1 brew install tesseract ffmpeg
-open -g /Applications/Xcode_27.2.app/Contents/Applications/DeviceHub.app
+HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen ffmpeg
 phone=$(xcrun simctl create simyard-reference "$device" "$runtime")
 trap 'xcrun simctl delete "$phone"' EXIT
 mkdir reference
@@ -59,18 +49,28 @@ wait "$recorder"
 ffmpeg -v error -i "$raw" -t 10 -c copy reference/open-settings.mp4
 printf 'ffmpeg -i %q -t 10 -c copy reference/open-settings.mp4\n' "$raw" >> "$commands"
 sim io "$phone" screenshot reference/settings.png
-# Tesseract reports pixels. AXe takes points on the 3x display.
-coords=$(tesseract reference/settings.png stdout --psm 11 tsv |
-    awk -F '\t' '$12 == "General" {printf "%d %d", ($7+$9/2)/3, ($8+$10/2)/3; found=1} END {exit !found}')
-read -r x y <<< "$coords"
-printf 'axe tap -x %s -y %s --udid %q\n' "$x" "$y" "$phone" >> "$commands"
-"$axe" tap -x "$x" -y "$y" --udid "$phone"
-for attempt in {1..5}; do
-    sleep 3
-    sim io "$phone" screenshot reference/general.png
-    labels=$(tesseract reference/general.png stdout --psm 11)
-    if grep -Eiq '^[[:space:]]*About[[:space:]]*$' <<< "$labels"; then break; fi
+# simctl has no tap command. XCTest taps the named row and holds the screen
+# until simctl has captured it on the very same simulator.
+project="$RUNNER_TEMP/reference-ui"
+cp -R scripts/ci/reference-ui "$project"
+xcodegen generate --spec "$project/project.yml"
+printf 'XCTest General.testOpenGeneral (tap General, wait for About)\n' >> "$commands"
+xcodebuild -quiet -project "$project/Reference.xcodeproj" -scheme Reference \
+    -destination "id=$phone" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO test &
+tests=$!
+data="$HOME/Library/Developer/CoreSimulator/Devices/$phone/data"
+captured=false
+while kill -0 "$tests" 2>/dev/null; do
+    for marker in "$data"/Containers/Data/Application/*/tmp/simyard-general-ready; do
+        [[ -f "$marker" ]] || continue
+        sim io "$phone" screenshot reference/general.png
+        rm "$marker"
+        captured=true
+        break 2
+    done
+    sleep 1
 done
-grep -Eiq '^[[:space:]]*About[[:space:]]*$' <<< "$labels" || { echo "$labels"; exit 1; }
+wait "$tests"
+[[ $captured == true ]]
 jq -n --arg xcode "$(xcodebuild -version)" --arg runtimeBuild "$build" --arg deviceType "$device" \
     --rawfile commands "$commands" '{ $xcode, $runtimeBuild, $deviceType, scale: 3, commands: ($commands | split("\n") | map(select(length > 0))) }' > reference/manifest.json
