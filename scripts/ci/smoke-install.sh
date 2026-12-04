@@ -21,3 +21,5 @@ gh release download "$tag" -R "$repo" -p "$app" -p SHA256SUMS -D "$base"
 cd "$base"
 awk -v app="$app" '$2 == app || $2 == "*"app' SHA256SUMS | sha256sum -c -
 chmod +x "$app"
+# Populate the release payload and bundled 7zz even on a DMG cache hit.
+X86SIM_DATA="$base/data" X86SIM_CACHE="$base/cache" "./$app" version
