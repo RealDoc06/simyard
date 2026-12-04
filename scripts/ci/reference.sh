@@ -35,6 +35,8 @@ sim() {
 sim boot "$phone"
 sim bootstatus "$phone" -b
 sim status_bar "$phone" override --time 9:41 --wifiBars 3 --cellularBars 4 --batteryState charged --batteryLevel 100
+# The Maps widget shows the area around the phone: pin it to one place on both sides (Apple Park).
+sim location "$phone" set 37.3349,-122.0090
 # simctl's screenshot once the screen has stopped changing: two captures two seconds apart with equal pixels.
 stable_shot() {
     local prev='' sum

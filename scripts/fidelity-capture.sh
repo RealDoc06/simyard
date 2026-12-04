@@ -13,9 +13,19 @@ else
     phone=$(bin/simyard take --model 'iPhone 17 Pro' --runtime 27.2 --json | jq -er .phone)
     trap 'bin/simyard release --phone "$phone"' EXIT
 fi
-# x86Sim's CLI on this device, through simyard's pinned AppImage environment.
-native() {
-    node --input-type=module -e 'import {run} from "./src/x86sim.ts";process.stdout.write(await run("x86sim",process.argv.slice(1)))' -- --phone "$phone" "$@"
+# x86Sim's tools (x86sim, aot) through simyard's pinned AppImage environment; native runs x86sim on this device.
+x86() {
+    node --input-type=module -e 'import {run} from "./src/x86sim.ts";process.stdout.write(await run(process.argv[1],process.argv.slice(2)))' -- "$@"
+}
+native() { x86 x86sim --phone "$phone" "$@"; }
+# The accessibility screen. Retried: a busy process on screen (the wallpaper's poster renderer on a phone with
+# the live wallpaper) can miss x86Sim's 6 s answer window.
+screen() {
+    for attempt in {1..10}; do
+        native snapshot 2> /dev/null && return 0
+        sleep 3
+    done
+    native snapshot
 }
 # simyard's screenshot (no Dynamic Island, as simctl) and recorder, for pool phones and other devices alike.
 shot() {
@@ -44,21 +54,23 @@ darkest() {
 }
 mkdir -p "$out"
 native status_bar override --time 9:41 --wifiBars 3 --cellularBars 4 --batteryState charged --batteryLevel 100 > /dev/null
+# The same simulated location as the reference (Apple Park), for the Maps widget.
+native location start 37.3349,-122.0090 > /dev/null
 # Wait out "Optimizing Search and Siri" in Settings, as the reference does; then leave Settings warm at Home.
 start=$SECONDS
 while :; do
     native launch com.apple.Preferences > /dev/null
     native wait app 90 > /dev/null
     sleep 5
-    screen=$(native snapshot)
+    screen=$(screen)
     grep -Fq '"General"' <<< "$screen" && ! grep -Fq 'Optimizing' <<< "$screen" && break
     (( SECONDS - start < 900 )) || { echo "Settings still shows Optimizing after 15 min" >&2; exit 1; }
     sleep 30
 done
 native home > /dev/null
 native wait home 90 > /dev/null
-# Widgets, when the device has them, draw some time after Home appears.
-if [[ -n "$(native snapshot | grep -E 'widget|Widget' || true)" ]]; then
+# Widgets, when the device has x86Sim's widgets feature on, draw some time after Home appears.
+if [[ $(x86 aot --device "$(x86 x86sim device path "$phone")" features get widgets) == on* ]]; then
     start=$SECONDS
     while :; do
         stable_shot "$out/home.png"
@@ -72,10 +84,14 @@ stable_shot "$out/home.png"
 # The same launch as the reference recording: Settings warm, opened by its URL scheme.
 record "$out/open-settings.mp4"
 sleep 1
-native open 'App-prefs:' > /dev/null || native openurl 'App-prefs:' > /dev/null
-sleep 12
+# Under load the first open can time out inside the phone (POSIX error 60); it is sent again until Settings shows.
+for attempt in 1 2 3; do
+    native open 'App-prefs:' > /dev/null || true
+    sleep 12
+    screen=$(screen)
+    grep -Fq '"General"' <<< "$screen" && break
+done
 record
-screen=$(native snapshot)
 if ! grep -Fq '"General"' <<< "$screen" || grep -Fq '"About"' <<< "$screen"; then
     echo "Expected the Settings root before capturing settings.png" >&2
     exit 1
@@ -83,8 +99,8 @@ fi
 stable_shot "$out/settings.png"
 native tap '"General"' > /dev/null
 for attempt in {1..45}; do
-    native snapshot | grep -Fq '"About"' && break
+    screen | grep -Fq '"About"' && break
     sleep 1
 done
-native snapshot | grep -Fq '"About"'
+screen | grep -Fq '"About"'
 stable_shot "$out/general.png"
