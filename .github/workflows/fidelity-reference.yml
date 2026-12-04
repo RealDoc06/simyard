@@ -1,0 +1,29 @@
+name: fidelity-reference
+on:
+  workflow_dispatch:
+  push:
+    branches: [t3/add-simulator-ci-workflows]
+    paths: ['scripts/ci/reference*', '.github/workflows/fidelity-reference.yml']
+permissions:
+  contents: read
+concurrency:
+  group: fidelity-reference-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  capture:
+    runs-on: xcode-27
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash scripts/ci/reference.sh
+        id: capture
+      - uses: actions/upload-artifact@v7
+        with:
+          name: fidelity-reference-${{ steps.capture.outputs.build }}
+          path: |
+            reference/home.png
+            reference/settings.png
+            reference/general.png
+            reference/open-settings.mp4
+            reference/manifest.json
+          if-no-files-found: error
