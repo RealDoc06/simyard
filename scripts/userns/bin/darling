@@ -1,0 +1,20 @@
+#!/bin/sh
+# Stock Darling keeps a mount namespace per build. Give each mounted runtime its
+# own holder so a newly mounted image is visible without restarting other phones.
+set -eu
+prefix=${DPREFIX:-}
+prefix=${prefix##*/}
+case $prefix in
+    a64prefix-*)
+        device="$X86SIM_ROOT/var/device-a64-${prefix#a64prefix-}"
+        if [ -f "$device/runtime" ]; then
+            runtime=$(cat "$device/runtime")
+            root="$X86SIM_ROOT/runtimes/$runtime/RuntimeRoot"
+            if [ -d "$root" ]; then
+                mount=$(stat -Lc %d "$root")
+                export X86SIM_SCRATCH="$X86SIM_SCRATCH/simyard-userns/$runtime-$mount"
+            fi
+        fi
+        ;;
+esac
+exec "$X86SIM_ROOT/darling-prefix/bin/darling" "$@"

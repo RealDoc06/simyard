@@ -2,7 +2,7 @@
 
 Lightweight, headless iOS and iPadOS simulators on plain x86-64 Linux, made for coding agents. No Mac.
 
-> **Status: early.** `simyard ls` works; phones are booted with x86Sim directly for now. Progress is tracked in [docs/STATUS.md](docs/STATUS.md).
+> **Status: early.** `simyard ls` works; the CLI and stdio MCP server expose the pinned x86Sim device tools. Progress is tracked in [docs/STATUS.md](docs/STATUS.md).
 
 ## What it will do
 
@@ -33,6 +33,32 @@ phones. By default it shows installed runtimes plus the newest beta and the newe
 every runtime Apple offers, `--json` prints the same data for scripts. Apple's list is read from this repo's
 daily `runtimes.json` and cached for offline use. Files live under `SIMYARD_HOME` (default
 `~/.local/share/simyard`).
+
+### Lease a device
+
+`simyard take` leases an iPhone 17 Pro on the newest installed runtime. The first call boots a pool template and a phone. Later calls reuse booted phones. Choose a runtime by version or build and a model by its x86Sim name, for example:
+
+```sh
+simyard take --runtime 24B8117 --model "iPad Pro 11-inch (M5)" --phone tablet
+simyard screen --phone tablet
+simyard release --phone tablet
+```
+
+The optional name is a lease alias. Device actions also accept an explicit x86Sim device name. With one lease, omit `--phone`. x86Sim leases expire after 30 minutes. Release returns the device to the warm pool with x86Sim's app reset. On devbox, `take` mounts the selected image with `scripts/runtime.sh mount BUILD` when that script is present. The baseline image also supports the original mount script.
+
+### Read and interact
+
+`screen` prints accessibility text with element refs. `tap --ref @e3` or `tap --x 25 --y 90` taps in screen points. Use `type --text "Hello"`, `swipe --direction left`, or `scroll --direction down --amount 1`. Each action returns the settled screen. Input needs Apple's simulator host components.
+
+### Apps and logs
+
+Use `install --path Example.app` (or an IPA), `launch --bundle com.apple.Preferences`, `open_url --url 'App-prefs:root=General'`, and `terminate --bundle com.apple.Preferences`. With CoreSimulatorBridge unavailable, Settings uses its URL scheme and termination stops the app's UIKit job with the guest's launchctl. `logs` lists job logs. `logs --bundle com.example.App --lines 50` reads recent app output.
+
+### Screenshots, recordings and MCP
+
+`screenshot --path screen.png` saves a native-size frame. `record_start --path session.mp4` starts a native-size H.264 recording at 30 fps. `record_stop` finalizes the file. The recorder ends automatically after five minutes. Release finalizes an outstanding recording.
+
+Start an MCP stdio client with command `/absolute/path/to/bin/simyard` and argument `mcp`. The 16 tools match the CLI commands with a `simyard_` prefix. Screenshots return PNG image content. Use a client timeout of 45 minutes for first-time provisioning. CLI commands accept `--json` and `--help`.
 
 ## Built on
 

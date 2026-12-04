@@ -16,8 +16,10 @@
 		"test": "vitest run"
 	},
 	"dependencies": {
+		"@modelcontextprotocol/sdk": "^1.32.2",
 		"arktype": "^3.0.1",
-		"plist": "^5.1.2"
+		"plist": "^5.1.2",
+		"zod": "^4.6.7"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "^2.6.9",

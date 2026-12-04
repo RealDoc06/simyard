@@ -1,9 +1,11 @@
 // The one place that knows how to call the pinned x86Sim release. CLI commands and the MCP server read devices
 // and runtimes through the functions below and never build x86Sim paths or environments themselves.
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { type } from "arktype";
 import { parseUpstreamPins } from "./upstream.ts";
@@ -21,12 +23,22 @@ const version = pins.x86sim.release.replace(/^v/, "");
 const appImage = join(home, "x86sim", `x86sim-${version}-x86_64.AppImage`);
 const data = join(home, "x86sim", "data");
 
+const scripts = fileURLToPath(new URL("../scripts/", import.meta.url));
+const systemPath = process.env.PATH ?? "/usr/bin:/bin";
 const env = {
 	...process.env,
 	X86SIM_DATA: data,
+	X86SIM_DEV_HOME: join(home, "x86sim", "dev"),
+	PATH: [
+		...(existsSync("/dev/nvidiactl") ? [] : [join(scripts, "cpu-ffmpeg")]),
+		systemPath,
+		join(home, "tools", "apfs-build"),
+		join(home, "tools/debian/usr/bin"),
+	].join(":"),
 	X86SIM_CACHE: join(home, "x86sim", "cache"),
 	X86SIM_APPLESIM: join(data, "applesim"),
 	X86SIM_DARLING_MODE: "userns",
+	X86SIM_PREFIX: join(scripts, "userns"),
 	TMPDIR: join(home, "tmp"),
 	XDG_CONFIG_HOME: join(home, "x86sim", "xdg-config"),
 	XDG_CACHE_HOME: join(home, "x86sim", "xdg-cache"),
@@ -69,6 +81,7 @@ const Status = type({
 	model: "string",
 	// "off" | "starting" | "running" | "stopping" | "unresponsive"
 	state: "string",
+	"input?": "string | null",
 	// PSS of the phone's own processes, without the GPU helper
 	memory_mb: "number",
 	// PSS of the GPU helper (mtlvk), shared by `gpu_shared_by` running phones
@@ -96,6 +109,7 @@ export async function phones() {
 				model: s.model,
 				build: parseRuntimeDir(dir)?.build,
 				running: s.state !== "off",
+				input: s.input,
 				processes: s.processes,
 				// The shared GPU helper split evenly, so a sum over phones counts it once.
 				memoryMB:
@@ -104,4 +118,148 @@ export async function phones() {
 			};
 		}),
 	);
+}
+
+// The recorder runs after AppRun has selected and exported the matching release payload.
+export function spawnRecorder(phone: string, path: string, logFd: number) {
+	const app = process.env.X86SIM_APP;
+	if (!app) throw new Error("Missing AppImage environment");
+	return spawn(
+		join(app, "tools/launcher/target/release/x86sim"),
+		[
+			"--phone",
+			phone,
+			"io",
+			"recordVideo",
+			"--fps",
+			"30",
+			"--secs",
+			"300",
+			path,
+		],
+		{ detached: true, stdio: ["ignore", logFd, logFd] },
+	);
+}
+
+export function deviceUrl(url: string) {
+	const bridge = join(
+		env.X86SIM_APPLESIM,
+		"Platforms/iphoneos/usr/libexec/CoreSimulatorBridge",
+	);
+	return existsSync(bridge) ? url : `ls ${url}`;
+}
+
+// The AppImage shell sets the same runtime environment as its CLI.
+export async function record(phone: string, path?: string) {
+	const dir = join(home, "recordings");
+	await mkdir(dir, { recursive: true, mode: 0o700 });
+	const worker = fileURLToPath(new URL("./record.ts", import.meta.url));
+	const args = [
+		"shell",
+		"-c",
+		'exec flock --close "$1" "$2" "$3" "$4" "$5" "$6"',
+		"simyard",
+		join(dir, `${phone}.lock`),
+		process.execPath,
+		worker,
+		dir,
+		phone,
+		path ?? "",
+	];
+	const { stdout } = await promisify(execFile)(appImage, args, {
+		env: { ...env, SHELL: "/bin/sh" },
+	});
+	return JSON.parse(stdout) as unknown;
+}
+
+// End an outstanding recording before handing the device to another lease.
+export async function finishRecording(phone: string) {
+	if (existsSync(join(home, "recordings", `${phone}.json`)))
+		await record(phone);
+}
+
+// Darwin counts the guest-visible GPU socket name including its host path.
+export function checkPoolPath(pool: string) {
+	const socket = join(
+		"/Volumes/SystemRoot",
+		data,
+		"var",
+		`run-a64-${pool}-template`,
+		"mtlvk.sock",
+	);
+	if (Buffer.byteLength(socket) > 103)
+		throw new Error(
+			`Metal socket exceeds Darwin's 103-byte limit. Use a shorter SIMYARD_HOME: ${socket}`,
+		);
+}
+
+export async function poolNames() {
+	const dir = join(data, "var", "pool");
+	if (!existsSync(dir)) return [];
+	return (await readdir(dir))
+		.filter((n) => /^s[a-f0-9]{7}\.json$/.test(n))
+		.map((n) => n.slice(0, -5));
+}
+
+export async function mountRuntime(version: string, build: string) {
+	const root = join(
+		data,
+		"runtimes",
+		`ios-${version}-${build}-arm64`,
+		"RuntimeRoot/System/Library/CoreServices/SystemVersion.plist",
+	);
+	if (existsSync(root)) return;
+	const generic = join(scripts, "runtime.sh");
+	if (home !== join(homedir(), ".local/share/simyard"))
+		throw new Error(`Mount ${build} in ${home} before taking a phone.`);
+	if (existsSync(generic))
+		await promisify(execFile)(generic, ["mount", build], { env });
+	else if (build === "24B8117")
+		await promisify(execFile)(
+			join(scripts, "prepare-baseline-runtime.sh"),
+			["mount"],
+			{ env },
+		);
+	else
+		throw new Error(
+			`Runtime ${build} needs scripts/runtime.sh mount ${build}.`,
+		);
+	if (!existsSync(root))
+		throw new Error(`Runtime ${build} is still unavailable after mount`);
+}
+
+// Upstream's MCP tools preserve literal text and return the settled screen with the action.
+export async function agentAction(name: string, args: Record<string, unknown>) {
+	const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
+	const { StdioClientTransport } = await import(
+		"@modelcontextprotocol/sdk/client/stdio.js"
+	);
+	const client = new Client({ name: "simyard", version: "0.0.0" });
+	const transport = new StdioClientTransport({
+		command: appImage,
+		args: ["mcp"],
+		env: Object.fromEntries(
+			Object.entries(env).filter(
+				(entry): entry is [string, string] => typeof entry[1] === "string",
+			),
+		),
+	});
+	try {
+		await client.connect(transport);
+		const result = await client.callTool({ name, arguments: args }, undefined, {
+			timeout: 120_000,
+		});
+		const data = type({
+			content: type({ type: "'text'", text: "string" }).array(),
+			"isError?": "boolean",
+			"structuredContent?": type({ "text?": "string" }),
+		}).assert(result);
+		const message =
+			data.structuredContent?.text ??
+			data.content.map((c) => c.text).join("\n");
+		if (data.isError) throw new Error(message);
+		return message;
+	} finally {
+		await client.close();
+	}
 }
