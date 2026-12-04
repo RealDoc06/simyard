@@ -1,0 +1,9 @@
+#!/bin/bash
+set -o pipefail
+for arg do
+    if [[ $arg == -encoders ]]; then
+        "${SIMYARD_FFMPEG:-/usr/bin/ffmpeg}" "$@" | sed '/_nvenc[[:space:]]/d'
+        exit $?
+    fi
+done
+exec "${SIMYARD_FFMPEG:-/usr/bin/ffmpeg}" "$@"
