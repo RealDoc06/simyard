@@ -34,9 +34,9 @@ for attempt in {1..10}; do
     sleep 3
 done
 grep -Eq '^General$' <<< "$labels"
-sim launch "$phone" com.apple.mobiletimer
+sim launch "$phone" com.apple.mobilesafari
 sleep 3
-sim terminate "$phone" com.apple.mobiletimer
+sim terminate "$phone" com.apple.mobilesafari
 sleep 5
 sim io "$phone" screenshot reference/home.png
 raw="$RUNNER_TEMP/launch.mp4"
