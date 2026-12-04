@@ -44,6 +44,10 @@ const env = {
 	XDG_CACHE_HOME: join(home, "x86sim", "xdg-cache"),
 };
 
+// The AppImage and the environment above, for callers that run x86Sim with their own stdio or additions to the
+// environment (setup: the Apple sign-in at a terminal, toolchain installs, builds with a relocated toolchain).
+export const appImageCommand = { file: appImage, env } as const;
+
 // Runs one of the AppImage's tools and returns its stdout. `tool` is "x86sim" (devices, apps, screen) or "aot"
 // (x86sim-aot: start, stop and status of phones). Throws with x86Sim's stderr when the command fails.
 export async function run(tool: "x86sim" | "aot", args: readonly string[]) {

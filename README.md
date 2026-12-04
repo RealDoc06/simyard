@@ -2,26 +2,64 @@
 
 Lightweight, headless iOS and iPadOS simulators on plain x86-64 Linux, made for coding agents. No Mac.
 
-> **Status: early.** `simyard ls` works; the CLI and stdio MCP server expose the pinned x86Sim device tools. Progress is tracked in [docs/STATUS.md](docs/STATUS.md).
+simyard ships no Apple software. Apple's simulator runtimes, SDKs and Xcode are downloaded by your own machine
+straight from Apple, Apple's license terms apply to them, and they are never redistributed. See
+[Apple's software](#apples-software).
 
-## What it will do
+> **Status:** phones boot, agents drive them through the CLI or MCP server, and apps build on Linux. Progress is
+> tracked in [docs/STATUS.md](docs/STATUS.md).
 
-- Run Apple's real simulator runtime on Linux, newest iOS first, betas included.
-- Run many phones on one ordinary machine. A phone nobody is looking at costs about no CPU.
-- Keep full visual fidelity, so a recording shows what Apple's simulator would show.
-- Give agents a small CLI and MCP server: read the screen as text, tap, type, install, launch, screenshot,
+## What it does
+
+- Runs Apple's real simulator runtime on Linux, newest iOS first, betas included.
+- Runs several phones on one ordinary machine.
+- Keeps full visual fidelity, so a recording shows what Apple's simulator would show.
+- Gives agents a small CLI and MCP server: read the screen as text, tap, type, install, launch, screenshot,
   record, read logs.
-- Show at a glance which iOS versions exist, which are installed, and what is running: `simyard ls`.
-- Build native Swift, SwiftUI and Objective-C apps on Linux and run them.
+- Shows at a glance which iOS versions exist, which are installed, and what is running: `simyard ls`.
+- Builds native Swift, SwiftUI and Objective-C apps on Linux and runs them.
 
-## Usage
+## Install
 
-Needs Node 24 or newer and pnpm. Run `pnpm install`, then `bin/simyard` (or `pnpm link` to put `simyard` on your PATH).
+Needs x86-64 Linux with FUSE (`fusermount3`); tested on Debian 13. Also Node 24 or newer and pnpm. Disk: a
+runtime takes about 8 GB plus up to about 6 GB of translation cache, its download briefly needs about twice
+its size, and installs stop rather than leave less than 9 GB free. Xcode's SDK adds about 5 GB. No sudo:
+everything goes under `SIMYARD_HOME` (default `~/.local/share/simyard`).
+
+```sh
+pnpm install
+bin/simyard setup            # x86Sim, mount helpers, the newest iOS runtime, then a status report
+bin/simyard setup xcode      # only to build apps or use tap/type/swipe: Apple sign-in, Xcode download
+```
+
+`pnpm link` puts `simyard` on your PATH. Every step prints one line and is skipped when it is already done, so
+running `setup` again is safe and quick.
+
+| Command | What it does |
+|---|---|
+| `simyard setup` | Downloads the pinned [x86Sim](https://github.com/x86sim/x86sim) release AppImage (about 290 MB) and checks it against the release's `SHA256SUMS`; builds apfs-fuse and unpacks fuse-overlayfs into `SIMYARD_HOME/tools` (`scripts/setup-tools.sh`; it names the system packages to ask an admin for if any are missing); installs the newest runtime; prints `setup status`. `setup x86sim` and `setup tools` run one step alone. |
+| `simyard setup status [--json]` | What is ready and what is missing, each with the command that fixes it: x86Sim, mount helpers, runtimes, Apple's simulator input parts, the Apple ID session, Swift, xtool, the iOS SDK, Swift Build. |
+| `simyard runtime install [BUILD\|VERSION\|latest]` | Downloads an iOS runtime from Apple (about 8 GB) and serves it from its read-only image (`scripts/runtime.sh`, which uses the default `SIMYARD_HOME`). `latest` is the newest Apple offers, betas included. The first `take` on a new runtime then needs about 12 minutes (code placement, ahead-of-time translation, first boot); later takes reuse that work. |
+| `simyard runtime rm BUILD` | Removes a runtime. Refused while a phone on it runs. |
+| `simyard setup toolchain` | Swift, xtool, rcodesign, ipsw and the rest of x86Sim's app toolchain, under `SIMYARD_HOME/toolchain`. `setup xcode` runs it first. |
+| `simyard setup xcode [VERSION]` | For a person at a terminal: asks for the Apple ID, the password (no echo) and the two-factor code, then downloads Xcode (default: the newest release matching the toolchain), checks Apple's signature, builds the iOS SDK, extracts Apple's simulator input parts and deletes the archive. Skipped when the SDK and input parts are in place and no VERSION is given. |
+
+Notes on `setup xcode`:
+
+- There is no MCP tool for it: agents never get your Apple ID. The password and code go from your terminal to
+  x86Sim and to Apple only; they never appear in arguments, logs or files simyard writes. The session is kept
+  in the Secret Service keyring when there is one, else in a 0600 file under `SIMYARD_HOME`.
+- For a secret store: `--password-file FILE` reads the password from the file's first line; the Apple ID and the
+  two-factor code are then read from stdin.
+- xtool's own Apple sign-in is skipped on purpose. It goes through a third-party "anisette" service and is only
+  needed for real iPhones, which simyard does not use.
+
+### List runtimes
 
 ```
 $ simyard ls
 RUNTIME          BUILD     STATE      DEVICES  PROCS  RAM
-iOS 27.3 beta 2  24C5049d  available  -        -      -
+iOS 27.3 beta 2  24C5049d  installed  0        0      -
 iOS 27.2         24B8117   running    1        61     1.2 GB
 iOS 26.5         23F77     available  -        -      -
 iOS 18.6         22G86     available  -        -      -
@@ -31,8 +69,7 @@ One row per iOS runtime: `available` at Apple, `installed`, or `running` (at lea
 DEVICES counts iPhones and iPads on that runtime; PROCS and RAM (summed PSS, GPU helper included) cover running
 phones. By default it shows installed runtimes plus the newest beta and the newest releases; `--all` shows
 every runtime Apple offers, `--json` prints the same data for scripts. Apple's list is read from this repo's
-daily `runtimes.json` and cached for offline use. Files live under `SIMYARD_HOME` (default
-`~/.local/share/simyard`).
+daily `runtimes.json` and cached for offline use.
 
 ### Lease a device
 
@@ -44,11 +81,11 @@ simyard screen --phone tablet
 simyard release --phone tablet
 ```
 
-The optional name is a lease alias. Device actions also accept an explicit x86Sim device name. With one lease, omit `--phone`. x86Sim leases expire after 30 minutes. Release returns the device to the warm pool with x86Sim's app reset. On devbox, `take` mounts the selected image with `scripts/runtime.sh mount BUILD` when that script is present. The baseline image also supports the original mount script.
+The optional name is a lease alias. Device actions also accept an explicit x86Sim device name. With one lease, omit `--phone`. x86Sim leases expire after 30 minutes. Release returns the device to the warm pool with x86Sim's app reset. `take` mounts the runtime's image when it is not mounted (after a reboot, for example).
 
 ### Read and interact
 
-`screen` prints accessibility text with element refs. `tap --ref @e3` or `tap --x 25 --y 90` taps in screen points. Use `type --text "Hello"`, `swipe --direction left` (or `swipe --x1 201 --y1 600 --x2 201 --y2 200`), or `scroll --direction down --amount 1`. Each action returns the settled screen: simyard re-reads it for up to 30 s while the front app is still busy. While the keyboard is up, `scroll` and a directional `swipe` do not move the content behind it (an x86Sim issue); dismiss the keyboard first or swipe between points. Input needs Apple's simulator host components.
+`screen` prints accessibility text with element refs. `tap --ref @e3` or `tap --x 25 --y 90` taps in screen points. Use `type --text "Hello"`, `swipe --direction left` (or `swipe --x1 201 --y1 600 --x2 201 --y2 200`), or `scroll --direction down --amount 1`. Each action returns the settled screen: simyard re-reads it for up to 30 s while the front app is still busy. While the software keyboard is up, `scroll` and a directional `swipe` drag inside the visible part above it (x86Sim's own gestures start on the keyboard there and move nothing). Input needs Apple's simulator host components.
 
 ### Apps and logs
 
@@ -61,7 +98,8 @@ ID. `--run` also installs it on the taken device, launches it and prints the scr
 build prints the compiler's error lines only. It wraps x86Sim's `dev build`, so the same projects work: a Swift
 package with `xtool.yml`, an Xcode project or workspace (pick a scheme with `--scheme`), and the other kinds in
 x86Sim's [BUILDING-APPS.md](https://github.com/x86sim/x86sim/blob/main/docs/BUILDING-APPS.md). The toolchain and
-iOS SDK come from `x86sim dev setup`.
+iOS SDK come from `simyard setup xcode`. A toolchain an earlier x86Sim setup put in your home (`~/.local/bin/xtool`
+and friends) is found there too.
 
 ```sh
 simyard take

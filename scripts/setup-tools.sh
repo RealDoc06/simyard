@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# Puts the rootless helpers scripts/runtime.sh needs under $SIMYARD_HOME/tools, without sudo: apfs-fuse built
+# from a pinned commit (reads Apple's runtime image) and Debian's fuse-overlayfs unpacked from its package (the
+# small writable layer on top). `simyard setup` runs it; it does nothing when both are there.
+# Usage: scripts/setup-tools.sh [--check]   --check: exit 0 when ready, 1 when not, change nothing.
+set -euo pipefail
+
+base=${SIMYARD_HOME:-$HOME/.local/share/simyard}
+tools=$base/tools
+debs=$tools/debian
+build=$tools/apfs-build
+src=$base/src/apfs-fuse
+apfs_repo=https://github.com/sgan81/apfs-fuse
+apfs_sha=66b86bd525e8cb90f9012543be89b1f092b75cf3
+
+if [[ -x $build/apfs-fuse && -x $debs/usr/bin/fuse-overlayfs ]]; then
+    echo "apfs-fuse and fuse-overlayfs are in $tools"
+    exit 0
+fi
+if [[ ${1:-} == --check ]]; then
+    echo "apfs-fuse or fuse-overlayfs is missing from $tools"
+    exit 1
+fi
+
+# What only an admin can install: FUSE itself, a compiler, and the libraries apfs-fuse links.
+missing=()
+for tool in fusermount3 c++ git jq curl python3 prlimit flock apt-get dpkg-deb; do
+    command -v "$tool" > /dev/null || missing+=("$tool")
+done
+for header in zlib.h bzlib.h; do
+    echo "#include <$header>" | c++ -E -x c++ - > /dev/null 2>&1 || missing+=("$header")
+done
+if (( ${#missing[@]} )); then
+    echo "missing: ${missing[*]}" >&2
+    echo "ask an admin for: sudo apt-get install fuse3 g++ git jq curl python3 util-linux zlib1g-dev libbz2-dev" >&2
+    exit 1
+fi
+
+# Debian packages, unpacked: no root needed. cmake only when the system has none.
+packages=(fuse-overlayfs libfuse3-dev)
+cmake=cmake
+if ! command -v cmake > /dev/null; then
+    packages+=(cmake cmake-data libjsoncpp26 librhash1 libarchive13t64)
+    cmake=$debs/usr/bin/cmake
+    export LD_LIBRARY_PATH=$debs/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
+fi
+mkdir -p "$debs"
+(cd "$debs" && apt-get download "${packages[@]}")
+for deb in "$debs"/*.deb; do
+    dpkg-deb -x "$deb" "$debs"
+    rm -- "$deb"
+done
+
+# apfs-fuse at the pinned commit, with its pinned lzfse submodule, linked against the unpacked libfuse3.
+[[ -d $src/.git ]] || git clone --quiet "$apfs_repo" "$src"
+git -C "$src" checkout --quiet "$apfs_sha"
+git -C "$src" submodule update --init --quiet
+export CPATH=$debs/usr/include LIBRARY_PATH=$debs/usr/lib/x86_64-linux-gnu
+log=$build.log
+if ! { "$cmake" -S "$src" -B "$build" -DCMAKE_BUILD_TYPE=Release -DUSE_FUSE3=ON &&
+    "$cmake" --build "$build" --target apfs-fuse -j "$(nproc)"; } > "$log" 2>&1; then
+    tail -n 30 "$log" >&2
+    exit 1
+fi
+rm -- "$log"
+echo "apfs-fuse and fuse-overlayfs are in $tools"

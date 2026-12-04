@@ -6,13 +6,18 @@ import { formatTable } from "./ls.ts";
 const [name, ...args] = process.argv.slice(2);
 try {
 	if (name === "mcp" && !args.length) await (await import("./mcp.ts")).serve();
+	else if (name === "setup") await (await import("./setup.ts")).setup(args);
+	else if (name === "runtime") await (await import("./setup.ts")).runtime(args);
 	else if (!name || ["help", "--help", "-h"].includes(name)) {
 		console.log(
 			"usage: simyard <command> [--phone NAME] [--json]\n\n" +
 				Object.entries(commands)
 					.map(([name, cmd]) => name.padEnd(14) + cmd.description)
 					.join("\n") +
-				"\nmcp           Serve these commands over stdio.",
+				"\nmcp           Serve these commands over stdio." +
+				"\n\nsetup         Get this machine ready: x86Sim, mount helpers, newest runtime. Also:" +
+				"\n              setup status [--json], setup x86sim|tools|toolchain, setup xcode [VERSION] [--password-file FILE]" +
+				"\nruntime       runtime install [BUILD|VERSION|latest], runtime rm BUILD",
 		);
 	} else {
 		if (!Object.hasOwn(commands, name))

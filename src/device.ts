@@ -87,6 +87,80 @@ export function swipeArgs(
 	if (direction && points.every((p) => p === undefined)) return { direction };
 	throw new Error("Supply a direction or all of x1, y1, x2 and y2 in points.");
 }
+type Direction = z.infer<typeof direction>;
+type Drag = { x1: number; y1: number; x2: number; y2: number; ms: number };
+
+// Drags for a scroll (`amount` in screens, as x86Sim counts them) or a directional swipe (no amount) that stay in
+// the part of the screen above the software keyboard. Undefined when the keyboard is not up (fewer than 10 keys
+// on screen, as x86Sim decides) or leaves too little room, so the caller uses x86Sim's own gesture. x86Sim's
+// gestures start in the lower half of the screen; with the keyboard up that touch lands on the keyboard and the
+// content does not move.
+export function keyboardDrags(
+	screen: string,
+	gesture: { direction: Direction; amount?: number },
+): Drag[] | undefined {
+	const size = /· (\d+)x(\d+) pt/.exec(screen);
+	const keys = [
+		...screen.matchAll(/^\s*@e\d+ key\b(.*)\((-?\d+),(-?\d+)\)\s*$/gm),
+	].filter((m) => !m[1]?.includes("[offscreen]"));
+	if (!size || keys.length < 10) return;
+	const [w, h] = [Number(size[1]), Number(size[2])];
+	// The highest key's centre, less half a key and the suggestion bar above the keys.
+	const top = Math.min(...keys.map((m) => Number(m[3]))) - 72;
+	// Below the status bar and navigation bar, as x86Sim's own band (15% of the height).
+	const [lo, hi] = [0.15 * h, top - 8];
+	if (hi - lo < 60) return;
+	const [xl, xm, xr, ym] = [0.15 * w, w / 2, 0.85 * w, (lo + hi) / 2];
+	const { direction: d, amount } = gesture;
+	const vertical = d === "up" || d === "down";
+	if (amount === undefined) {
+		// A flick: the finger moves the way the swipe is named.
+		const [a, b] = vertical ? [hi, lo] : [xr, xl];
+		const flip = d === "down" || d === "right";
+		const [from, to] = flip ? [b, a] : [a, b];
+		return [
+			vertical
+				? { x1: xm, y1: from, x2: xm, y2: to, ms: 250 }
+				: { x1: from, y1: ym, x2: to, y2: ym, ms: 250 },
+		];
+	}
+	// Scrolling down moves the finger up. x86Sim drags 60% of the screen per screen of `amount`.
+	const total = 0.6 * (vertical ? h : w) * Math.min(Math.max(amount, 0.05), 2);
+	const band = vertical ? hi - lo : xr - xl;
+	const n = Math.min(Math.max(Math.ceil(total / band), 1), 4);
+	const step = total / n;
+	const drag = (): Drag => {
+		switch (d) {
+			case "down":
+				return { x1: xm, y1: hi, x2: xm, y2: hi - step, ms: 400 };
+			case "up":
+				return { x1: xm, y1: lo, x2: xm, y2: lo + step, ms: 400 };
+			case "right":
+				return { x1: xr, y1: ym, x2: xr - step, y2: ym, ms: 400 };
+			case "left":
+				return { x1: xl, y1: ym, x2: xl + step, y2: ym, ms: 400 };
+		}
+	};
+	return Array.from({ length: n }, drag);
+}
+// Runs a scroll or directional swipe as drags above the software keyboard when it is up, else `fallback`
+// (x86Sim's own gesture). Returns the settled screen either way.
+async function clearOfKeyboard(
+	phone: string | undefined,
+	gesture: { direction: Direction; amount?: number },
+	fallback: () => Promise<string>,
+) {
+	const selected = await phoneName(phone);
+	const screen = screenText(
+		await run("x86sim", ["--phone", selected, "snapshot"]),
+	);
+	const drags = keyboardDrags(screen, gesture);
+	if (!drags) return fallback();
+	const last = drags.pop();
+	for (const d of drags)
+		await agentAction("swipe", { ...d, phone: selected, after: "none" });
+	return action(selected, "swipe", { ...last });
+}
 export function tapArgs(ref?: string, x?: number, y?: number) {
 	if (ref && x === undefined && y === undefined) return { target: ref };
 	if (!ref && x !== undefined && y !== undefined) return { x, y };
@@ -245,14 +319,23 @@ export const commands = {
 			x2: coord,
 			y2: coord,
 		},
-		({ phone, direction, x1, y1, x2, y2 }) =>
-			action(phone, "swipe", swipeArgs(direction, [x1, y1, x2, y2])),
+		({ phone, direction: dir, x1, y1, x2, y2 }) => {
+			const args = swipeArgs(dir, [x1, y1, x2, y2]);
+			const move = direction.safeParse(dir);
+			return move.success
+				? clearOfKeyboard(phone, { direction: move.data }, () =>
+						action(phone, "swipe", args),
+					)
+				: action(phone, "swipe", args);
+		},
 	),
 	scroll: command(
 		"Scroll by screens. Returns the settled screen.",
 		{ ...target, direction, amount: z.number().positive().optional() },
 		({ phone, direction, amount }) =>
-			action(phone, "scroll", { direction, amount }),
+			clearOfKeyboard(phone, { direction, amount: amount ?? 0.5 }, () =>
+				action(phone, "scroll", { direction, amount }),
+			),
 	),
 	install: command(
 		"Install a local .app or .ipa. Returns x86Sim's installation result.",
