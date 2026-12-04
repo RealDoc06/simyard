@@ -1,0 +1,20 @@
+Subject: [PATCH] boot: keep the GPU helper out of per-phone resource scopes
+
+diff --git a/tools/launcher/core/src/boot/container.rs b/tools/launcher/core/src/boot/container.rs
+index 05ea1ce..8b01668 100644
+--- a/tools/launcher/core/src/boot/container.rs
++++ b/tools/launcher/core/src/boot/container.rs
+@@ -169,7 +169,12 @@ pub fn join_scope(prefix: &Path, udid: &str) {
+     let want = [format!("DPREFIX={pre}"), format!("A64_DPREFIX={pre}"), format!("__mldr_sockpath={pre}/.darlingserver.sock"), format!("SIMULATOR_UDID={udid}")];
+     let want = if udid.is_empty() { &want[..3] } else { &want[..] };
+     for p in Proc::all() {
+-        let mine = (p.comm() == "darlingserver" && p.argv().get(1).is_some_and(|a| *a == pre)) || p.env().iter().any(|kv| want.contains(kv));
++        let comm = p.comm();
++        // A shared GPU helper must outlive the scope of the phone that started it.
++        if comm == "mtlvk" {
++            continue;
++        }
++        let mine = (comm == "darlingserver" && p.argv().get(1).is_some_and(|a| *a == pre)) || p.env().iter().any(|kv| want.contains(kv));
+         if mine && std::fs::write(&procs, p.0.to_string()).is_err() && std::fs::metadata(&procs).is_err() {
+             return;
+         }

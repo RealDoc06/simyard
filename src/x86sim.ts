@@ -33,14 +33,15 @@ export const data = join(home, "x86sim", "data");
 const cache = join(home, "x86sim", "cache");
 const appDir = join(data, "app", version);
 export const payloadReady = join(appDir, ".complete");
-const patchStamp = join(
-	appDir,
-	"tools/launcher/target/release/.simyard-patches",
+export const patchScript = fileURLToPath(
+	new URL("../scripts/apply-patches.sh", import.meta.url),
 );
 
-export async function overlayPatchesInstalled() {
-	const stamp = await readFile(patchStamp, "utf8").catch(() => "");
-	return /^simyard-v1:[0-9a-f]{64}\n?$/.test(stamp);
+export function overlayPatchesInstalled() {
+	return promisify(execFile)(patchScript, ["status"]).then(
+		() => true,
+		() => false,
+	);
 }
 
 const scripts = fileURLToPath(new URL("../scripts/", import.meta.url));
@@ -61,6 +62,8 @@ const env = {
 	X86SIM_APPLESIM: join(data, "applesim"),
 	X86SIM_DARLING_MODE: "userns",
 	X86SIM_PREFIX: join(scripts, "userns"),
+	// Older experimental launchers enabled overlays unless explicitly disabled.
+	X86SIM_POOL_OVERLAY: process.env.X86SIM_POOL_OVERLAY ?? "0",
 	TMPDIR: join(home, "tmp"),
 	XDG_CONFIG_HOME: join(home, "x86sim", "xdg-config"),
 	XDG_CACHE_HOME: join(home, "x86sim", "xdg-cache"),

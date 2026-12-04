@@ -24,25 +24,19 @@ const Status = z.object({
 	room_for: z.number(),
 	cost_mb: z.number(),
 	mem_available_mb: z.number(),
-	members: z.array(
-		z.object({
-			phone: z.string(),
-			state: z.string(),
-			holder: z.string().nullable().optional(),
-		}),
-	),
+	members: z.array(z.object({ state: z.string() })),
 });
 const PoolFile = z.object({
 	members: z.record(
 		z.string(),
 		z.object({
-			id: z.string(),
+			id: z.string().regex(/^device-a64-[A-Za-z0-9_-]+$/),
 			state: z.string(),
 			lease: z
 				.object({
 					holder: z.string(),
-					holder_pid: z.number().nullable().optional(),
-					holder_start: z.number().nullable().optional(),
+					holder_pid: z.int().positive().nullable().optional(),
+					holder_start: z.int().nonnegative().nullable().optional(),
 					expires: z.number(),
 				})
 				.nullable()
@@ -113,8 +107,20 @@ export async function readPoolLeases(
 					join(varDir, member.id, "name"),
 					"utf8",
 				).catch(() => "");
+				// x86Sim can derive the display name for devices without a name file.
+				const unnamed = member.id
+					.slice("device-a64-".length)
+					.replace(/^[-]+/, "")
+					.replace(/[-_]/g, " ")
+					.trim();
 				active.push({
-					phone: nameText.trim() || member.id,
+					phone:
+						nameText.trim() ||
+						(unnamed.length === 0
+							? "Main device"
+							: unnamed.length <= 2
+								? `Device ${unnamed.toUpperCase()}`
+								: unnamed.charAt(0).toUpperCase() + unnamed.slice(1)),
 					pool: name,
 					alias: lease.holder.slice("simyard:".length),
 				});

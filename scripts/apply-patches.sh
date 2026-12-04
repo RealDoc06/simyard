@@ -1,112 +1,124 @@
 #!/usr/bin/env bash
-# Reproducibly builds upstreamable patches in patches/*.patch against the read-only x86Sim reference clone and
-# overlays only the changed launcher binaries onto the unpacked AppImage payload under
-# ~/.local/share/simyard/x86sim/data/app/<version>. Never edits the AppImage or the reference clone.
+# Build the pinned launchers in scratch space. Exchange the entire release
+# directory only after every binary is built and its stock copy is staged.
 set -euo pipefail
-umask 022
-
-usage() { echo "Usage: $0 [apply|revert|status]" >&2; exit 2; }
-action=${1:-apply}
-case $action in apply|revert|status) ;; *) usage ;; esac
 
 scripts=$(dirname "$(realpath "$0")")
-repo=$(realpath "$scripts/..")
+repo=$(dirname "$scripts")
 base=${SIMYARD_HOME:-$HOME/.local/share/simyard}
-version=$(jq -er '.x86sim.release | ltrimstr("v")' "$repo/upstream.json")
-src=$base/src/x86sim
-payload=$base/x86sim/data/app/$version
-target_dir=$payload/tools/launcher/target/release
-stamp=$target_dir/.simyard-patches
-guard=$scripts/disk-guard.sh
-build_root=$base/tmp/patch-build.$$
-bins=(x86sim x86sim-aot x86sim-ctl x86sim-mcp)
-
-shopt -s nullglob
+tag=$(jq -er '.x86sim.release' "$repo/upstream.json")
+upstream=$(jq -er '.x86sim.repo' "$repo/upstream.json")
+source_cache=$base/src/x86sim
+payload=$base/x86sim/data/app/${tag#v}
+release=$payload/tools/launcher/target/release
+stamp=$release/.simyard-patches
+bins=(x86sim x86sim-aot x86sim-ctl x86sim-mcp x86sim-serve)
 patches=("$repo"/patches/*.patch)
-
-patch_hash() {
-    if (( ${#patches[@]} == 0 )); then
-        printf 'none\n'
-        return
-    fi
-    sha256sum "${patches[@]}" | sha256sum | awk '{print $1}'
-}
-
+action=${1:-apply}
 case $action in
-    status)
-        want=$(patch_hash)
-        have=$(cat "$stamp" 2>/dev/null || echo "unpatched")
-        printf 'version=%s patches=%d want=%s have=%s\n' "$version" "${#patches[@]}" "$want" "$have"
-        [[ $want == "$have" ]]
-        exit $?
-        ;;
-    revert)
-        for b in "${bins[@]}"; do
-            if [[ -f $target_dir/$b.orig ]]; then
-                mv -f -- "$target_dir/$b.orig" "$target_dir/$b"
-                printf 'Reverted %s\n' "$b"
-            fi
-        done
-        rm -f -- "$stamp"
-        exit 0
-        ;;
+    check|apply|revert|status) ;;
+    *) echo "Usage: $0 [check|apply|revert|status]" >&2; exit 2 ;;
 esac
+want=$(
+    printf '%s\n' "$tag"
+    for patch in "${patches[@]}"; do sha256sum < "$patch"; done
+)
+want="simyard-v1:$(printf '%s\n' "$want" | sha256sum | cut -d ' ' -f 1)"
 
-[[ -f $payload/.complete ]] || { echo "apply-patches: unpacked payload missing at $payload" >&2; exit 1; }
-[[ -d $src/tools/launcher ]] || { echo "apply-patches: reference clone missing at $src" >&2; exit 1; }
-(( ${#patches[@]} > 0 )) || { echo "apply-patches: no patches in $repo/patches" >&2; exit 0; }
-
-want=$(patch_hash)
-if [[ -f $stamp && $(cat "$stamp") == "$want" ]]; then
-    echo "apply-patches: already up to date ($want)"
-    exit 0
+if [[ $action == status ]]; then
+    have=$(cat "$stamp" 2>/dev/null || echo stock)
+    printf 'x86Sim %s, patch set %s\n' "$tag" "$have"
+    [[ $have == "$want" ]]
+    exit
 fi
 
-export PATH="$HOME/.cargo/bin:$base/tools/debian/usr/bin:$PATH"
-if [[ -d $base/tools/debian/usr/lib/x86_64-linux-gnu ]]; then
-    export LD_LIBRARY_PATH="$base/tools/debian/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+if [[ $action != check ]]; then
+    [[ -f $payload/.complete && -d $release ]] || { echo "Run simyard setup patches to initialize the AppImage." >&2; exit 1; }
+    mkdir -p "$base/x86sim"
+    exec 9>"$base/x86sim/.patch.lock"
+    flock 9
 fi
-if [[ -d $base/tools/debian/usr/share/cmake-3.31 ]]; then
-    export CMAKE_ROOT="$base/tools/debian/usr/share/cmake-3.31"
+if [[ $action == apply && $(cat "$stamp" 2>/dev/null || true) == "$want" ]]; then
+    echo "x86Sim patches are current"
+    exit
 fi
-command -v cargo >/dev/null || { echo "apply-patches: cargo not found" >&2; exit 1; }
-command -v cmake >/dev/null || { echo "apply-patches: cmake not found" >&2; exit 1; }
+if [[ $action == revert && ! -f $stamp ]]; then
+    echo "x86Sim already uses the stock payload"
+    exit
+fi
 
-target_cache=${CARGO_TARGET_DIR:-$build_root/target}
-cleanup() { rm -rf -- "$build_root"; }
+require_stopped() {
+    if pgrep -x launchd_sim >/dev/null || pgrep -x x86sim-boot >/dev/null; then
+        echo "Stop running simulator devices before changing the x86Sim launchers." >&2
+        exit 1
+    fi
+}
+if [[ $action != check ]]; then
+    require_stopped
+fi
+
+mkdir -p "$base/tmp"
+build=
+stage=
+cleanup() {
+    if [[ -n $build ]]; then rm -rf -- "$build"; fi
+    if [[ -n $stage ]]; then rm -rf -- "$stage"; fi
+}
 trap cleanup EXIT
 
-rm -rf -- "$build_root"
-mkdir -p "$build_root/tools"
-cp -a "$src/tools/launcher" "$build_root/tools/launcher"
-ln -s "$src/build" "$build_root/build"
-ln -s "$src/cli" "$build_root/cli"
-
-for p in "${patches[@]}"; do
-    printf 'Applying %s\n' "$(basename "$p")"
-    patch -d "$build_root" -p1 --batch --forward < "$p"
-done
-
-# Build only the changed launcher binaries (not x86sim-serve or Darling), under the disk guard.
-args=()
-for b in "${bins[@]}"; do
-    args+=(--bin "$b")
-done
-"$guard" "$base" env \
-    CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}" \
-    CARGO_TARGET_DIR="$target_cache" \
-    cargo build --manifest-path "$build_root/tools/launcher/Cargo.toml" --release "${args[@]}"
-
-for b in "${bins[@]}"; do
-    built=$target_cache/release/$b
-    dest=$target_dir/$b
-    [[ -x $built ]] || { echo "apply-patches: missing built binary $built" >&2; exit 1; }
-    if [[ ! -f $dest.orig ]]; then
-        cp -a -- "$dest" "$dest.orig"
+if [[ $action != revert ]]; then
+    export PATH="$HOME/.cargo/bin:$base/tools/debian/usr/bin:$PATH"
+    if [[ -d $base/tools/debian/usr/lib/x86_64-linux-gnu ]]; then
+        export LD_LIBRARY_PATH="$base/tools/debian/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
     fi
-    cp -a -- "$built" "$dest.new"
-    mv -f -- "$dest.new" "$dest"
-done
+    if [[ -d $base/tools/debian/usr/share/cmake-3.31 ]]; then
+        export CMAKE_ROOT="$base/tools/debian/usr/share/cmake-3.31"
+    fi
+    export CARGO_HOME="${SIMYARD_CARGO_HOME:-$base/tools/cargo}"
+    command -v cargo >/dev/null || { echo "Install Rust and Cargo to build the x86Sim patches." >&2; exit 1; }
+    command -v cmake >/dev/null || { echo "Install CMake to build the x86Sim patches." >&2; exit 1; }
 
-printf '%s\n' "$want" > "$stamp"
-echo "apply-patches: overlaid ${#bins[@]} patched binaries into $target_dir ($want)"
+    build=$(mktemp -d "$base/tmp/patch-build.XXXXXX")
+    if git -C "$source_cache" rev-parse --verify --quiet "refs/tags/$tag^{commit}" >/dev/null 2>&1; then
+        git -C "$source_cache" archive "refs/tags/$tag" build cli tools/launcher | tar -xf - -C "$build"
+    else
+        "$scripts/disk-guard.sh" "$base" git clone --depth=1 --branch "$tag" --single-branch "https://github.com/$upstream.git" "$build"
+    fi
+    for patch in "${patches[@]}"; do
+        git -C "$build" apply --check "$patch"
+        git -C "$build" apply "$patch"
+    done
+    args=()
+    for bin in "${bins[@]}"; do args+=(--bin "$bin"); done
+    "$scripts/disk-guard.sh" "$base" env CARGO_TARGET_DIR="$build/target" \
+        cargo build --locked --jobs "${CARGO_BUILD_JOBS:-2}" --release \
+        --manifest-path "$build/tools/launcher/Cargo.toml" "${args[@]}"
+    if [[ $action == check ]]; then exit; fi
+fi
+
+require_stopped
+if [[ $action == revert ]] && compgen -G "$base/x86sim/data/var/device-a64-*/data.lower" >/dev/null; then
+    echo "Remove copy-on-write pool members with the patched launcher before reverting." >&2
+    exit 1
+fi
+
+stage=$(mktemp -d "$(dirname "$release")/.simyard-release.XXXXXX")
+"$scripts/disk-guard.sh" "$base" cp -a --reflink=auto "$release/." "$stage/"
+for bin in "${bins[@]}"; do
+    dest=$stage/$bin
+    if [[ $action == revert ]]; then
+        if [[ -f $dest.orig ]]; then mv -f -- "$dest.orig" "$dest"; fi
+    else
+        [[ -x $build/target/release/$bin && -x $dest ]]
+        if [[ ! -f $dest.orig ]]; then cp -a -- "$dest" "$dest.orig"; fi
+        cp -a -- "$build/target/release/$bin" "$dest"
+    fi
+done
+if [[ $action == revert ]]; then
+    rm -f -- "$stage/.simyard-patches"
+else
+    printf '%s\n' "$want" > "$stage/.simyard-patches"
+fi
+require_stopped
+mv --exchange --no-copy -T -- "$stage" "$release"
+echo "x86Sim $action complete"

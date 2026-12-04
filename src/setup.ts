@@ -30,7 +30,14 @@ import { listRuntimes } from "./ls.ts";
 import { FIRST_USE, installRuntime, removeRuntime } from "./runtime.ts";
 import { currentToolchain, pathWithout } from "./setup-toolchain.ts";
 import { parseUpstreamPins } from "./upstream.ts";
-import { appImageCommand, home, installedRuntimes } from "./x86sim.ts";
+import {
+	appImageCommand,
+	home,
+	installedRuntimes,
+	overlayPatchesInstalled,
+	patchScript,
+	payloadReady,
+} from "./x86sim.ts";
 
 // Free space every download leaves on SIMYARD_HOME's disk, as scripts/runtime.sh does.
 const DISK_FLOOR = 9e9;
@@ -409,6 +416,16 @@ export async function checks(): Promise<Check[]> {
 	);
 	if (!appImage) return list;
 
+	const patches = await overlayPatchesInstalled();
+	list.push({
+		step: "patches",
+		state: patches ? "ok" : "warn",
+		detail: patches
+			? "launcher patches match this checkout"
+			: "optional launcher patches absent or out of date",
+		fix: patches ? "" : "simyard setup patches",
+	});
+
 	add(
 		"input",
 		applePartsReady(),
@@ -473,6 +490,21 @@ export async function setup(args: string[]) {
 			return appImageStep();
 		case "tools":
 			return mountTools();
+		case "patches": {
+			await appImageStep();
+			if (!existsSync(payloadReady)) {
+				const { file, env } = appImageCommand;
+				await mkdir(env.TMPDIR, { recursive: true });
+				await promisify(execFile)(file, ["version"], { env });
+			}
+			const child = spawn(patchScript, ["apply"], { stdio: "inherit" });
+			const code = await new Promise<number | null>((resolve, reject) => {
+				child.on("error", reject);
+				child.on("exit", resolve);
+			});
+			if (code !== 0) throw new Error("x86Sim patch setup failed");
+			return;
+		}
 		case "status":
 			return printStatus(values.json ?? false);
 		case "toolchain":
@@ -481,7 +513,7 @@ export async function setup(args: string[]) {
 			return xcodeStep(arg, values["password-file"]);
 		default:
 			throw new Error(
-				`Unknown setup step ${sub}: use status, x86sim, tools, toolchain or xcode`,
+				`Unknown setup step ${sub}: use status, x86sim, tools, patches, toolchain or xcode`,
 			);
 	}
 }
