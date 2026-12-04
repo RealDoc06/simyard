@@ -24,11 +24,29 @@ sim() {
 sim boot "$phone"
 sim bootstatus "$phone" -b
 sim status_bar "$phone" override --time 9:41 --wifiBars 3 --cellularBars 4 --batteryState charged --batteryLevel 100
-# Warm Settings once so its first-use initialization falls outside the movie.
-sim launch "$phone" com.apple.Preferences
-sleep 5
-sim terminate "$phone" com.apple.Preferences
-sleep 5
+# XCTest navigates the installed Settings app. simctl captures each screen
+# when the test reaches it, on the same device with default appearance.
+project="$RUNNER_TEMP/reference-ui"
+cp -R scripts/ci/reference-ui "$project"
+xcodegen generate --spec "$project/project.yml"
+printf 'XCTest General.testOpenGeneral (activate Settings, Home, tap General)\n' >> "$commands"
+xcodebuild -quiet -project "$project/Reference.xcodeproj" -scheme Reference \
+    -destination "id=$phone" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO test &
+tests=$!
+data="$HOME/Library/Developer/CoreSimulator/Devices/$phone/data"
+await_screen() {
+    while kill -0 "$tests" 2>/dev/null; do
+        for marker in "$data"/Containers/Data/Application/*/tmp/simyard-ready-"$1"; do
+            [[ -f "$marker" ]] && return 0
+        done
+        sleep 1
+    done
+    echo "::error::XCTest ended before $1 was ready"
+    wait "$tests"
+    return 1
+}
+await_screen home
+sleep 3
 sim io "$phone" screenshot reference/home.png
 raw="$RUNNER_TEMP/launch.mp4"
 log="$RUNNER_TEMP/record.log"
@@ -43,34 +61,23 @@ done
 grep -q 'Recording started' "$log"
 sleep 1
 sim launch "$phone" com.apple.Preferences
+rm "$marker"
+await_screen settings
 sleep 10
 kill -INT "$recorder"
 wait "$recorder"
-ffmpeg -v error -i "$raw" -t 10 -c copy reference/open-settings.mp4
-printf 'ffmpeg -i %q -t 10 -c copy reference/open-settings.mp4\n' "$raw" >> "$commands"
 sim io "$phone" screenshot reference/settings.png
-# simctl has no tap command. XCTest taps the named row and holds the screen
-# until simctl has captured it on the very same simulator.
-project="$RUNNER_TEMP/reference-ui"
-cp -R scripts/ci/reference-ui "$project"
-xcodegen generate --spec "$project/project.yml"
-printf 'XCTest General.testOpenGeneral (tap General, wait for About)\n' >> "$commands"
-xcodebuild -quiet -project "$project/Reference.xcodeproj" -scheme Reference \
-    -destination "id=$phone" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO test &
-tests=$!
-data="$HOME/Library/Developer/CoreSimulator/Devices/$phone/data"
-captured=false
-while kill -0 "$tests" 2>/dev/null; do
-    for marker in "$data"/Containers/Data/Application/*/tmp/simyard-general-ready; do
-        [[ -f "$marker" ]] || continue
-        sim io "$phone" screenshot reference/general.png
-        rm "$marker"
-        captured=true
-        break 2
-    done
-    sleep 1
-done
+rm "$marker"
+await_screen general
+sim io "$phone" screenshot reference/general.png
+rm "$marker"
 wait "$tests"
-[[ $captured == true ]]
+# simctl's variable-rate video can hold a static final sample for several
+# seconds. Materialize its timestamps at 30 fps before trimming to ten seconds.
+filter='fps=30,tpad=stop_mode=clone:stop_duration=10'
+ffmpeg -v error -i "$raw" -vf "$filter" -t 10 -c:v libx264 -preset ultrafast -crf 0 reference/open-settings.mp4
+printf 'ffmpeg -i %q -vf %q -t 10 -c:v libx264 -preset ultrafast -crf 0 reference/open-settings.mp4\n' "$raw" "$filter" >> "$commands"
+ffprobe -v error -show_entries stream=duration,nb_frames -of json reference/open-settings.mp4 |
+    jq -e '.streams[0] | (.duration|tonumber)==10 and (.nb_frames|tonumber)==300'
 jq -n --arg xcode "$(xcodebuild -version)" --arg runtimeBuild "$build" --arg deviceType "$device" \
     --rawfile commands "$commands" '{ $xcode, $runtimeBuild, $deviceType, scale: 3, commands: ($commands | split("\n") | map(select(length > 0))) }' > reference/manifest.json
