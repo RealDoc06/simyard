@@ -87,8 +87,19 @@ Doc's instruction on 2026-12-04: finish everything still open. Four agents in pa
   once, an extra phone 1.5 GB to 0.17 GB on disk. Its three x86Sim patches are already overlaid on devbox's
   install (originals kept as `.orig`). Known risk it reported itself: after a freeze of 10 minutes or more,
   SpringBoard can restart on thaw.
-- **Independent review and integration of those PRs (GPT Sol).** Re-measure, test long freezes, check
-  fidelity before and after, integrate into one PR.
+- **Independent review (GPT Sol) done, PR #15, not merged.** It integrates the four PRs but takes the
+  cautious side everywhere it could not test, and it could test nothing live because the fidelity agent's
+  phones were running the whole time. Findings that stand:
+  - Freezing a leased phone after 15 s idle is wrong: an app waiting on a network answer or a timer stops
+    making progress, so the next `screen` shows a different result than Apple's simulator would. Removed.
+    Freezing only released pool phones is still open and needs the 2, 12 and 30 minute thaw test.
+  - The cache clean-up script could delete live files after a failed step. Removed.
+  - Skipping app translation at install, the 1 GB memory reserve and copy-on-write phones by default are
+    unproven, so #15 keeps x86Sim's defaults (copy-on-write is opt-in).
+  - Kept: direct binaries, persistent MCP connection, fast status (the tap and screen speed-ups).
+  Net: #15 as it stands gives back most of the reported gains (idle CPU, install time, phones at once).
+  Next, once the phones are free: run the end-to-end test on #15, merge it as the safe base, then a second
+  optimization round with the machine to itself that re-adds each gain only with a passing live test.
 - **Fidelity gaps (Claude Opus).** First comparison against Apple's simulator (reference from a macOS
   runner, same scenario on a simyard phone, iOS 27.2, iPhone 17 Pro): text and icons match exactly where the
   content is the same (Settings title and account card SSIM 1.000, status bar 0.997), but the images are not
