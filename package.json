@@ -1,0 +1,29 @@
+{
+	"name": "simyard",
+	"version": "0.0.0",
+	"description": "Lightweight, headless iOS and iPadOS simulators on plain x86-64 Linux, made for coding agents.",
+	"license": "GPL-3.0-or-later",
+	"private": true,
+	"type": "module",
+	"packageManager": "pnpm@12.21.0",
+	"engines": {
+		"node": ">=24"
+	},
+	"scripts": {
+		"lint": "biome check .",
+		"format": "biome check --write .",
+		"typecheck": "tsc",
+		"test": "vitest run"
+	},
+	"dependencies": {
+		"arktype": "^3.0.1",
+		"plist": "^5.1.2"
+	},
+	"devDependencies": {
+		"@biomejs/biome": "^2.6.9",
+		"@types/node": "^26.6.11",
+		"@types/plist": "^3.0.5",
+		"typescript": "^7.0.2",
+		"vitest": "^5.1.2"
+	}
+}
