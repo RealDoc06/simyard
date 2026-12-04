@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.env*
+*.dmg
+*.ipsw
+*.xip
+/runtimes/
+/.cache/
