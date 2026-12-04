@@ -1,12 +1,14 @@
 // Both front ends dispatch through these validated commands.
+import { existsSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
+import { withoutIsland } from "./bridge.ts";
 import { build } from "./build.ts";
 import { listRuntimes, pick } from "./ls.ts";
 import { phoneName, release, take } from "./pool.ts";
-import { agentAction, deviceUrl, phones, record, run } from "./x86sim.ts";
+import { agentAction, deviceUrl, home, phones, record, run } from "./x86sim.ts";
 
 const phone = z
 	.string()
@@ -244,6 +246,15 @@ async function app(
 		return waitForApp(selected, bundle_id, true, first);
 	}
 }
+// Saves the screen of the x86Sim device named `phone` as a PNG at `path`, the way `simctl io screenshot` does:
+// without the Dynamic Island, which Apple's recordings keep. While a recording runs the island stays, so the video
+// does not lose it for a moment. Used by the screenshot command and scripts/fidelity-capture.sh.
+export async function screenshot(phone: string, path: string) {
+	const shot = () => run("x86sim", ["--phone", phone, "screenshot", path]);
+	if (existsSync(join(home, "recordings", `${phone}.json`))) return shot();
+	const device = (await run("x86sim", ["device", "path", phone])).trim();
+	return withoutIsland(device, shot);
+}
 export const commands = {
 	build: command(
 		"Build a project directory for the simulator. Returns the .app path and bundle ID; with run, installs and launches it and returns the settled screen.",
@@ -371,12 +382,7 @@ export const commands = {
 		async ({ phone, path }) => {
 			path = resolve(path);
 			await mkdir(dirname(path), { recursive: true });
-			await run("x86sim", [
-				"--phone",
-				await phoneName(phone),
-				"screenshot",
-				path,
-			]);
+			await screenshot(await phoneName(phone), path);
 			return { path };
 		},
 	),
