@@ -44,7 +44,6 @@ simulator, drive it, and record the screen. No Mac involved at any point.
 ## Where the lightness may come from
 
 Allowed:
-
 - **Frames on demand.** Nothing is drawn unless a screenshot, a recording or a live viewer asks for it.
   Recording runs at native fidelity, capped at 30 fps.
 - **Translate once, share.** Ahead-of-time translation of the arm64 runtime, shared by every phone.
@@ -101,7 +100,6 @@ people's repos.
 ## T3 Code integration
 
 Two layers, in this order:
-
 1. **MCP server** registered with T3 Code on devbox (`t3_mcp_server_update`), so any thread can use simyard.
    Register it only when it works end to end.
 2. **Device panel**, if feasible: answer the way T3 Code expects a simulator host to answer (likely a
@@ -147,12 +145,12 @@ The orchestrator thread runs on Claude Fable 5.2. It plans, reviews and integrat
 single agent finishes in one pass. Sub-agents run through `delegate_task` on other models, chosen per task so no
 single subscription carries the load:
 
-| Work                                                                               | Use                                                         |
-| ---------------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| Hard systems work: Darling, translation, Metal, memory sharing, checkpoint/restore | GPT Sol or Claude Opus, high effort                         |
-| Ordinary implementation: CLI, MCP server, daemon, tests                            | Claude Sonnet or a mid GPT/Gemini model, default effort     |
-| Mechanical work: CI YAML, docs, searching code, version bumps                      | Claude Haiku, GPT Luna or a free OpenCode model, low effort |
-| Review of risky changes                                                            | a different provider than the author                        |
+| Work | Use |
+|---|---|
+| Hard systems work: Darling, translation, Metal, memory sharing, checkpoint/restore | GPT Sol or Claude Opus, high effort |
+| Ordinary implementation: CLI, MCP server, daemon, tests | Claude Sonnet or a mid GPT/Gemini model, default effort |
+| Mechanical work: CI YAML, docs, searching code, version bumps | Claude Haiku, GPT Luna or a free OpenCode model, low effort |
+| Review of risky changes | a different provider than the author |
 
 Call `orchestrator_capabilities` once for the current list. Use the lowest effort that does the job, spread
 work across providers, and raise the model only when a cheaper one has failed. When agents run in parallel, give
