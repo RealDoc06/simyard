@@ -7,6 +7,11 @@ import { promisify } from "node:util";
 import { z } from "zod";
 import { compareVersions } from "./catalogue.ts";
 import {
+	scheduleIdleFreeze,
+	scheduleReleaseFreeze,
+	thawPhone,
+} from "./freeze.ts";
+import {
 	checkPoolPath,
 	finishRecording,
 	home,
@@ -83,8 +88,10 @@ export async function phoneName(name?: string) {
 }
 export async function release(name?: string) {
 	const selected = choosePhone(await leases(), name);
+	await thawPhone(selected.phone);
 	await finishRecording(selected.phone);
 	await pool(selected.pool, "release", selected.phone);
+	await scheduleReleaseFreeze(selected.phone, selected.pool);
 	return { phone: selected.phone, released: true };
 }
 
@@ -129,7 +136,16 @@ async function acquire(options: Options) {
 			.digest("hex")
 			.slice(0, 7);
 	checkPoolPath(id);
-	const state = await status(id);
+	let state = await status(id);
+	if (!state.free && state.members.some((m) => m.state === "free")) {
+		// Fallback for unpatched x86Sim: thaw any frozen free member so pool status sees it ready.
+		const thawed = await Promise.all(
+			state.members
+				.filter((m) => m.state === "free")
+				.map((m) => thawPhone(m.phone)),
+		);
+		if (thawed.some(Boolean)) state = await status(id);
+	}
 	if (!state.free && !state.members.some((m) => m.state === "resetting")) {
 		const size = state.members.filter((m) => m.state === "leased").length + 1;
 		await pool(
@@ -160,7 +176,9 @@ async function acquire(options: Options) {
 		),
 	);
 	try {
+		await thawPhone(taken.phone);
 		await finishRecording(taken.phone);
+		await scheduleIdleFreeze(taken.phone);
 		return taken;
 	} catch (error) {
 		await pool(id, "release", taken.phone);
