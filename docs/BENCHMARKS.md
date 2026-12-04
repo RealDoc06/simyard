@@ -41,12 +41,18 @@ build dependencies and tools were unpacked from `apt-get download` with `dpkg-de
 [Pinned apfs-fuse source](https://github.com/sgan81/apfs-fuse/commit/66b86bd525e8cb90f9012543be89b1f092b75cf3)
 
 ```sh
-scripts/disk-guard.sh / scripts/prepare-baseline-runtime.sh prepare
+scripts/runtime.sh install 24B8117
 # Reuse the image after unmounting
-scripts/prepare-baseline-runtime.sh mount
+scripts/runtime.sh mount 24B8117
 # After all phones and builders stop
-scripts/prepare-baseline-runtime.sh unmount
+scripts/runtime.sh unmount 24B8117
 ```
+
+`install` resolves an iOS build in Apple's MobileAsset catalogue and reuses an existing DMG.
+It guards the download and both archive stages and repairs links into the overlay on first mount.
+`rm BUILD` unmounts and removes that build's DMG, overlay and staging directory. Stop its phones
+and builders first. A Darling namespace can hold FUSE mounts busy after shutdown. Retire its
+idle holder before retrying an unmount in that case.
 
 The plain route would have to hold the 8.32 GB DMG through extraction. The 7-Zip listing
 accounts for 18.18 GB in unique regular files rounded to 4 KiB, before accounting for 231,487
@@ -201,3 +207,62 @@ After shutdown and unmounting, devbox had **9.97 GB free** (`df -B1 --output=ava
 The AppImage, DMG, overlay and 6.13 GB translation cache stayed under
 `~/.local/share/simyard/`. The stopped device directories occupied about 1.51 GB
 and 1.59 GB. The PNG and MP4 files are in `~/.local/share/simyard/baseline/`.
+
+## iOS 27.3 beta 2 (24C5049d)
+
+2026-12-04 on the same devbox and stock x86Sim v0.10.2. The only running phone was
+`beta-1` (iPhone 17 Pro, `fidelity high`, 1206 × 2622, Metal on CPU Vulkan).
+`scripts/runtime.sh install 24C5049d` mounted Apple's arm64 DMG read-only with
+apfs-fuse, with a writable fuse-overlayfs layer. It checked 260 symlinks and
+repaired 176 in the overlay. Apple's download took 99.7 s. AEA decryption took
+20.0 s and Apple Archive extraction took 26.5 s. The runtime inside the DMG
+stayed compressed. The run used rootless Darling and no sudo.
+
+The AppImage ships no placement table or training profile for 24C5049d.
+Before the first boot, `x86sim-ctl mkplacement` used the shipped 24B8117 table as
+a list of candidate paths. With `PLACEMENT_RUNTIME` set to the beta's RuntimeRoot,
+it read the beta's own Mach-Os and wrote 815 placements to
+`cache/jc-24C5049d/placement.txt`, using 952 MiB of the 1,343 MiB address window.
+The first boot ran with automatic AOT disabled so its local JIT profiles could
+train the explicit build.
+[Placement builder](https://github.com/x86sim/x86sim/blob/v0.10.2/tools/launcher/core/src/placement.rs)
+
+A first probe reached home in 831.8 s with only the dock icons visible. The private
+mount namespace denied reads from `/dev/urandom`, so x86Sim's Home Screen seed
+contained duplicate zero-filled page IDs. The corrected namespace exposes the host
+random device and keeps temporary files and IPC in simyard's directory.
+[Home Screen seed](https://github.com/x86sim/x86sim/blob/v0.10.2/tools/launcher/core/src/boot/prep.rs)
+
+The measured first boot used fresh device data, a fresh overlay and an empty
+translation cache apart from placement. The probe may have warmed the host page
+cache. Both boots were timed from `x86sim start beta-1` to a successful
+`x86sim --phone beta-1 wait home`. The Home Screen screenshots show the app grid
+and dock at native size. The stock `std` job profile seeds a widget-free layout,
+as on the 27.2 baseline.
+
+| Measurement | 27.3 beta 2 |
+| --- | ---: |
+| Fresh phone to first home frame, no AOT image | 701.7 s |
+| AOT build with two workers, phone stopped | 65.9 s |
+| Same phone with AOT to first home frame | 114.5 s |
+| Idle PSS with AOT, including GPU helper | 1,109 MiB across 60 processes |
+| DMG allocated | 8.921 GB |
+| Writable runtime overlay at first home | 5.07 MB |
+| Device data at first home | 1.485 GB |
+| Darling writable prefix at first home | 17.89 MB |
+| Shared JIT cache at first home | 1.805 GB |
+| AOT image logical / allocated | 1.328 GB / 0.748 GB |
+| AOT, JIT and builder cache after AOT build | 3.580 GB |
+| Runtime, translation cache and beta-1 after shutdown | 14.703 GB |
+
+The build used `x86sim-aot --device beta-1 update --workers 2` and translated
+779 chunks. SpringBoard and backboardd each logged loading 3,377,717 blocks from
+the new `.aot` file. The reboot reused the phone's data and live JIT cache.
+
+After two minutes at home without a viewer, the same sampler as for 27.2
+counted 4.72 CPU seconds over 60 s and read PSS at the end of the sample.
+The GPU helper accounted for 423 MiB PSS. Disk usage is allocated bytes
+from `du -B1`. After shutdown the translation cache was 4.255 GB and the
+phone data was 1.503 GB. Beta-1 was stopped and the runtime unmounted.
+The screenshots and raw measurements are under
+`~/.local/share/simyard/baseline/beta-27.3/`.

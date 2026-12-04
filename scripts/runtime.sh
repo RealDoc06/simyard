@@ -1,0 +1,216 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 022
+
+usage() { echo "Usage: $0 {install|mount|unmount|rm} BUILD" >&2; exit 2; }
+fail() { echo "runtime: $*" >&2; exit 1; }
+
+[[ $# == 2 && $2 =~ ^[0-9]+[A-Z][0-9]+[a-z]?$ ]] || usage
+action=$1 build=$2
+case $action in install|mount|unmount|rm) ;; *) usage ;; esac
+
+base=$HOME/.local/share/simyard
+x86sim=$base/x86sim
+scripts=$(dirname "$(realpath "$0")")
+x86sim_version=$(jq -er '.x86sim.release | ltrimstr("v")' "$scripts/../upstream.json")
+export TMPDIR=$base/tmp X86SIM_DATA=$x86sim/data X86SIM_CACHE=$x86sim/cache
+export X86SIM_APPLESIM=$X86SIM_DATA/applesim X86SIM_DARLING_MODE=userns
+export XDG_CONFIG_HOME=$x86sim/xdg-config XDG_CACHE_HOME=$x86sim/xdg-cache
+export PATH="$base/tools/apfs-build:$base/tools/debian/usr/bin:$PATH"
+app=$x86sim/x86sim-$x86sim_version-x86_64.AppImage
+bin=$X86SIM_DATA/app/$x86sim_version/bin
+store=$X86SIM_DATA/runtimes
+staging=$store/.install-$build
+guard=$scripts/disk-guard.sh
+catalogue=https://devimages-cdn.apple.com/downloads/xcode/simulators/index2.dvtdownloadableindex
+
+mkdir -p "$TMPDIR" "$store"
+# Serialize runtime changes on this filesystem, including their disk-space checks.
+exec 9>"$TMPDIR/runtime.lock"
+flock 9
+
+guarded() { "$guard" "$store" "$@" 9>&-; }
+
+shopt -s nullglob
+runtimes=("$store"/ios-*-"$build"-arm64)
+case ${#runtimes[@]} in
+    0)
+        case $action in
+            unmount) exit 0 ;;
+            rm) rm -rf -- "$staging"; exit 0 ;;
+            mount) fail "$build is not installed" ;;
+        esac
+        version=$(guarded curl -fsSL --retry 2 "$catalogue" | python3 -c '
+import plistlib
+import re
+import sys
+
+build = sys.argv[1]
+for entry in plistlib.loads(sys.stdin.buffer.read())["downloadables"]:
+    version = entry.get("simulatorVersion", {})
+    if (entry.get("category") == "simulator"
+        and entry.get("platform") == "com.apple.platform.iphoneos"
+        and entry.get("downloadMethod") == "mobileAsset"
+        and "arm64" in (entry.get("architectures") or ["arm64"])
+        and version.get("buildUpdate") == build
+        and re.fullmatch(r"[0-9]+(?:\.[0-9]+)*", version.get("version", ""))):
+        print(version["version"])
+        break
+else:
+    raise SystemExit(f"Build {build} is missing from the iOS MobileAsset catalogue")
+' "$build")
+        runtime=$store/ios-$version-$build-arm64
+        ;;
+    1)
+        runtime=${runtimes[0]}
+        version=${runtime##*/ios-}
+        version=${version%-"$build"-arm64}
+        ;;
+    *) fail "multiple runtime directories for $build" ;;
+esac
+dmg=$runtime/runtime.dmg
+
+space_for() {
+    local available writable
+    available=$(df -B1 --output=avail -- "$store" | tail -n 1)
+    writable=$((available - 9000000000))
+    (( writable >= $1 )) ||
+        fail "$1 bytes of writes would breach the disk guard ($available bytes free)"
+    printf '%d\n' "$writable"
+}
+
+make_dmg() {
+    if [[ -s $dmg ]]; then
+        rm -rf -- "$staging"
+        return
+    fi
+    mkdir -p "$staging"
+    local query asset size have limit key url
+    query=$(jq -nc --arg build "$build" --arg version "$version" '{
+        AssetAudience: "02d8e57e-dd1c-4090-aa50-b4ed2aef0062",
+        AssetType: "com.apple.MobileAsset.iOSSimulatorRuntime",
+        ClientVersion: 2, CertIssuanceDay: "2023-12-10",
+        RequestedBuild: $build, Build: $build, BuildVersion: $build,
+        SimulatorVersion: $version, ProductVersion: $version
+    }')
+    asset=$(guarded "$app" x86sim runtime gdmf "$query" |
+        jq -ce --arg build "$build" 'first(.Assets[] | select(.Build == $build))') ||
+        fail "Apple GDMF returned no asset for $build"
+    size=$(jq -er '._DownloadSize | select(type == "number" and . > 0 and floor == .)' <<< "$asset")
+    if [[ ! -f $staging/runtime.aa ]]; then
+        have=$(stat -c %s "$staging/runtime.aar" 2>/dev/null || echo 0)
+        (( have <= size )) || fail "staged download exceeds Apple's size for $build"
+        if (( have < size )); then
+            space_for "$((size - have + size))" > /dev/null
+            url=$(jq -er '.__BaseURL + .__RelativePath | select(startswith("https://"))' <<< "$asset")
+            printf 'Downloading iOS %s (%s), %s bytes.\n' "$version" "$build" "$size" >&2
+            time guarded curl -fsSL --retry 2 --max-filesize "$size" \
+                -C - -o "$staging/runtime.aar" "$url"
+        fi
+        [[ $(stat -c %s "$staging/runtime.aar") == "$size" ]] || fail "download size mismatch"
+        mkdir -p "$staging/decrypted"
+        rm -f -- "$staging/decrypted/runtime"
+        limit=$(space_for "$size")
+        key=$(jq -er '.ArchiveDecryptionKey' <<< "$asset")
+        time guarded prlimit --fsize="$limit:$limit" -- \
+            "$bin/ipsw" fw aea "$staging/runtime.aar" -b "$key" -o "$staging/decrypted"
+        [[ $(head -c 4 "$staging/decrypted/runtime") == AA01 ]] || fail "expected an Apple Archive"
+        mv -T -- "$staging/decrypted/runtime" "$staging/runtime.aa"
+    fi
+    rm -f -- "$staging/runtime.aar"
+    rm -rf -- "$staging/bundle"
+    limit=$(space_for "$size")
+    time guarded prlimit --fsize="$limit:$limit" -- \
+        "$app" x86sim runtime aa "$staging/runtime.aa" extract "$staging/bundle"
+    local dmgs=("$staging"/bundle/AssetData/Restore/*.dmg)
+    [[ ${#dmgs[@]} == 1 && -s ${dmgs[0]} ]] || fail "expected one runtime DMG"
+    if [[ -d $runtime ]]; then
+        mv -T -- "${dmgs[0]}" "$dmg"
+    else
+        # simyard ls counts runtime directories, so publish the DMG and directory together.
+        mkdir -p "$staging/ready"
+        mv -T -- "${dmgs[0]}" "$staging/ready/runtime.dmg"
+        mv -T -- "$staging/ready" "$runtime"
+    fi
+    rm -r -- "$staging"
+    stat -c '%s %n' "$dmg"
+}
+
+mount_runtime() {
+    [[ -s $dmg ]] || fail "$build is not installed"
+    mkdir -p "$runtime"/{apfs,extracted,upper,work}
+    if ! mountpoint -q "$runtime/apfs"; then
+        apfs-fuse -o "ro,uid=$(id -u),gid=$(id -g)" "$dmg" "$runtime/apfs" 9>&-
+    fi
+    local profiles=Library/Developer/CoreSimulator/Profiles/Runtimes
+    local roots=("$runtime"/apfs/root/"$profiles"/*.simruntime/Contents/Resources/RuntimeRoot)
+    [[ ${#roots[@]} == 1 && -d ${roots[0]} ]] || fail "expected one RuntimeRoot in $build"
+    root_link=extracted/${roots[0]#"$runtime/apfs/root/"}
+    # x86Sim writes the extracted Metal executable into the runtime tree.
+    if ! mountpoint -q "$runtime/extracted"; then
+        fuse-overlayfs -o "lowerdir=$runtime/apfs/root,upperdir=$runtime/upper,workdir=$runtime/work" \
+            "$runtime/extracted" 9>&-
+    fi
+}
+
+check_links() {
+    # Match the stock fetcher's translation of absolute links inside RuntimeRoot.
+    python3 -c '
+import os
+from pathlib import Path
+import sys
+
+root = Path(sys.argv[1])
+checked = changed = 0
+relative = None
+for line in sys.stdin:
+    if line.startswith("Path = "):
+        relative = Path(line.removeprefix("Path = ").removesuffix("\n"))
+    elif relative is not None and line.startswith("Symbolic Link = "):
+        target = line.removeprefix("Symbolic Link = ").removesuffix("\n")
+        if not target:
+            continue
+        if relative.is_absolute() or ".." in relative.parts:
+            raise SystemExit(f"Unexpected image path: {relative}")
+        path = root / relative
+        if "/RuntimeRoot/" in str(relative) and target.startswith("/"):
+            depth = len(str(relative).split("/RuntimeRoot/", 1)[1].split("/")) - 1
+            target = "../" * depth + target.lstrip("/")
+        if not path.is_symlink() or os.readlink(path) != target:
+            path.unlink(missing_ok=True)
+            path.symlink_to(target)
+            changed += 1
+        if os.readlink(path) != target:
+            raise SystemExit(f"Unexpected symlink target at {path}")
+        checked += 1
+if not checked:
+    raise SystemExit("7-Zip returned no symbolic links")
+print(f"Verified {checked} symlinks, with {changed} repairs in the overlay.")
+' "$runtime/extracted"
+}
+
+unmount_runtime() {
+    if mountpoint -q "$runtime/extracted"; then fusermount3 -u "$runtime/extracted"; fi
+    if mountpoint -q "$runtime/apfs"; then
+        # The overlay daemon can hold the lower mount briefly after unmounting.
+        for attempt in 1 2 3 4 5; do
+            if fusermount3 -u "$runtime/apfs" 2>/dev/null; then return; fi
+            sleep 1
+        done
+        fusermount3 -u "$runtime/apfs"
+    fi
+}
+
+case $action in
+    install|mount)
+        if [[ $action == install ]]; then make_dmg; fi
+        mount_runtime
+        if [[ $(readlink "$runtime/RuntimeRoot" || true) != "$root_link" ]]; then
+            guarded "$bin/7zz" l -slt -ba "$dmg" | check_links
+            ln -sfnT -- "$root_link" "$runtime/RuntimeRoot"
+        fi
+        printf '%s\n' "$runtime/RuntimeRoot"
+        ;;
+    unmount) unmount_runtime ;;
+    rm) unmount_runtime; rm -rf -- "$runtime" "$staging" ;;
+esac
