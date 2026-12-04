@@ -8,6 +8,8 @@ try {
 	if (name === "mcp" && !args.length) await (await import("./mcp.ts")).serve();
 	else if (name === "setup") await (await import("./setup.ts")).setup(args);
 	else if (name === "runtime") await (await import("./setup.ts")).runtime(args);
+	else if (name === "gateway" && !args.length)
+		await (await import("./gateway/server.ts")).serveGateway();
 	else if (!name || ["help", "--help", "-h"].includes(name)) {
 		console.log(
 			"usage: simyard <command> [--phone NAME] [--json]\n\n" +

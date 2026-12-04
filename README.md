@@ -117,6 +117,30 @@ that echoes what is typed, and a long list to scroll. Install takes one to two m
 
 Start an MCP stdio client with command `/absolute/path/to/bin/simyard` and argument `mcp`. The 17 tools match the CLI commands with a `simyard_` prefix. Screenshots return PNG image content. Use a client timeout of 45 minutes for first-time provisioning. CLI commands accept `--json` and `--help`.
 
+### T3 Code Device panel
+
+On the machine running the T3 Code server, start `simyard gateway` with FFmpeg
+(`libx264`) on `PATH`. Set `SIMYARD_GATEWAY_TOKEN` or put a private token in
+`~/.local/share/simyard/gateway.token` with mode 0600. The gateway listens on
+`http://127.0.0.1:7381` and lists models and runtimes with an existing simyard
+pool. Warm a pool with `simyard take`, then return the device with
+`simyard release`. The gateway leases ready devices and waits up to 60 seconds
+when the pool is busy.
+
+Enable **Settings → Labs → Simlock device hosts (alpha)** and **Settings →
+Devices → Use devices**. Under **Add source → Simlock pool**, use the loopback
+URL, the gateway token, one concurrent lease and a 60-minute maximum lease.
+Choose the same T3 Code environment where the gateway runs. **Return device
+to the pool** ends the lease.
+
+The stream uses the simulator's native pixels at up to 30 fps. The encoder
+runs only while a viewer is connected. `SIMYARD_GATEWAY_PORT` changes the
+loopback port, `SIMYARD_GATEWAY_RUNTIME` limits the catalogue to a version or
+build, and `SIMYARD_GATEWAY_MAX_LEASES` raises the gateway's default one-device
+limit. Agent-device supports snapshots, ref and coordinate taps, fill, app
+uploads and opening apps by bundle ID. The live feed needs a WebCodecs-capable
+browser context.
+
 ## Built on
 
 simyard stands on [x86Sim](https://github.com/x86sim/x86sim), which runs Apple's simulator runtimes on Linux
