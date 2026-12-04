@@ -17,7 +17,7 @@ SHELL=/bin/bash "${app[0]}" shell -c '
     set -eu
     tables="$X86SIM_ROOT/cli/libexec/arm64"
     if [[ ! -s "$tables/placement-$1.txt" ]]; then
-        seed=$(ls -v "$tables"/placement-*.txt | tail -1)
+        seed="$tables/placement-24B8117.txt"
         "$X86SIM_APP/tools/launcher/target/release/x86sim-ctl" mkplacement "$X86SIM_CACHE/jc-$1/placement.txt" "$seed"
         test -s "$X86SIM_CACHE/jc-$1/placement.txt"
     fi
@@ -32,9 +32,18 @@ boot=$((SECONDS - start))
 sim --phone smoke snapshot > smoke/snapshot.txt
 sim --phone smoke screenshot "$PWD/smoke/home.png"
 metrics=$(node --input-type=module -e 'import {phones} from "./src/x86sim.ts";console.log(JSON.stringify((await phones()).find(p => p.name === "smoke" && p.running)))')
-sim --phone smoke io recordVideo --fps 30 --secs 10 "$PWD/smoke/home.mp4"
-fps=$(ffprobe -v error -select_streams v:0 -count_frames -show_entries stream=nb_read_frames,duration,width,height -of json smoke/home.mp4 |
-    jq -er '.streams[0] | select(.width==1206 and .height==2622 and (.duration|tonumber)>8) | (.nb_read_frames|tonumber)/(.duration|tonumber)')
+# x86Sim records for ten wall-clock seconds but stamps every frame at 30 fps,
+# even if the CPU encoder falls behind. Remux the original frames at their
+# measured average rate to keep the playback duration and fps meaningful.
+sim --phone smoke io recordVideo --fps 30 --secs 10 "$RUNNER_TEMP/capture.mp4"
+source=$(ffprobe -v error -select_streams v:0 -count_frames \
+    -show_entries stream=nb_read_frames,duration,width,height -of json "$RUNNER_TEMP/capture.mp4")
+frames=$(jq -er '.streams[0] | select(.width==1206 and .height==2622) | .nb_read_frames | tonumber | select(.>0)' <<< "$source")
+scale=$(jq -er '10 / (.streams[0].duration | tonumber)' <<< "$source")
+ffmpeg -v error -itsscale "$scale" -i "$RUNNER_TEMP/capture.mp4" -c copy -movflags +faststart smoke/home.mp4
+ffprobe -v error -select_streams v:0 -count_frames -show_entries stream=nb_read_frames,duration -of json smoke/home.mp4 |
+    jq -e --argjson frames "$frames" '.streams[0] | (.nb_read_frames|tonumber)==$frames and ((.duration|tonumber)>9.75 and (.duration|tonumber)<10.25)'
+fps=$(jq -n --argjson frames "$frames" '$frames / 10')
 {
     echo "## iPhone 17 Pro ($build)"
     echo "| Boot to home | PSS incl. GPU | Processes | Recorded fps |"
