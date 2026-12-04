@@ -10,7 +10,7 @@ build=$(jq -er --arg id "$runtime" 'first(.runtimes[] | select(.identifier == $i
     exit 1
 }
 echo "build=$build" >> "$GITHUB_OUTPUT"
-HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen ffmpeg
+HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen ffmpeg tesseract
 phone=$(xcrun simctl create simyard-reference "$device" "$runtime")
 trap 'xcrun simctl delete "$phone"' EXIT
 mkdir reference
@@ -24,12 +24,44 @@ sim() {
 sim boot "$phone"
 sim bootstatus "$phone" -b
 sim status_bar "$phone" override --time 9:41 --wifiBars 3 --cellularBars 4 --batteryState charged --batteryLevel 100
+# Capture the original Home layout before installing the XCTest helper. Keep
+# Settings suspended while a second stock app returns the phone to Home.
+sim launch "$phone" com.apple.Preferences
+for attempt in {1..10}; do
+    sim io "$phone" screenshot "$RUNNER_TEMP/warm.png"
+    labels=$(tesseract "$RUNNER_TEMP/warm.png" stdout --psm 11)
+    grep -Eq '^General$' <<< "$labels" && break
+    sleep 3
+done
+grep -Eq '^General$' <<< "$labels"
+sim launch "$phone" com.apple.mobiletimer
+sleep 3
+sim terminate "$phone" com.apple.mobiletimer
+sleep 5
+sim io "$phone" screenshot reference/home.png
+raw="$RUNNER_TEMP/launch.mp4"
+log="$RUNNER_TEMP/record.log"
+printf 'xcrun simctl io %q recordVideo --codec=h264 %q\n' "$phone" "$raw" >> "$commands"
+xcrun simctl io "$phone" recordVideo --codec=h264 "$raw" > "$log" 2>&1 &
+recorder=$!
+for attempt in {1..60}; do
+    grep -q 'Recording started' "$log" && break
+    kill -0 "$recorder"
+    sleep 1
+done
+grep -q 'Recording started' "$log"
+sleep 1
+sim openurl "$phone" 'App-prefs:'
+sleep 12
+kill -INT "$recorder"
+wait "$recorder"
+sim io "$phone" screenshot reference/settings.png
 # XCTest navigates the installed Settings app. simctl captures each screen
 # when the test reaches it, on the same device with default appearance.
 project="$RUNNER_TEMP/reference-ui"
 cp -R scripts/ci/reference-ui "$project"
 xcodegen generate --spec "$project/project.yml"
-printf 'XCTest General.testOpenGeneral (activate Settings, Home, tap General)\n' >> "$commands"
+printf 'XCTest General.testOpenGeneral (activate Settings, tap General)\n' >> "$commands"
 xcodebuild -quiet -project "$project/Reference.xcodeproj" -scheme Reference \
     -destination "id=$phone" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO test &
 tests=$!
@@ -45,29 +77,6 @@ await_screen() {
     wait "$tests"
     return 1
 }
-await_screen home
-sleep 3
-sim io "$phone" screenshot reference/home.png
-raw="$RUNNER_TEMP/launch.mp4"
-log="$RUNNER_TEMP/record.log"
-printf 'xcrun simctl io %q recordVideo --codec=h264 %q\n' "$phone" "$raw" >> "$commands"
-xcrun simctl io "$phone" recordVideo --codec=h264 "$raw" > "$log" 2>&1 &
-recorder=$!
-for attempt in {1..60}; do
-    grep -q 'Recording started' "$log" && break
-    kill -0 "$recorder"
-    sleep 1
-done
-grep -q 'Recording started' "$log"
-sleep 1
-sim launch "$phone" com.apple.Preferences
-rm "$marker"
-await_screen settings
-sleep 10
-kill -INT "$recorder"
-wait "$recorder"
-sim io "$phone" screenshot reference/settings.png
-rm "$marker"
 await_screen general
 sim io "$phone" screenshot reference/general.png
 rm "$marker"
