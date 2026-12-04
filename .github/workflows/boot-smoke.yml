@@ -1,5 +1,7 @@
 name: boot-smoke
 on:
+  schedule:
+    - cron: "41 3 * * *"
   workflow_dispatch:
 permissions:
   contents: read
