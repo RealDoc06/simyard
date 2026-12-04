@@ -1,5 +1,8 @@
 name: runtime-watch
 
+# Daily: reads Apple's public simulator catalogue, publishes runtimes.json on the orphan `data` branch and
+# opens one issue per new iOS runtime. `simyard ls` reads the same file.
+
 on:
   schedule:
     - cron: "23 4 * * *"
@@ -33,7 +36,6 @@ jobs:
           else
             git worktree add --detach data HEAD
             git -C data switch --orphan data
-            git -C data rm -rf .
           fi
       - name: Update runtime catalogue
         id: runtimes
