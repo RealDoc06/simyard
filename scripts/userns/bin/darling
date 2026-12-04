@@ -12,7 +12,12 @@ case $prefix in
             root="$X86SIM_ROOT/runtimes/$runtime/RuntimeRoot"
             if [ -d "$root" ]; then
                 mount=$(stat -Lc %d "$root")
-                export X86SIM_SCRATCH="$X86SIM_SCRATCH/simyard-userns/$runtime-$mount"
+                if [ -f "$device/data.lower" ] && [ -d "$device/data" ]; then
+                    dmount=$(stat -Lc %d "$device/data")
+                    export X86SIM_SCRATCH="$X86SIM_SCRATCH/simyard-userns/$runtime-$mount-$dmount"
+                else
+                    export X86SIM_SCRATCH="$X86SIM_SCRATCH/simyard-userns/$runtime-$mount"
+                fi
             fi
         fi
         ;;

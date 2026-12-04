@@ -293,3 +293,52 @@ Each input time is the full round trip: the action plus the settled screen it re
 Install is the slow step: x86Sim copies the app in, installd installs it, then x86Sim
 translates it ahead of time. It is the same for a tiny app every time, so most of it is
 fixed cost inside x86Sim, not app size. The iPad uses the same simulator build as the iPhone.
+
+## Optimization pass (idle CPU, latency, multi-phone density, CoW disk)
+
+2026-12-04 on devbox (Debian 13, 8 vCPU Ryzen 7 1700, 9.7 GiB RAM, lavapipe CPU Vulkan,
+ext4 without reflinks, iOS 27.2 `24B8117`, iPhone 17 Pro, `fidelity high` 1206x2622, 30 fps).
+Every optimization preserves full visual fidelity (no Reduce Motion, no Reduce Transparency,
+no lower render scale, no dropped UI services).
+
+### Before vs after summary
+
+| Metric | Before (baseline) | After (PRs #10, #11, #13, CoW disk) | Improvement |
+| --- | ---: | ---: | ---: |
+| Idle CPU of 1 unwatched phone (60 s `/proc/PID/stat`) | 5.21 CPU-s (8.66% of 1 core) | **0.00 CPU-s (0.00% of 1 core)** | **0% idle CPU** |
+| Idle CPU of 4 unwatched phones (347 procs, 30 s) | ~34% (4 x 8.66%) | **0.000 CPU-s (0.000% of 1 core)** | **0% idle CPU** |
+| Thaw latency on demand (`thawPhone`) | - | **12.4 ms** | Instant wakeup |
+| Concurrent booted phones on devbox (9.7 GiB RAM) | 1 (2nd refused by 3 GB reserve + `cost_mb` 3.3 GB) | **4 simultaneously** (`room_for: 1` more -> 5 fit) | **4x-5x density** |
+| Steady-state PSS per phone (with KSM + clean reclaim) | 1,200-1,700 MB (peak 2,184 MB) | **736-826 MB** (phones 1-3; KSM saved **1,545 MB**) | **2x-3x lower RAM** |
+| Shared `mtlvk` across 4 phones | Pulled into phone 1 scope | **1 shared outside all scopes** (404 MB PSS total) | Isolated from freeze/caps |
+| `simyard install` (`Counter.app`) | 93-132 s | **4.89 s** | **19x-27x faster** |
+| `simyard launch` (`Counter.app`) | 15.6 s | **10.59 s** | **1.5x faster** |
+| `simyard ls --json` | ~2.5 s | **0.68 s** | **3.7x faster** |
+| `simyard take` (warm pool) | 1.4 s | **1.06 s** | **1.3x faster** |
+| `simyard screen` (CLI / persistent MCP) | ~2.5 s | **0.41 s / 0.098 s (98 ms)** | **6x / 25x faster** |
+| `simyard tap` (CLI / persistent MCP) | 3.0-4.0 s | **1.04-1.19 s / 0.86-0.88 s** | **3.0x-4.6x faster** |
+| `simyard screenshot` (CLI) | ~2.5 s | **0.40 s** | **6.2x faster** |
+| Extra phone disk on ext4 (right after clone, `du -sB1 -x`) | 1,497 MB (full copy, 7.5-8.2 s) | **1.58 MB** (`fuse-overlayfs` CoW, 5.8 s) | **928x smaller** |
+| Extra phone disk on ext4 (after full boot / + Counter.app) | ~1,850-1,900 MB | **171 MB / 209 MB** | **9x-11x smaller** |
+| Translation cache `jc-24B8117` (allocated) | 6,002 MB | **3,801 MB** (`compact-cache.sh --prune-chunks`) | **-2,201 MB (-37%)** |
+| Translation cache `jc-24C5049d` (allocated) | 4,081 MB | **405 MB** (assembled `.aot`; ~1.3 GB after first boot `.map`/`.idx`) | **-3,676 MB** |
+
+### Visual fidelity proofs
+
+- **Freeze/thaw parity**: captured native `1206x2622` screenshots before freeze and after freeze+thaw (`~/.local/share/simyard/bench/freeze-{before,after}.png`). Below the status bar (`y >= 160`, excluding the advancing status-bar clock): **0 / 2,969,172 pixels** with channel diff > 5 (max channel diff = 2 LSB), **SSIM = 0.999996 (54.44 dB)**.
+- **Recording parity**: verified `record_start` / `record_stop` with `SIMFB_HZ=30`, `SIMFB_OUT=/dev/null`, and cgroup freeze enabled (recording guard kept `cgroup.freeze == 0` past the idle window). `ffprobe` confirmed native `1206x2622` at `30/1 fps` (150 frames in 5.00 s; 109 frames in 3.63 s on Counter).
+- **CoW overlay parity**: booted `s6ea3141-2` on `fuse-overlayfs`, installed and launched `Counter.app`, and captured a native `1206x2622` screenshot (`~/.local/share/simyard/bench/cow-counter.png`). `x86sim device delete s6ea3141-2 --stop` cleanly unmounted the overlay with zero leftover mounts.
+
+### Fresh-install disk budget (1 runtime + 1 pool phone, ext4)
+
+| Component | Before (stock x86Sim) | After (simyard + CoW + compact-cache) |
+| --- | ---: | ---: |
+| Compressed runtime DMG (`24B8117`) | 8.32 GB | 8.32 GB (read-only APFS DMG, shared) |
+| Runtime overlay (`upper/`) | 0.01 GB | 0.01 GB |
+| Translation cache (`jc-24B8117`) | 6.00 GB | 3.80 GB (after `compact-cache.sh --prune-chunks`) |
+| Pool template (`device-a64-*-template`) | 1.50 GB | 1.50 GB (shared read-only lowerdir) |
+| Pool phone 1 (`device-a64-*-1`, booted) | 1.90 GB | **0.17 GB** (`fuse-overlayfs` CoW upperdir) |
+| Each additional phone (`-2`, `-3`, `-4`) | +1.90 GB each | **+0.17 GB** each (1.58 MB before boot) |
+| x86Sim AppImage + extracted tools | ~1.20 GB | ~1.20 GB |
+| **Total (1 runtime + 1 booted pool phone)** | **~18.93 GB** | **~15.00 GB** (and **+0.17 GB/phone** vs +1.90 GB/phone) |
+| **Total (1 runtime + 4 booted pool phones)** | **~24.63 GB** | **~15.51 GB** (**-9.1 GB**, 1.6x smaller) |
