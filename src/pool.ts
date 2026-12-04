@@ -58,6 +58,12 @@ async function status(name: string) {
 	return Status.parse(JSON.parse(await pool(name, "status")));
 }
 
+function noRoom(model: string, state: z.infer<typeof Status>) {
+	return new Error(
+		`Not enough memory to boot another ${model}: x86Sim estimates ${Math.round(state.cost_mb)} MB and ${Math.round(state.mem_available_mb)} MB is available. Release and stop another phone first.`,
+	);
+}
+
 // Start time of a Linux process (clock ticks since boot), undefined if gone or zombie.
 async function procStartTime(pid: number): Promise<number | undefined> {
 	const stat = await readFile(`/proc/${pid}/stat`, "utf8").catch(() => "");
@@ -213,21 +219,22 @@ async function acquire(options: Options) {
 	checkPoolPath(id);
 	const state = await status(id);
 	if (!state.free && !state.members.some((m) => m.state === "resetting")) {
-		const size = state.members.filter((m) => m.state === "leased").length + 1;
+		const leased = state.members.filter((m) => m.state === "leased").length;
+		// x86Sim creates the new clone before its boot-time memory check. Use
+		// its reported room before growing the pool or preparing a template.
+		if (!state.room_for && leased === state.members.length)
+			throw noRoom(model, state);
 		await pool(
 			id,
 			"up",
-			String(Math.max(size, state.members.length)),
+			String(Math.max(leased + 1, state.members.length)),
 			"--model",
 			model,
 			"--os",
 			rt.build,
 		);
 		const after = await status(id);
-		if (!after.free && !after.room_for)
-			throw new Error(
-				`Not enough memory to boot another ${model}: x86Sim estimates ${Math.round(after.cost_mb)} MB and ${Math.round(after.mem_available_mb)} MB is available. Release and stop another phone first.`,
-			);
+		if (!after.free && !after.room_for) throw noRoom(model, after);
 	}
 	const taken = Taken.parse(
 		JSON.parse(
