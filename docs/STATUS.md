@@ -73,6 +73,15 @@ Details behind item 1:
   file under `~/.local/share/simyard/x86sim/xdg-config`. Apple ends web sessions after about a day; signing in
   again needs the password only.
 
+- **Device panel (milestone 5), studied read-only on 2026-12-04.** A fake `xcrun simctl` cannot work: T3 Code's
+  local host, its SSH host probe and the `agent-device` daemon each refuse anything that is not macOS, and the
+  panel's video and input come from a macOS-only native addon. Two ways in:
+  (a) no T3 Code change: T3 Code's alpha "Simlock" device host (Settings, Labs) talks to an HTTP gateway.
+  simyard would implement that gateway: catalogue, leases, an agent-device compatible `/rpc`, an H.264 (AVCC)
+  stream and a WebSocket for input. Feasible, sizeable, and tied to an alpha feature.
+  (b) a small T3 Code change: a generic "HTTP device provider" host modelled on the Simlock one.
+  The MCP server does not depend on either. Doc decides when milestone 5 starts; (a) is the default.
+
 ## Decisions
 - 2026-12-04: build on x86Sim's pieces (GPL-3.0-or-later). Full fidelity, newest iOS incl. betas, 30 fps target.
 - 2026-12-04: one package, no workspace, until a second package exists. Node runs the TypeScript directly (no
