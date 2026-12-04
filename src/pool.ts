@@ -60,7 +60,7 @@ async function status(name: string) {
 
 function noRoom(model: string, state: z.infer<typeof Status>) {
 	return new Error(
-		`Not enough memory to boot another ${model}: x86Sim estimates ${Math.round(state.cost_mb)} MB and ${Math.round(state.mem_available_mb)} MB is available. Release and stop another phone first.`,
+		`No room to boot another ${model}. x86Sim estimates ${Math.round(state.cost_mb)} MB per device and reports ${Math.round(state.mem_available_mb)} MB available. Release and stop another phone first.`,
 	);
 }
 

@@ -374,6 +374,11 @@ The original 1 GiB memory reserve and a GPU helper's PSS divided by the
 number of phones do not estimate the next phone's peak allocation. Boots
 retain upstream's admission checks. Those checks use current headroom and
 measured device cost. They do not measure future host demand or swap pressure.
+Stock x86Sim already splits the GPU helper's PSS among its current users.
+The proposed denominator added one more user without measuring the helper's
+growth. simyard now checks the stock room estimate before growing a full
+pool or preparing a new template. This avoids copying a phone for a boot
+already expected to be refused.
 The original stock launcher returned exit 3 and named the 3.0 GiB floor when
 its read-only limits check received a synthetic 900 MiB headroom. This verifies
 the refusal path without increasing RAM or swap usage.
