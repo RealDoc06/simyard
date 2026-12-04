@@ -9,7 +9,7 @@ concurrency:
 jobs:
   capture:
     runs-on: xcode-27
-    timeout-minutes: 25
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v7
       - run: bash scripts/ci/reference.sh
@@ -23,4 +23,5 @@ jobs:
             reference/general.png
             reference/open-settings.mp4
             reference/manifest.json
+            reference/regions.json
           if-no-files-found: error

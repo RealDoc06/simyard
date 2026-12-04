@@ -1,0 +1,59 @@
+{
+	"$comment": "Named regions and masks for scripts/fidelity-compare.ts, in pixels [x, y, width, height] of the 1206x2622 iPhone 17 Pro frame. Masks hide content that depends on the capture date, not on rendering; they are listed in every report.",
+	"images": {
+		"home.png": {
+			"regions": {
+				"status-bar": [0, 0, 1206, 170],
+				"widgets": [0, 170, 1206, 700],
+				"icons": [0, 870, 1206, 560],
+				"wallpaper": [0, 1440, 1206, 620],
+				"search-pill": [450, 2080, 306, 120],
+				"dock": [0, 2240, 1206, 350]
+			},
+			"masks": [
+				{
+					"name": "calendar-icon",
+					"rect": [84, 864, 204, 204],
+					"why": "shows today's weekday and date"
+				},
+				{
+					"name": "calendar-widget",
+					"rect": [636, 270, 492, 490],
+					"why": "shows today's date and events"
+				}
+			]
+		},
+		"settings.png": {
+			"regions": {
+				"status-bar": [0, 0, 1206, 170],
+				"title-and-account": [0, 360, 1206, 430],
+				"rows": [0, 860, 1206, 1440],
+				"search-bar": [60, 2370, 1086, 190]
+			}
+		},
+		"general.png": {
+			"regions": {
+				"status-bar": [0, 0, 1206, 170],
+				"back-button": [0, 170, 300, 170],
+				"header-card": [0, 440, 1206, 690],
+				"rows": [0, 1200, 1206, 1340]
+			}
+		}
+	},
+	"videos": {
+		"open-settings.mp4": {
+			"masks": [
+				{
+					"name": "calendar-icon",
+					"rect": [84, 864, 204, 204],
+					"why": "shows today's weekday and date"
+				},
+				{
+					"name": "calendar-widget",
+					"rect": [636, 270, 492, 490],
+					"why": "shows today's date and events"
+				}
+			]
+		}
+	}
+}

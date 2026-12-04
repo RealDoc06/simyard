@@ -1,12 +1,14 @@
 // Both front ends dispatch through these validated commands.
+import { existsSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
+import { withoutIsland } from "./bridge.ts";
 import { build } from "./build.ts";
 import { listRuntimes, pick } from "./ls.ts";
 import { phoneName, release, take } from "./pool.ts";
-import { agentAction, deviceUrl, phones, record, run } from "./x86sim.ts";
+import { agentAction, deviceUrl, home, phones, record, run } from "./x86sim.ts";
 
 const phone = z
 	.string()
@@ -371,12 +373,18 @@ export const commands = {
 		async ({ phone, path }) => {
 			path = resolve(path);
 			await mkdir(dirname(path), { recursive: true });
-			await run("x86sim", [
-				"--phone",
-				await phoneName(phone),
-				"screenshot",
-				path,
-			]);
+			const selected = await phoneName(phone);
+			const shot = () =>
+				run("x86sim", ["--phone", selected, "screenshot", path]);
+			// Apple's `simctl io screenshot` leaves the Dynamic Island out while its recordings keep it. Skipped
+			// during a recording, so the video does not lose the island for a moment.
+			if (existsSync(join(home, "recordings", `${selected}.json`)))
+				await shot();
+			else
+				await withoutIsland(
+					(await run("x86sim", ["device", "path", selected])).trim(),
+					shot,
+				);
 			return { path };
 		},
 	),
