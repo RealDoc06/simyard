@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdir } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -13,6 +13,8 @@ import {
 } from "./freeze.ts";
 import {
 	checkPoolPath,
+	data,
+	defaultDeviceName,
 	finishRecording,
 	home,
 	installedRuntimes,
@@ -35,6 +37,24 @@ const Status = z.object({
 		}),
 	),
 });
+const PoolFile = z.object({
+	members: z.record(
+		z.string(),
+		z.object({
+			id: z.string(),
+			state: z.string(),
+			lease: z
+				.object({
+					holder: z.string(),
+					holder_pid: z.number().nullable().optional(),
+					holder_start: z.number().nullable().optional(),
+					expires: z.number(),
+				})
+				.nullable()
+				.optional(),
+		}),
+	),
+});
 const Taken = z.object({ phone: z.string(), expires: z.number() });
 const Selector = z.object({
 	model: z.string().default("iPhone 17 Pro"),
@@ -48,21 +68,72 @@ async function pool(name: string, ...args: string[]) {
 async function status(name: string) {
 	return Status.parse(JSON.parse(await pool(name, "status")));
 }
-async function leases() {
-	const names = await poolNames();
+
+// Start time of a Linux process (clock ticks since boot), undefined if gone or zombie.
+async function procStartTime(pid: number): Promise<number | undefined> {
+	const stat = await readFile(`/proc/${pid}/stat`, "utf8").catch(() => "");
+	if (!stat) return undefined;
+	const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+	if (fields[0] === "Z" || fields[0] === "X") return undefined;
+	const start = Number(fields[19]);
+	return Number.isFinite(start) ? start : undefined;
+}
+
+// Reads active simyard leases straight from var/pool/<pool>.json instead of spawning `x86sim pool status`
+// for every pool on each command. Matches pool.rs expiry and holder-PID validity checks.
+export async function readPoolLeases(
+	poolDir: string,
+	varDir: string,
+	names: readonly string[],
+	nowSec = Math.floor(Date.now() / 1000),
+	checkPid: (pid: number) => Promise<number | undefined> = procStartTime,
+) {
 	const lists = await Promise.all(
-		names.map(async (pool) => {
-			const { members } = await status(pool);
-			return members
-				.filter((m) => m.state === "leased" && m.holder?.startsWith("simyard:"))
-				.map((m) => ({
-					phone: m.phone,
-					pool,
-					alias: m.holder?.slice("simyard:".length),
-				}));
+		names.map(async (name) => {
+			const raw = await readFile(join(poolDir, `${name}.json`), "utf8").catch(
+				() => "",
+			);
+			if (!raw) return [];
+			const parsed = PoolFile.safeParse(JSON.parse(raw));
+			if (!parsed.success) return [];
+			const active: { phone: string; pool: string; alias: string }[] = [];
+			for (const member of Object.values(parsed.data.members)) {
+				const lease = member.lease;
+				if (
+					member.state !== "leased" ||
+					!lease ||
+					!lease.holder.startsWith("simyard:") ||
+					nowSec >= lease.expires
+				)
+					continue;
+				if (lease.holder_pid != null) {
+					const start = await checkPid(lease.holder_pid);
+					if (
+						start === undefined ||
+						(lease.holder_start != null && start !== lease.holder_start)
+					)
+						continue;
+				}
+				const nameText = await readFile(
+					join(varDir, member.id, "name"),
+					"utf8",
+				).catch(() => "");
+				active.push({
+					phone: nameText.trim() || defaultDeviceName(member.id),
+					pool: name,
+					alias: lease.holder.slice("simyard:".length),
+				});
+			}
+			return active;
 		}),
 	);
 	return lists.flat();
+}
+
+async function leases() {
+	const names = await poolNames();
+	if (!names.length) return [];
+	return readPoolLeases(join(data, "var", "pool"), join(data, "var"), names);
 }
 
 export function choosePhone<
