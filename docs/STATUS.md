@@ -89,4 +89,6 @@ Details behind item 1:
   drawing when nobody watches.
 
 ## sudo log
-- none
+- 2026-12-04: `sudo apt-get install -y libimobiledevice-dev libcurl4-openssl-dev python3-venv poppler-utils
+  libheif-examples ninja-build`. Build dependencies of xtool and the app toolchain (x86Sim's `dev status` list).
+  `usbmuxd` from that list was left out: it is a daemon for real iPhones and simyard does not need it.
