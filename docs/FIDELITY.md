@@ -1,0 +1,141 @@
+# Fidelity
+
+AGENTS.md requirement 4: a screenshot or recording from a simyard phone must show what Apple's simulator shows. This
+file is how we measure that, what the numbers are, and what still differs.
+
+## Method
+
+1. **Reference.** `fidelity-reference` (manual, macOS runner, Xcode 27.2, iOS 27.2 24B8117, iPhone 17 Pro) runs
+   `scripts/ci/reference.sh`: boot, status bar fixed at 9:41, location pinned to Apple Park, then it waits out
+   transient state (up to 10 min for the "Optimizing Search and Siri" row, up to 10 min for the Home widgets to
+   draw), keeps Settings warm, and captures `home.png`, a 10 s `open-settings.mp4` (Settings opened by
+   `App-prefs:`), `settings.png` and `general.png`. Each screenshot is retaken until two captures 2 s apart match.
+   `manifest.json` lists every command and whether each wait succeeded.
+2. **Candidate.** `scripts/fidelity-capture.sh OUT [DEVICE]` does the same on Linux: a pool phone by default, or a
+   named x86Sim device.
+3. **Compare.** `node scripts/fidelity-compare.ts REF OUT` scores each PNG whole and per named region (FFmpeg SSIM
+   and the share of pixels off by more than 4 levels), with masks from `regions.json`. The recording is aligned on
+   its first changed frame and scored frame by frame: animation length, distinct frames, per-frame SSIM, settled
+   SSIM, and whether softened (blurred) frames appear on both sides. It writes `report.json` and a heatmap per file
+   (`diff-*.png`: white differs, blue masked, red region outlines).
+
+A pass means a viewer could not tell the two apart: per region SSIM at least 0.99 and at most 1% differing pixels;
+for the recording, animation length within 2 frames, no fewer distinct frames than Apple minus 2, blur where Apple
+blurs, every animation frame at least 0.95 and the settled frames at least 0.99. The report shows the numbers
+either way.
+
+Masks, the only content excluded, and why: the Calendar icon and widget (today's date), and the Maps widget (the map
+around the phone's region; neither side's widget used the pinned simulated location during the capture).
+
+## Rerun
+
+```sh
+gh workflow run fidelity-reference.yml --ref main
+gh run download RUN_ID -n fidelity-reference-24B8117 -D ~/.local/share/simyard/fidelity/reference
+scripts/fidelity-capture.sh ~/.local/share/simyard/fidelity/candidate          # pool phone
+node scripts/fidelity-compare.ts ~/.local/share/simyard/fidelity/reference ~/.local/share/simyard/fidelity/candidate
+```
+
+A device with Apple's defaults turned back on (see "Widgets" below), for the second column:
+
+```sh
+x86sim device create --model "iPhone 17 Pro" --ios 27.2 fid-full
+x86sim-aot --device var/device-a64-fid-full features set widgets on
+x86sim-aot --device var/device-a64-fid-full features set wallpaper on
+x86sim-aot --device var/device-a64-fid-full sim start
+scripts/fidelity-capture.sh ~/.local/share/simyard/fidelity/full fid-full
+```
+
+Images stay under `~/.local/share/simyard/fidelity/`, never in the repo.
+
+## Results (2026-12-04, devbox, CPU drawing)
+
+Reference: run [47430480134](https://github.com/RealDoc06/simyard/actions/runs/47430480134). Its manifest says the
+widgets drew after 12 s and the "Optimizing Search and Siri" row was still there after 632 s.
+
+Columns: **before** is the capture made before this work (pool phone, island in screenshots, old capture script);
+**pool** is a pool phone with this work (simyard's default output today); **full** is a fresh phone with x86Sim's
+`widgets` and `wallpaper` features on. SSIM / share of differing pixels, pass at 0.99 / 1%.
+
+| Image | Region | before | pool | full |
+|---|---|---|---|---|
+| home | whole | 0.961 / 14.4% | 0.964 / 12.9% | **0.996 / 0.44%** pass |
+| home | status bar | 0.932 / 20.0% | 0.989 / 0.72% | 0.989 / 0.72% |
+| home | widgets | 0.977 / 10.8% | 0.977 / 10.8% | **0.995 / 0.77%** pass |
+| home | icons | 0.868 / 46.1% | 0.868 / 46.1% | 0.998 / 1.09% |
+| home | wallpaper | 0.997 / 0.44% | 0.997 / 0.44% | 0.997 / 0.03% pass |
+| home | search pill | 0.997 / 0% | 0.997 / 0% | 0.997 / 0% pass |
+| home | dock | 0.997 / 0.04% | 0.997 / 0.04% | 0.997 / 0.04% pass |
+| settings | whole | 0.876 / 15.4% | 0.890 / 14.2% | 0.890 / 14.2% |
+| settings | status bar | 0.767 / 20.0% | 0.985 / 0.73% | 0.985 / 0.73% |
+| settings | title and account | 1.000 / 0% | 1.000 / 0% | 1.000 / 0% pass |
+| settings | rows | 0.809 / 18.6% | 0.809 / 18.6% | 0.809 / 18.6% |
+| settings | search bar | 0.973 / 21.7% | 0.973 / 21.7% | 0.973 / 21.7% |
+| general | whole | 0.974 / 3.31% | **0.999 / 0.05%** pass | **0.999 / 0.05%** pass |
+| general | status bar | 0.767 / 20.0% | 0.985 / 0.73% | 0.985 / 0.73% |
+| general | back button | 1.000 / 0% | 1.000 / 0% pass | 1.000 / 0% pass |
+| general | header card | 0.982 / 3.64% | 1.000 / 0.01% pass | 1.000 / 0.01% pass |
+| general | rows | 0.988 / 2.06% | 1.000 / 0% pass | 1.000 / 0% pass |
+
+Recording (`open-settings.mp4`, Settings warm, opened by `App-prefs:`):
+
+| | Apple | before | pool | full |
+|---|---|---|---|---|
+| Animation length (frames at 30 fps) | 13 (0.43 s) | 30 | 117 (3.9 s) | 100 (3.3 s) |
+| Lowest SSIM during the animation | | 0.886 | 0.755 | 0.756 |
+| SSIM after both settle | | 0.957 | 0.957 | 0.956 |
+| What a viewer sees | the card zooms out of the icon showing Settings | card zoom, then Settings | black card, black screen ~3.5 s | black card, black screen ~3 s |
+
+The "before" recording used `launch` instead of `App-prefs:`, so it is not the same scenario; it is listed because it
+is what the old capture produced.
+
+## The differences and their causes
+
+1. **Dynamic Island in screenshots. Capture method. Fixed.** Apple's `simctl io screenshot` leaves the island out,
+   its `recordVideo` keeps it (both visible in the reference). SpringBoard draws the island into the frame on both
+   sides; CoreSimulator asks the Bridge to suppress it around a screenshot (`set_dynamic_island_suppressed`, routine
+   1050 in x86Sim's docs/protocols/BRIDGE.md). simyard's `screenshot` now does the same through x86Sim's in-device
+   Bridge client (`src/bridge.ts`), waits for the next published frame, captures, and restores the island. Skipped
+   during a recording and on models without an island. Status bar SSIM went from 0.767 to 0.985.
+2. **Home screen widgets. An x86Sim default. Fixed on request, costs memory.** x86Sim's `widgets` feature is off by
+   default (`cli/libexec/arm64/features-def.json`): chronod is not started, WidgetRenderer is parked before dyld
+   (`boot/mod.rs`), and a fresh device gets SpringBoard's default layout with the widgets removed
+   (`boot/prep.rs`, which also strips widgets from IconState.plist and DesiredIconState.plist at every boot).
+   With the feature on, a fresh phone shows Apple's layout and its widgets draw within a minute: home whole 0.996,
+   widgets 0.995, icons 0.998. x86Sim's `wallpaper` feature (PosterBoard) is also off by default; SpringBoard then
+   shows the poster's saved snapshot, which matches Apple on Home (0.997 either way), but x86Sim notes StandBy's
+   blurred backdrop needs it.
+   **Cost, measured at rest beside a pool phone (6 samples over 2 min): 1.88 GB PSS and 90 processes with both on,
+   0.80 GB and 53 processes without; idle CPU about 9% for both, with occasional widget refresh spikes.** x86Sim
+   rates them 750 MB (widgets) and 207 MB (wallpaper). Turning them on for pool phones is a pool change: set both
+   features on the template before its first boot (an existing template keeps its widget-free IconState.plist).
+3. **"Optimizing Search and Siri". Behaviour, not rendering. Open.** Apple's fresh simulator shows the row for at
+   least 10 to 15 min after boot (both reference runs); no simyard phone shows it, fresh or pooled. Every row below
+   it shifts, which is all of the settings `rows`, `search bar` and recording settled scores. The service that
+   posts it was not found (the string is not in Settings' bundles). To close: find which daemon drives the row
+   (likely Siri or Spotlight asset preparation) and whether x86Sim's lean job set leaves it out; or capture the
+   reference once the row is gone, if it ever goes on a runner.
+4. **Wallpaper and glass. No difference.** The low lower-half score was the icon grid sitting where Apple's second
+   icon row is (no widgets). Wallpaper 0.997, search pill 0.997, dock glass 0.997 in every column.
+5. **Recording. Real difference. Open.** Apple's warm launch zooms a card showing Settings' saved snapshot and
+   settles in 13 frames. simyard's card is black from its first frame, then the screen stays black for about 3 s
+   until Settings draws its first frame. Settings stays alive in the background (same process before and after),
+   and its snapshots exist (`Library/SplashBoard/Snapshots/com.apple.Preferences`, ASTC 4x4 in Apple's AAPL
+   container), so the likely cause is that the snapshot texture is not drawn by metal2vulkan on lavapipe. To
+   close: trace the snapshot layer's texture format through MTLSimDriver when SpringBoard draws the zoom (x86Sim
+   already decodes the wallpaper's ASTC with its `astc` kernel, docs/METAL.md). Blur: Apple's 13 frames have no
+   softened frame; simyard's slower zoom shows the home screen softening behind the card (0 to 12 frames), so no
+   blur is missing.
+
+Also found:
+
+- **General's icons.** The old capture took `general.png` while the row icons were still grey placeholders. The
+  capture now waits until the screen stops changing; header card and rows went to 1.000.
+- **Clock 1 pt to the right.** The status bar clock is drawn 3 px right of Apple's, otherwise identical (shifted
+  SSIM 1.000); this is the remaining status bar difference everywhere. Likely cause: x86Sim's SimFramebuffer
+  stand-in reports no display mask (`SFBDisplayGetMaskPath` returns NULL in `host/simfb/simfb.c`), which Apple
+  fills from the device type, so the status bar lays out without the real screen shape. To close: return the
+  device type's framebuffer mask path from the user's Xcode download and compare again.
+- **Icon rims.** Icons differ only at their glass rims (icons 0.998, 1.09% of pixels by more than 4 levels).
+- **Launch speed.** Settings opened by URL takes 3 to 4 s to draw on devbox against 0.4 s on the runner; the frames
+  in between are what item 5 is about.
