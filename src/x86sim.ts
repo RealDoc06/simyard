@@ -61,6 +61,8 @@ const env = {
 	SIMFB_HZ: process.env.SIMFB_HZ ?? "30",
 	// All tools read the shared-memory frame ring; skip the legacy 12.7 MB framebuffer.bgra disk dump every 2 s.
 	SIMFB_OUT: process.env.SIMFB_OUT ?? "/dev/null",
+	X86SIM_MIN_FREE_MEM: process.env.X86SIM_MIN_FREE_MEM ?? "1G",
+	X86SIM_POOL_RESERVE_MB: process.env.X86SIM_POOL_RESERVE_MB ?? "1024",
 };
 
 // The AppImage and the environment above, for callers that run x86Sim with their own stdio or additions to the
