@@ -20,16 +20,30 @@ const Downloadable = type({
 const Index = type({ downloadables: "unknown[]" });
 
 // One iOS simulator runtime offered by Apple. The same runtime serves iPhone and iPad.
-export type Runtime = ReturnType<typeof toRuntime>;
+export const Runtime = type({
+	version: "string",
+	build: "string",
+	name: "string",
+	beta: "boolean",
+	// Empty means Apple did not say (older universal runtimes).
+	archs: "string[]",
+	sizeBytes: "number",
+});
+export type Runtime = typeof Runtime.infer;
 
-function toRuntime(d: typeof Downloadable.infer) {
+// The published runtimes.json (branch `data`): written by scripts/runtime-watch.ts, read by `simyard ls`.
+export const RuntimesFile = type({
+	source: "string",
+	runtimes: Runtime.array(),
+});
+
+function toRuntime(d: typeof Downloadable.infer): Runtime {
 	return {
 		version: d.simulatorVersion.version,
 		build: d.simulatorVersion.buildUpdate,
 		// "iOS 27.3 beta 2 Simulator Runtime" -> "iOS 27.3 beta 2"
 		name: d.name.replace(/ Simulator Runtime$/, ""),
 		beta: /beta|Release Candidate/.test(d.name),
-		// Empty means Apple did not say (older universal runtimes).
 		archs: d.architectures ?? [],
 		sizeBytes: d.fileSize,
 	};
