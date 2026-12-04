@@ -1,9 +1,6 @@
 name: fidelity-reference
 on:
   workflow_dispatch:
-  push:
-    branches: [t3/add-simulator-ci-workflows]
-    paths: ['scripts/ci/reference*', '.github/workflows/fidelity-reference.yml']
 permissions:
   contents: read
 concurrency:

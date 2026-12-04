@@ -1,9 +1,6 @@
 name: boot-smoke
 on:
   workflow_dispatch:
-  push:
-    branches: [t3/add-simulator-ci-workflows]
-    paths: ['scripts/ci/smoke*', '.github/workflows/boot-smoke.yml']
 permissions:
   contents: read
 concurrency:
@@ -15,7 +12,7 @@ jobs:
     timeout-minutes: 100
     env:
       X86SIM_DARLING_MODE: userns
-      X86SIM_AOT_AUTOUPDATE: '0'
+      X86SIM_AOT_AUTOUPDATE: "0"
     steps:
       - uses: actions/checkout@v7
       - run: |

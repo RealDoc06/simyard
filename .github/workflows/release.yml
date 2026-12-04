@@ -1,9 +1,7 @@
 name: release
 on:
   push:
-    tags: ['v*']
-    branches: [t3/add-simulator-ci-workflows]
-    paths: ['.github/workflows/release.yml']
+    tags: ["v*"]
   workflow_dispatch:
     inputs:
       dry_run:
