@@ -21,7 +21,7 @@ Nothing blocks the work right now. One switch only you can flip, and two things 
 2. **xtool's own Apple sign-in was skipped on purpose.** It goes through a third-party "anisette" service and
    is only needed for real iPhones and App Store signing, not for the simulator.
 
-Disk: 19 GB free on 2026-12-04 evening (floor 8 GB).
+Disk: 21 GB free on 2026-12-04 night (floor 8 GB).
 
 ## Works
 - PR checks (`ci`): lint, typecheck, unit tests on every PR and push to `main`.
@@ -80,33 +80,33 @@ Disk: 19 GB free on 2026-12-04 evening (floor 8 GB).
 - Swift 6.4.2 toolchain under `~/.local/share/simyard/x86sim/dev`.
 
 ## In progress
-Doc's instruction on 2026-12-04: finish everything still open. Four agents in parallel, each in its own worktree:
-- **Optimization (Gemini 4 Neon), reported, not merged yet.** PRs #10 (freeze unwatched phones), #11 (direct
-  binaries, persistent MCP, fast install), #13 (four phones at once, KSM), #14 (copy-on-write phones, smaller
-  caches). Reported: idle CPU 8.7% to 0, install 93-132 s to 4.9 s, tap 3-4 s to about 1 s, four phones at
-  once, an extra phone 1.5 GB to 0.17 GB on disk. Its three x86Sim patches are already overlaid on devbox's
-  install (originals kept as `.orig`). Known risk it reported itself: after a freeze of 10 minutes or more,
-  SpringBoard can restart on thaw.
-- **Independent review (GPT Sol) done, PR #15, not merged.** It integrates the four PRs but takes the
-  cautious side everywhere it could not test, and it could test nothing live because the fidelity agent's
-  phones were running the whole time. Findings that stand:
-  - Freezing a leased phone after 15 s idle is wrong: an app waiting on a network answer or a timer stops
-    making progress, so the next `screen` shows a different result than Apple's simulator would. Removed.
-    Freezing only released pool phones is still open and needs the 2, 12 and 30 minute thaw test.
-  - The cache clean-up script could delete live files after a failed step. Removed.
-  - Skipping app translation at install, the 1 GB memory reserve and copy-on-write phones by default are
-    unproven, so #15 keeps x86Sim's defaults (copy-on-write is opt-in).
-  - Kept: direct binaries, persistent MCP connection, fast status (the tap and screen speed-ups).
-  Net: #15 as it stands gives back most of the reported gains (idle CPU, install time, phones at once).
-  Next, once the phones are free: run the end-to-end test on #15, merge it as the safe base, then a second
-  optimization round with the machine to itself that re-adds each gain only with a passing live test.
-- **Fidelity gaps (Claude Opus).** First comparison against Apple's simulator (reference from a macOS
-  runner, same scenario on a simyard phone, iOS 27.2, iPhone 17 Pro): text and icons match exactly where the
-  content is the same (Settings title and account card SSIM 1.000, status bar 0.997), but the images are not
-  equal overall. Seen: simyard draws the Dynamic Island in screenshots and Apple's `simctl` does not; Apple's
-  home screen has two widgets and simyard's has none; the wallpaper and glass dock region scores 0.944; the
-  recording is not compared yet. The agent finds the cause of each and fixes what is ours to fix.
-- Orchestrator: review and merge.
+Doc's instruction on 2026-12-04: finish everything still open.
+- **Safe base merged (PR #15, 2026-12-04 night).** GPT Sol's cautious integration of Neon's four PRs (#10, #11,
+  #13, #14, now closed) plus two fixes found while testing it. End-to-end test on devbox: 42 of 42 passed.
+  In: direct x86Sim binaries, one agent session per MCP connection, fast status, `simyard setup patches`,
+  copy-on-write phones as opt-in. Out until proven live: freezing, skipping app translation at install, the
+  smaller memory reserve, copy-on-write by default, cache clean-up. So the big numbers Neon reported (idle CPU
+  0, install 4.9 s, four phones, 0.17 GB per phone) are NOT in `main` yet.
+  - Fix 1, no sudo: x86Sim ran `sudo -n kill -9` on its own launcher processes at every phone stop. On devbox
+    that succeeded silently because sudo needs no password. simyard now puts a `sudo` that always fails first
+    on x86Sim's PATH; the journal shows zero sudo calls during the test run. See the sudo log.
+  - Fix 2, "the runtime disappeared": the runtime mounts and the shared GPU helper lived in the session that
+    started them and died with it, leaving phones stuck in "starting". They now run in their own systemd user
+    scope and survive the session. Checked with a throwaway session.
+- **Optimization, round 2 (Gemini 4 Neon), running alone on the machine.** Doc's goal: 100x fewer host
+  resources and light on disk. Each gain goes back in only with a passing live test: freeze released pool
+  phones (2, 12 and 30 minute thaws), idle CPU of a leased phone, install speed against launch and scroll
+  cost, phones at once against real memory, copy-on-write as default, cold boot.
+- **Fidelity (PR #16 merged).** Screenshots hide the Dynamic Island like Apple's `simctl`; Settings, General
+  matches Apple at SSIM 0.999; method and numbers in [FIDELITY.md](FIDELITY.md). Still different from Apple's
+  simulator, next after the optimization round (one agent with phones at a time):
+  - recordings show about 3 s of black where Apple shows the app's launch snapshot;
+  - the status bar clock sits 1 pt to the right;
+  - Settings lacks the "Optimizing Search and Siri" row;
+  - home screen widgets appear only with x86Sim's `widgets` feature, which costs about 1.1 GB per phone;
+  - `simyard gateway` screenshots still show the Dynamic Island.
+- **Known small things.** `simyard ls` counts pool templates as devices. Stale `x86sim-*.scope` units from old
+  runs are listed by systemd. Real `setup xcode` and `setup toolchain` runs are still unverified.
 
 ## Notes
 - **Disk.** Staged extraction and direct DMG mounting fit the 8 GB reserve. The largest pair
@@ -149,6 +149,9 @@ Doc's instruction on 2026-12-04: finish everything still open. Four agents in pa
 - 2026-12-04: `upstream-watch` opens an issue, not a pin-bump PR: the repo setting that lets Actions create PRs
   is off and an issue needs no setting change.
 
+- 2026-12-04: widgets will be on by default (Apple's simulator shows them, and AGENTS.md forbids defaults that
+  change the screen), with an explicit opt-out for lean phones. Costs about 1.1 GB per phone until made
+  cheaper. Not built yet; say so if you prefer lean by default.
 - 2026-12-04: **thin layer over pinned x86Sim releases**, not our own runner. Evidence in
   [BENCHMARKS.md](BENCHMARKS.md): stock already shares AOT code and the GPU helper, has a pool and trims idle
   memory. What simyard adds: the runtime served straight from Apple's 8.3 GB image (stock needs 26.5 GB), a
@@ -164,3 +167,8 @@ Doc's instruction on 2026-12-04: finish everything still open. Four agents in pa
   /sys/kernel/mm/ksm/pages_to_scan`, then `echo 100 | sudo tee /sys/kernel/mm/ksm/pages_to_scan`. This turns on
   kernel same-page merging for the whole VM (only processes that opt in are merged) until the next reboot.
   It saved 1.5 GB across four phones. To undo: `echo 0 | sudo tee /sys/kernel/mm/ksm/run`.
+- 2026-12-04, found afterwards in the journal: **x86Sim itself used sudo.** Every phone stop ran
+  `sudo -n kill -9 <its own launcher pids>` (x86Sim `boot/container.rs`, meant for setuid Darling installs).
+  It only ever killed simyard's own processes, but it was never logged and the earlier "no sudo beyond apt"
+  statements were wrong. Blocked since PR #15 by `scripts/no-sudo/sudo`.
+- KSM is still on (`run` = 1, `pages_to_scan` = 100) until the next reboot or the undo command above.
