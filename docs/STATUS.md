@@ -1,17 +1,17 @@
 # Status
 
 ## Blocked / needs Doc
-**Disk and CPU are contended, simyard is paused (2026-12-05 00:00).** Seven other T3 Code threads ("PQ ...",
-started 23:42 in your other projects) are running Rust builds on devbox. Their worktrees under
-`~/.t3/worktrees/{OmniPanel,ltk-manager,beaconsync}` took about 20 GB in 30 minutes; free space went from
-21 GB to 0.16 GB, far under the 8 GB floor. simyard itself grew 2 GB in that time. I did not touch those
-threads or their files. To keep the VM from hitting zero I deleted simyard's own temp files and its iOS 27.2
-translation cache (3.8 GB, rebuilt on the next 27.2 boot, about 12 minutes); the builds consumed that within
-two minutes. The optimization agent stopped at the floor as instructed, and its timing numbers from that
-window are not trustworthy because the CPUs were busy. Work resumes by itself when those builds are quiet and
-at least 12 GB is free; if the finished builds leave less than that, I need you to free space.
+Nothing blocks the work right now.
 
-Otherwise, one switch only you can flip, and two things to know:
+**Shared machine incident, 2026-12-04 23:42 to 2026-12-05 00:50.** Seven other T3 Code threads ("PQ ...", your
+other projects) ran Rust builds on devbox: about 20 GB in 30 minutes, free space from 21 GB to 0.16 GB, all
+CPUs busy. I did not touch those threads or their files. I deleted simyard's own temp files and its iOS 27.2
+translation cache (3.8 GB, rebuilt on the next 27.2 boot, about 12 minutes). The optimization agent stopped at
+the 8 GB floor and resumed at 00:52 with 23.8 GB free; it re-measures its baseline, because timings taken
+while the CPUs were busy are not trustworthy, and its scripts now stop at 10 GB free. If those builds start
+again, simyard pauses again.
+
+One switch only you can flip, and two things to know:
 
 0. **Device panel: turn it on in T3 Code** (your settings, so I did not touch them). `simyard gateway` is
    merged and was checked with T3 Code's own `agent-device` CLI, a stream decoder and a tap over its input
