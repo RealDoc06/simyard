@@ -294,51 +294,99 @@ Install is the slow step: x86Sim copies the app in, installd installs it, then x
 translates it ahead of time. It is the same for a tiny app every time, so most of it is
 fixed cost inside x86Sim, not app size. The iPad uses the same simulator build as the iPhone.
 
-## Optimization pass (idle CPU, latency, multi-phone density, CoW disk)
+## Independent review of the performance PRs
 
-2026-12-04 on devbox (Debian 13, 8 vCPU Ryzen 7 1700, 9.7 GiB RAM, lavapipe CPU Vulkan,
-ext4 without reflinks, iOS 27.2 `24B8117`, iPhone 17 Pro, `fidelity high` 1206x2622, 30 fps).
-Every optimization preserves full visual fidelity (no Reduce Motion, no Reduce Transparency,
-no lower render scale, no dropped UI services).
+Review environment: devbox, Debian 13, eight Ryzen 7 1700 vCPUs, 9.7 GiB RAM,
+ext4, lavapipe, x86Sim v0.10.2. The runner retains stock boot admission,
+app AOT and frame publication defaults. It leaves released and leased
+phones running. The CLI avoids AppImage startup when the pinned payload
+is active, resolves leases from the upstream pool state, and reuses the
+upstream MCP session while the simyard MCP server stays open.
 
-### Before vs after summary
+The earlier optimization pass combined an experimental freezer, lower boot
+reserve, modified scheduling and framebuffer defaults, and cache deletion.
+Those settings differ from this integration. The table keeps its claims
+for comparison. The stock measurements above are historical.
 
-| Metric | Before (baseline) | After (PRs #10, #11, #13, CoW disk) | Improvement |
-| --- | ---: | ---: | ---: |
-| Idle CPU of 1 unwatched phone (60 s `/proc/PID/stat`) | 5.21 CPU-s (8.66% of 1 core) | **0.00 CPU-s (0.00% of 1 core)** | **0% idle CPU** |
-| Idle CPU of 4 unwatched phones (347 procs, 30 s) | ~34% (4 x 8.66%) | **0.000 CPU-s (0.000% of 1 core)** | **0% idle CPU** |
-| Thaw latency on demand (`thawPhone`) | - | **12.4 ms** | Instant wakeup |
-| Concurrent booted phones on devbox (9.7 GiB RAM) | 1 (2nd refused by 3 GB reserve + `cost_mb` 3.3 GB) | **4 simultaneously** (`room_for: 1` more -> 5 fit) | **4x-5x density** |
-| Steady-state PSS per phone (with KSM + clean reclaim) | 1,200-1,700 MB (peak 2,184 MB) | **736-826 MB** (phones 1-3; KSM saved **1,545 MB**) | **2x-3x lower RAM** |
-| Shared `mtlvk` across 4 phones | Pulled into phone 1 scope | **1 shared outside all scopes** (404 MB PSS total) | Isolated from freeze/caps |
-| `simyard install` (`Counter.app`) | 93-132 s | **4.89 s** | **19x-27x faster** |
-| `simyard launch` (`Counter.app`) | 15.6 s | **10.59 s** | **1.5x faster** |
-| `simyard ls --json` | ~2.5 s | **0.68 s** | **3.7x faster** |
-| `simyard take` (warm pool) | 1.4 s | **1.06 s** | **1.3x faster** |
-| `simyard screen` (CLI / persistent MCP) | ~2.5 s | **0.41 s / 0.098 s (98 ms)** | **6x / 25x faster** |
-| `simyard tap` (CLI / persistent MCP) | 3.0-4.0 s | **1.04-1.19 s / 0.86-0.88 s** | **3.0x-4.6x faster** |
-| `simyard screenshot` (CLI) | ~2.5 s | **0.40 s** | **6.2x faster** |
-| Extra phone disk on ext4 (right after clone, `du -sB1 -x`) | 1,497 MB (full copy, 7.5-8.2 s) | **1.58 MB** (`fuse-overlayfs` CoW, 5.8 s) | **928x smaller** |
-| Extra phone disk on ext4 (after full boot / + Counter.app) | ~1,850-1,900 MB | **171 MB / 209 MB** | **9x-11x smaller** |
-| Translation cache `jc-24B8117` (allocated) | 6,002 MB | **3,801 MB** (`compact-cache.sh --prune-chunks`) | **-2,201 MB (-37%)** |
-| Translation cache `jc-24C5049d` (allocated) | 4,081 MB | **405 MB** (assembled `.aot`; ~1.3 GB after first boot `.map`/`.idx`) | **-3,676 MB** |
+| Metric | Original PR claim | Independent result |
+| --- | --- | --- |
+| Released / leased idle CPU, 60 s process sample | 8.7% to 0% of one core with cgroup freeze | Pending isolated run. The integration keeps both running. |
+| Two-, 12- and 30-minute freeze, Counter state and PIDs | SpringBoard could restart after about 10 minutes | Pending isolated run. Automatic freeze removed. |
+| PSS with 1, 2, 3 and 4 phones | 736, 800 and 817 MB for first three; 1,503 MB on the newly frozen fourth | Pending isolated run. |
+| Maximum concurrent phones and refusal | 4 booted, estimated room for a fifth | Pending isolated run. The stock 3 GiB reserve and measured-cost check remain. |
+| Cold, stopped-pool and warm take | 1.06 s warm | Pending isolated run. |
+| Counter install | 93 to 132 s to 4.89 s with app AOT off | Pending isolated run. App AOT remains enabled by default. |
+| Counter first and second launch, CPU and scroll with app AOT on/off | 15.6 s to 10.59 s launch | Pending isolated run. |
+| Tap round trip, CLI / MCP | 1.04 to 1.19 s / 0.86 to 0.88 s | Pending isolated run. |
+| Screen round trip, CLI / MCP | 0.41 s / 0.098 s | Pending isolated run. |
+| Extra phone on ext4 at clone, after boot, and after Counter install | 1.58 MB, 171 MB, 209 MB | Pending isolated run. The optional clone now needs one separate snapshot per pool. |
+| Cache allocated bytes for 24B8117 / 24C5049d | 6.00 to 3.80 GB / 4.08 to 0.41 GB | No compaction run. The integration removes the deletion script. |
+| 30 fps native scroll recording | 30 fps MP4 metadata | Pending frame comparison. A 30 fps container allows repeated source frames. |
+| KSM at 100 pages per scan | 1,545 MB merged at four phones | Pending isolated CPU and PSS samples. The integration leaves host KSM settings alone. |
 
-### Visual fidelity proofs
+### Copy-on-write host check
 
-- **Freeze/thaw parity**: captured native `1206x2622` screenshots before freeze and after freeze+thaw (`~/.local/share/simyard/bench/freeze-{before,after}.png`). Below the status bar (`y >= 160`, excluding the advancing status-bar clock): **0 / 2,969,172 pixels** with channel diff > 5 (max channel diff = 2 LSB), **SSIM = 0.999996 (54.44 dB)**.
-- **Recording parity**: verified `record_start` / `record_stop` with `SIMFB_HZ=30`, `SIMFB_OUT=/dev/null`, and cgroup freeze enabled (recording guard kept `cgroup.freeze == 0` past the idle window). `ffprobe` confirmed native `1206x2622` at `30/1 fps` (150 frames in 5.00 s; 109 frames in 3.63 s on Counter).
-- **CoW overlay parity**: booted `s6ea3141-2` on `fuse-overlayfs`, installed and launched `Counter.app`, and captured a native `1206x2622` screenshot (`~/.local/share/simyard/bench/cow-counter.png`). `x86sim device delete s6ea3141-2 --stop` cleanly unmounted the overlay with zero leftover mounts.
+An unprivileged fuse-overlayfs fixture on devbox's ext4 mounted an independent
+lower, upper and work directory. A write through the merged path left the
+lower file intact. SIGKILL of the fixture's FUSE daemon left an ENOTCONN mount.
+A normal `fusermount3 -u` detached it, and remounting recovered the completed
+write from the upper layer. The fixture establishes behavior for that filesystem
+operation. A separate interrupted write left a partial file in the upper, as
+on a regular filesystem. A busy mount refused a non-lazy detach. A guest
+database interrupted during a write, an unclean host reboot, and app install
+and launch timing still need simulator runs.
+The patched Rust storage helper passed an isolated clone, stale mount recovery,
+snapshot deletion refusal while a clone referred to it, and cleanup.
 
-### Fresh-install disk budget (1 runtime + 1 pool phone, ext4)
+Run `simyard setup patches` for the optional native changes on Debian 13
+with Cargo, CMake, jq and GNU mv with directory exchange. After setup,
+`X86SIM_POOL_OVERLAY=1 simyard take` enables FUSE clones on filesystems
+without reflinks. The first clone takes one full, separate snapshot of the
+stopped template. Further clones in that pool share the snapshot. Recreate
+the pool to seed it with new template data. Use pool erase or delete for
+those members. Install or remove the patch set with other simulator
+commands stopped. Reverting to stock requires removing the FUSE members.
 
-| Component | Before (stock x86Sim) | After (simyard + CoW + compact-cache) |
-| --- | ---: | ---: |
-| Compressed runtime DMG (`24B8117`) | 8.32 GB | 8.32 GB (read-only APFS DMG, shared) |
-| Runtime overlay (`upper/`) | 0.01 GB | 0.01 GB |
-| Translation cache (`jc-24B8117`) | 6.00 GB | 3.80 GB (after `compact-cache.sh --prune-chunks`) |
-| Pool template (`device-a64-*-template`) | 1.50 GB | 1.50 GB (shared read-only lowerdir) |
-| Pool phone 1 (`device-a64-*-1`, booted) | 1.90 GB | **0.17 GB** (`fuse-overlayfs` CoW upperdir) |
-| Each additional phone (`-2`, `-3`, `-4`) | +1.90 GB each | **+0.17 GB** each (1.58 MB before boot) |
-| x86Sim AppImage + extracted tools | ~1.20 GB | ~1.20 GB |
-| **Total (1 runtime + 1 booted pool phone)** | **~18.93 GB** | **~15.00 GB** (and **+0.17 GB/phone** vs +1.90 GB/phone) |
-| **Total (1 runtime + 4 booted pool phones)** | **~24.63 GB** | **~15.51 GB** (**-9.1 GB**, 1.6x smaller) |
+### Capture and idle work
+
+The recorder still samples at 30 fps. Stock simfb queues the latest completed
+present for a 60 Hz publication slot by default. Dropping that to 30 Hz can
+replace more pending presents before a recorder sees them. The file writer
+opens `$SIMFB_OUT.tmp` and renames it over the requested path, so using
+`/dev/null` as the output does not reliably suppress temporary file writes.
+Stock reader deadlines gate copies to the ring after drawing. An unwatched,
+unfrozen phone can still render and composite frames.
+
+The proposed I/O defaults would have raised the read and write bandwidth
+cap from 40 MB/s to 1 GB/s, the read IOPS cap from 4,000 to 100,000, and the
+CPU weight from 40 to 100 under contention. These settings change when
+work completes and can affect frame delivery and other processes on devbox.
+The stock values remain.
+
+`X86SIM_APP_AOT=0` skips the install-time update of shared code placement
+and app-tier translation. The runtime image remains in use. First launch
+and first use can move translation into the foreground. Measuring both
+launches and a recorded scroll is needed to choose a default. Background
+translation would also touch shared placement and contend with the first
+launch. The integration leaves upstream's app AOT and cache upkeep enabled.
+
+The original 1 GiB memory reserve and a GPU helper's PSS divided by the
+number of phones do not estimate the next phone's peak allocation. Boots
+retain upstream's admission checks. Those checks use current headroom and
+measured device cost. They do not measure future host demand or swap pressure.
+The original stock launcher returned exit 3 and named the 3.0 GiB floor when
+its read-only limits check received a synthetic 900 MiB headroom. This verifies
+the refusal path without increasing RAM or swap usage.
+
+KSM is a host setting. x86Sim's pool opts its processes into merging with
+`PR_SET_MEMORY_MERGE`, which is harmless when the kernel scanner is off. Linux
+`run=0` stops scanning and keeps pages that are already merged. A clean
+KSM-off comparison needs freshly started processes.
+
+The original stock MCP binary passed an isolated tool round trip, concurrent
+calls against one child, process cleanup and reconnect after transport closure.
+This exercised the protocol without opening or driving a phone.
+
+[Frame publication source](https://github.com/x86sim/x86sim/blob/v0.10.2/host/simfb/simfb.c),
+[resource scope source](https://github.com/x86sim/x86sim/blob/v0.10.2/tools/launcher/core/src/boot/container.rs),
+[pool source](https://github.com/x86sim/x86sim/blob/v0.10.2/tools/launcher/core/src/pool.rs)
