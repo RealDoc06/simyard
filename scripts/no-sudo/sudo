@@ -1,0 +1,5 @@
+#!/bin/sh
+# First on PATH for everything simyard starts. x86Sim calls `sudo -n kill -9` on its own launchers when a phone
+# stops (for setuid Darling installs); in simyard's rootless mode a plain kill is enough, and simyard must never
+# gain root through a machine's passwordless sudo.
+exit 1

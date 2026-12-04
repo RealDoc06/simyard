@@ -136,11 +136,21 @@ make_dmg() {
     stat -c '%s %n' "$dmg"
 }
 
+# Runs a mount daemon in its own systemd user scope when there is a user manager, so the mount outlives the
+# session that started it (a terminal, an agent's cgroup scope). Without one it runs as a plain child.
+own_scope() {
+    if [[ -S ${XDG_RUNTIME_DIR:-/nonexistent}/bus ]] && command -v systemd-run > /dev/null; then
+        systemd-run --user --scope --quiet --collect --slice=x86sim.slice -- "$@"
+    else
+        "$@"
+    fi
+}
+
 mount_runtime() {
     [[ -s $dmg ]] || fail "$build is not installed"
     mkdir -p "$runtime"/{apfs,extracted,upper,work}
     if ! mountpoint -q "$runtime/apfs"; then
-        apfs-fuse -o "ro,uid=$(id -u),gid=$(id -g)" "$dmg" "$runtime/apfs" 9>&-
+        own_scope apfs-fuse -o "ro,uid=$(id -u),gid=$(id -g)" "$dmg" "$runtime/apfs" 9>&-
     fi
     local profiles=Library/Developer/CoreSimulator/Profiles/Runtimes
     local roots=("$runtime"/apfs/root/"$profiles"/*.simruntime/Contents/Resources/RuntimeRoot)
@@ -148,7 +158,8 @@ mount_runtime() {
     root_link=extracted/${roots[0]#"$runtime/apfs/root/"}
     # x86Sim writes the extracted Metal executable into the runtime tree.
     if ! mountpoint -q "$runtime/extracted"; then
-        fuse-overlayfs -o "lowerdir=$runtime/apfs/root,upperdir=$runtime/upper,workdir=$runtime/work" \
+        own_scope fuse-overlayfs \
+            -o "lowerdir=$runtime/apfs/root,upperdir=$runtime/upper,workdir=$runtime/work" \
             "$runtime/extracted" 9>&-
     fi
 }

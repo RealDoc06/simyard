@@ -47,6 +47,8 @@ export function overlayPatchesInstalled() {
 const scripts = fileURLToPath(new URL("../scripts/", import.meta.url));
 const systemPath = process.env.PATH ?? "/usr/bin:/bin";
 const basePathEntries = [
+	// A `sudo` that always fails: x86Sim must not gain root through passwordless sudo (see the script).
+	join(scripts, "no-sudo"),
 	...(existsSync("/dev/nvidiactl") ? [] : [join(scripts, "cpu-ffmpeg")]),
 	systemPath,
 	join(home, "tools", "apfs-build"),
@@ -141,9 +143,38 @@ export function resolveToolCommand(
 
 // Runs one of the AppImage's tools and returns its stdout. `tool` is "x86sim" (devices, apps, screen) or "aot"
 // (x86sim-aot: start, stop and status of phones). Throws with x86Sim's stderr when the command fails.
-export async function run(tool: "x86sim" | "aot", args: readonly string[]) {
+// True when a systemd user manager can be asked for a scope (a login session or a service with a user bus).
+const hasUserScopes =
+	existsSync(join(process.env.XDG_RUNTIME_DIR ?? "/nonexistent", "bus")) &&
+	systemPath.split(":").some((dir) => existsSync(join(dir, "systemd-run")));
+
+// `ownScope` is for commands that can leave helpers running after they return (booting a phone starts the shared
+// GPU helper and, with copy-on-write phones, a FUSE mount): they run in their own systemd user scope, so the
+// helpers outlive the session that started them (an agent's cgroup scope is killed when the agent ends).
+export async function run(
+	tool: "x86sim" | "aot",
+	args: readonly string[],
+	options: { ownScope?: boolean } = {},
+) {
 	await mkdir(env.TMPDIR, { recursive: true });
-	const resolved = resolveToolCommand(tool, args);
+	const direct = resolveToolCommand(tool, args);
+	const resolved =
+		options.ownScope && hasUserScopes
+			? {
+					...direct,
+					command: "systemd-run",
+					args: [
+						"--user",
+						"--scope",
+						"--quiet",
+						"--collect",
+						"--slice=x86sim.slice",
+						"--",
+						direct.command,
+						...direct.args,
+					],
+				}
+			: direct;
 	try {
 		const { stdout } = await promisify(execFile)(
 			resolved.command,

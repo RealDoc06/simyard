@@ -51,8 +51,11 @@ const Selector = z.object({
 	phone: z.string().optional(),
 });
 type Options = z.input<typeof Selector>;
+// `up` and `take` can boot phones, so they run in their own scope (see `run`).
 async function pool(name: string, ...args: string[]) {
-	return run("x86sim", ["pool", ...args, "--pool", name, "--json"]);
+	return run("x86sim", ["pool", ...args, "--pool", name, "--json"], {
+		ownScope: args[0] === "up" || args[0] === "take",
+	});
 }
 async function status(name: string) {
 	return Status.parse(JSON.parse(await pool(name, "status")));
