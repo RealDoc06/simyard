@@ -6,6 +6,8 @@ import { formatTable } from "./ls.ts";
 const [name, ...args] = process.argv.slice(2);
 try {
 	if (name === "mcp" && !args.length) await (await import("./mcp.ts")).serve();
+	else if (name === "gateway" && !args.length)
+		await (await import("./gateway/server.ts")).serveGateway();
 	else if (!name || ["help", "--help", "-h"].includes(name)) {
 		console.log(
 			"usage: simyard <command> [--phone NAME] [--json]\n\n" +
