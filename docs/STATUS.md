@@ -52,6 +52,14 @@ Disk: 19 GB free on 2026-12-04 evening (floor 8 GB).
   and runs on both. Numbers in BENCHMARKS.md.
 - Newest runtime end to end (2026-12-04, through the MCP tools): on iOS 27.3 beta 2 an iPhone 17 Pro was
   taken, `examples/Counter` built, installed and launched, a tap raised the count and a scroll moved the list.
+- Setup as one tool (PR #8): `simyard setup` (pinned x86Sim with checksum, mount helpers, newest runtime),
+  `setup status`, `runtime install|rm`, `setup xcode` (Apple sign-in at the terminal, CLI only, never an MCP
+  tool; xtool's third-party sign-in is skipped), `setup toolchain` (new installs go under
+  `SIMYARD_HOME/toolchain`). Checked on devbox: every step detects what exists and changes nothing; the
+  AppImage step ran for real in a throwaway folder. Not checked: a real `setup xcode` sign-in and a real
+  `setup toolchain` install (the redirection was derived from the installer's code).
+- `scroll` and directional `swipe` now work while the keyboard is up (checked on the iPhone).
+- README states that Apple's files are downloaded by the user from Apple under Apple's terms.
 - Milestone 5, second layer (PR #9): `simyard gateway` speaks T3 Code's Simlock device host protocol:
   catalogue, leases, agent-device commands, native-size H.264 stream (42% of one core while someone watches,
   encoder stops when the viewer leaves), touch input over WebSocket.
@@ -70,8 +78,6 @@ Disk: 19 GB free on 2026-12-04 evening (floor 8 GB).
 Doc's instruction on 2026-12-04: finish everything still open. Four agents in parallel, each in its own worktree:
 - **Optimization lead (Gemini 4 Neon).** Doc's goal: "make the simulator 100x faster (less resources on host
   machine) and lightweight on disk". Idle CPU and frames on demand, phones per machine, latency, disk.
-- **Setup commands (Claude Sonnet):** `simyard setup`, `setup xcode`, `runtime install`, toolchain location,
-  README, scrolling with the keyboard up.
 - **CI (GPT Astra):** nightly boot-smoke, release, and a fidelity reference recorded on a macOS runner
   (AGENTS.md allows macOS runners for reference recordings only), plus a compare script.
 - Orchestrator: the fidelity comparison once the reference exists; review and merge.
