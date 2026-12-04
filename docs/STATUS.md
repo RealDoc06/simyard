@@ -4,7 +4,6 @@
 - PR checks (`ci`): lint, typecheck, unit tests on every PR and push to `main`.
 - `src/catalogue.ts`: reads Apple's public simulator catalogue (no Apple ID) into a list of iOS runtimes, betas
   included. Checked against the live catalogue on 2026-12-04: 99 iOS runtimes, newest is iOS 27.3 beta 2 (24C5049d).
-
 - `upstream-watch` (daily): compares the pins in `upstream.json` (x86Sim release, Darling, dynarmic and
   metal2vulkan fork heads) with upstream and keeps one rolling issue open while any pin is behind.
 - `runtime-watch` (daily): publishes `runtimes.json` on the `data` branch and opens an issue per new iOS runtime.
@@ -36,7 +35,6 @@
   build step). Biome for lint and format, Vitest for tests, ArkType at the boundaries.
 - 2026-12-04: `runtimes.json` is published on a `data` branch, not in `main`, so the daily job never touches
   `main`'s history.
-
 - 2026-12-04: `upstream-watch` opens an issue, not a pin-bump PR: the repo setting that lets Actions create PRs
   is off and an issue needs no setting change.
 
