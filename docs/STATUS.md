@@ -43,11 +43,19 @@ Details behind item 1:
   The first headless, high-fidelity boot reached the iPhone 17 Pro home screen in 11 min 56 s.
 - Milestone 1 measured cold and AOT boots, single and paired PSS, idle CPU, and native-size CPU
   recording. See [BENCHMARKS.md](BENCHMARKS.md).
+- `simyard ls` (`--all`, `--json`): Apple's runtimes, installed ones, running ones with devices, processes, RAM.
+- Agent interface (milestone 3): 16 commands, the same in the CLI and in `simyard mcp` (stdio): ls, take,
+  release, screen, tap, type, swipe, scroll, install, launch, terminate, open_url, screenshot, record_start,
+  record_stop, logs. Checked live on iPhone 17 Pro and iPad Pro 11-inch (iOS 27.2): take from a warm pool
+  1.3 s, first take on a cold machine about 11 min (pool template plus first boot), Settings launch with the
+  screen that follows 22 to 27 s, native-size PNG and 30 fps MP4.
+  Not yet checked: tap, type, swipe, scroll and app install. They need Apple's parts from Xcode (see blocker).
+- Swift 6.4.2 toolchain under `~/.local/share/simyard/x86sim/dev`.
 
 ## In progress
-- Milestone 2, two agents in parallel: boot of iOS 27.3 beta 2 with a generic `scripts/runtime.sh`
-  (GPT Sol), and the `simyard` CLI with `simyard ls` (Claude Sonnet).
-- Next: pool and frames on demand, then the MCP server (milestone 3).
+- Boot of iOS 27.3 beta 2 with a generic `scripts/runtime.sh` (GPT Sol).
+- Next: xtool build, then, once Xcode is downloaded, input and app builds (milestone 4).
+- Later: make the cold take and the action round trip faster (each action starts x86Sim's own MCP server once).
 
 ## Notes
 - **Disk.** Staged extraction and direct DMG mounting fit the 8 GB reserve. The largest pair
