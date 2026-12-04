@@ -1,17 +1,13 @@
 # Status
 
 ## Blocked / needs Doc
-Two things stop milestone 2 onward. Both are yours to decide.
+1. **Accept the Apple Developer Agreement (free, one minute).** The Apple ID sign-in on devbox works
+   (2026-12-04, two-factor not asked again until 2027-01-03), but Apple refuses the Xcode download list:
+   "You are not registered as an Apple Developer". Open https://developer.apple.com/account with the same
+   Apple ID and accept the agreement. After that `x86sim account download-xcode 27.2` runs without a Mac.
+   Until then phones boot and record but cannot be tapped or typed into, and there is no iOS SDK for builds.
 
-1. **Xcode 27.2 `.xip` (needs your Apple ID).** Without it a phone boots and can be recorded, but cannot be
-   tapped, swiped or typed into: x86Sim takes Apple's `SimulatorHID.framework` and `CoreSimulatorBridge` from
-   it, and the runtime download does not contain them. Milestone 4 needs the same file for the iOS SDK. It is a
-   2.05 GB download. Options: (a) you download it and put it at `~/.local/share/simyard/apple/Xcode_27.2.xip`;
-   (b) you sign in once through `x86sim account` on devbox; (c) we write our own input path, which is weeks of
-   reverse engineering and still leaves the SDK problem. Recommended: (a).
-2. **Disk.** simyard now uses 16.5 GB and devbox has about 11 GB free, 3 GB above the 8 GB floor. The Xcode
-   file, the Swift toolchain and more than one phone (1.5 GB each on ext4) do not fit. Options: grow devbox's
-   disk by 40 GB or more, or free space elsewhere on it. I will not delete anything outside simyard.
+Disk is no longer a blocker: 57 GB free on 2026-12-04.
 
 Details behind item 1:
 - Stock x86Sim has no touch or keyboard input without Apple's `SimulatorHID.framework` from Xcode.
@@ -49,8 +45,9 @@ Details behind item 1:
   recording. See [BENCHMARKS.md](BENCHMARKS.md).
 
 ## In progress
-- Nothing is running. Next, once unblocked: milestone 2 as a thin layer (runtime store that mounts Apple's
-  image directly, `simyard ls`, pool), then a boot of iOS 27.3 beta 2.
+- Milestone 2, two agents in parallel: boot of iOS 27.3 beta 2 with a generic `scripts/runtime.sh`
+  (GPT Sol), and the `simyard` CLI with `simyard ls` (Claude Sonnet).
+- Next: pool and frames on demand, then the MCP server (milestone 3).
 
 ## Notes
 - **Disk.** Staged extraction and direct DMG mounting fit the 8 GB reserve. The largest pair
@@ -70,6 +67,11 @@ Details behind item 1:
 - **Recording.** Debian FFmpeg advertises NVENC on this CPU-only host. Filtering the unavailable
   encoder from its capability output let stock x86Sim use libx264 at native resolution. LaunchServices
   opened Settings. Scrolling and keyboard input still need Apple's simulator parts.
+
+- **Apple sign-in.** Automated with x86Sim's own `account login --password-file` and the code on stdin.
+  The credentials go through T3 Code's private prompt, never through chat or the repo. The session is a 0600
+  file under `~/.local/share/simyard/x86sim/xdg-config`. Apple ends web sessions after about a day; signing in
+  again needs the password only.
 
 ## Decisions
 - 2026-12-04: build on x86Sim's pieces (GPL-3.0-or-later). Full fidelity, newest iOS incl. betas, 30 fps target.
