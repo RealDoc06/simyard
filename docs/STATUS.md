@@ -49,6 +49,8 @@ Details behind item 1:
   record_stop, logs. Checked live on iPhone 17 Pro and iPad Pro 11-inch (iOS 27.2): take from a warm pool
   1.3 s, first take on a cold machine about 11 min (pool template plus first boot), Settings launch with the
   screen that follows 22 to 27 s, native-size PNG and 30 fps MP4.
+  Rechecked on `main` after all merges: take from a pool that exists but is stopped (after a reboot) 60 s; one
+  taken phone settles at about 1.6 GB.
   Not yet checked: tap, type, swipe, scroll and app install. They need Apple's parts from Xcode (see blocker).
 - iOS 27.3 beta 2 (24C5049d), the newest runtime Apple offers, boots to the home screen on stock x86Sim
   v0.10.2 with placement and AOT generated locally: first boot 702 s, AOT boot 115 s, 1,109 MiB idle.
@@ -56,7 +58,8 @@ Details behind item 1:
 - Swift 6.4.2 toolchain under `~/.local/share/simyard/x86sim/dev`.
 
 ## In progress
-- xtool and the rest of the app toolchain are building (`x86sim dev setup toolchain`).
+- Nothing is running. The app toolchain (Swift, xtool, Swift Build for Xcode projects) is installed; only the
+  iOS SDK from Xcode is missing.
 - Next, once Xcode is downloaded: input check, sample SwiftUI app and a real Xcode project (milestone 4).
 - Later: make the cold take and the action round trip faster (each action starts x86Sim's own MCP server once).
 
