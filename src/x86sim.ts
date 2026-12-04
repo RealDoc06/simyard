@@ -42,6 +42,8 @@ const env = {
 	TMPDIR: join(home, "tmp"),
 	XDG_CONFIG_HOME: join(home, "x86sim", "xdg-config"),
 	XDG_CACHE_HOME: join(home, "x86sim", "xdg-cache"),
+	X86SIM_MIN_FREE_MEM: process.env.X86SIM_MIN_FREE_MEM ?? "1G",
+	X86SIM_POOL_RESERVE_MB: process.env.X86SIM_POOL_RESERVE_MB ?? "1024",
 };
 
 // The AppImage and the environment above, for callers that run x86Sim with their own stdio or additions to the
