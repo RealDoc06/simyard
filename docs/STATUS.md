@@ -1,7 +1,16 @@
 # Status
 
 ## Blocked / needs Doc
-Nothing blocks the work right now. Two things for you to know:
+Nothing blocks the work right now. One switch only you can flip, and two things to know:
+
+0. **Device panel: turn it on in T3 Code** (your settings, so I did not touch them). `simyard gateway` is
+   merged and was checked with T3 Code's own `agent-device` CLI, a stream decoder and a tap over its input
+   socket; the panel itself is unverified until this is on.
+   - Start it on devbox: `SIMYARD_GATEWAY_RUNTIME=27.2 bin/simyard gateway` (listens on 127.0.0.1:7381; the
+     token is in `~/.local/share/simyard/gateway.token`).
+   - T3 Code: Settings, Labs, "Simlock device hosts (alpha)" on; Settings, Devices, "Use devices" on; Add
+     source, Simlock pool: host devbox, name simyard, URL `http://127.0.0.1:7381`, that token, 1 lease,
+     60 minutes.
 
 1. **Files outside simyard's folder.** x86Sim's app toolchain installer (omarchy-apple-dev) ignores the data
    directory it is given and wrote to your home: `~/.local/bin/{xtool,pod,ipsw,rcodesign}`,
@@ -43,6 +52,9 @@ Disk: 19 GB free on 2026-12-04 evening (floor 8 GB).
   and runs on both. Numbers in BENCHMARKS.md.
 - Newest runtime end to end (2026-12-04, through the MCP tools): on iOS 27.3 beta 2 an iPhone 17 Pro was
   taken, `examples/Counter` built, installed and launched, a tap raised the count and a scroll moved the list.
+- Milestone 5, second layer (PR #9): `simyard gateway` speaks T3 Code's Simlock device host protocol:
+  catalogue, leases, agent-device commands, native-size H.264 stream (42% of one core while someone watches,
+  encoder stops when the viewer leaves), touch input over WebSocket.
 - Milestone 5, first layer: the `simyard` MCP server is registered in T3 Code on devbox. Acceptance run on
   2026-12-04: a fresh T3 Code agent (Claude Haiku), using only the `simyard_*` tools, took a phone, built
   `examples/Counter` on Linux, ran it, tapped, typed, took a screenshot and recorded the screen. Recording:
@@ -58,7 +70,6 @@ Disk: 19 GB free on 2026-12-04 evening (floor 8 GB).
 Doc's instruction on 2026-12-04: finish everything still open. Four agents in parallel, each in its own worktree:
 - **Optimization lead (Gemini 4 Neon).** Doc's goal: "make the simulator 100x faster (less resources on host
   machine) and lightweight on disk". Idle CPU and frames on demand, phones per machine, latency, disk.
-- **Device panel gateway (GPT Sol):** `simyard gateway` for T3 Code's alpha Simlock device host.
 - **Setup commands (Claude Sonnet):** `simyard setup`, `setup xcode`, `runtime install`, toolchain location,
   README, scrolling with the keyboard up.
 - **CI (GPT Astra):** nightly boot-smoke, release, and a fidelity reference recorded on a macOS runner
