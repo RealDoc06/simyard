@@ -25,5 +25,8 @@
 		"@types/plist": "^3.0.5",
 		"typescript": "^7.0.2",
 		"vitest": "^5.1.2"
+	},
+	"bin": {
+		"simyard": "bin/simyard"
 	}
 }

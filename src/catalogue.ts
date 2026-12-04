@@ -50,7 +50,7 @@ function toRuntime(d: typeof Downloadable.infer): Runtime {
 }
 
 // Compares dotted versions numerically: 27.10 sorts after 27.9.
-function compareVersions(a: string, b: string) {
+export function compareVersions(a: string, b: string) {
 	return a.localeCompare(b, undefined, { numeric: true });
 }
 
