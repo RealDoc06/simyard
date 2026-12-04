@@ -1,0 +1,59 @@
+name: release
+on:
+  push:
+    tags: ['v*']
+    branches: [t3/add-simulator-ci-workflows]
+    paths: ['.github/workflows/release.yml']
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Build and inspect the source tarball
+        type: boolean
+        default: true
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  pack:
+    if: github.event_name == 'push' || inputs.dry_run
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint && pnpm typecheck && pnpm test
+      - name: Pack only tracked sources and list contents
+        run: |
+          mkdir "$RUNNER_TEMP/source"
+          git archive HEAD | tar -x -C "$RUNNER_TEMP/source"
+          pnpm --dir "$RUNNER_TEMP/source" pack --skip-manifest-obfuscation --out "$RUNNER_TEMP/simyard-source.tgz"
+          tar -tzf "$RUNNER_TEMP/simyard-source.tgz"
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: simyard-source
+          path: ${{ runner.temp }}/simyard-source.tgz
+          if-no-files-found: error
+  publish:
+    needs: pack
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: simyard-source
+      - run: gh release create "$GITHUB_REF_NAME" simyard-source.tgz --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
