@@ -1,35 +1,18 @@
 # Status
 
 ## Blocked / needs Doc
-1. **Accept the Apple Developer Agreement (free, one minute).** The Apple ID sign-in on devbox works
-   (2026-12-04, two-factor not asked again until 2027-01-03), but Apple refuses the Xcode download list:
-   "You are not registered as an Apple Developer". Open https://developer.apple.com/account with the same
-   Apple ID and accept the agreement. After that `x86sim account download-xcode 27.2` runs without a Mac.
-   Until then phones boot and record but cannot be tapped or typed into, and there is no iOS SDK for builds.
+Nothing blocks the work right now. Two things for you to know:
 
-Disk is no longer a blocker: 57 GB free on 2026-12-04.
+1. **Files outside simyard's folder.** x86Sim's app toolchain installer (omarchy-apple-dev) ignores the data
+   directory it is given and wrote to your home: `~/.local/bin/{xtool,pod,ipsw,rcodesign}`,
+   `~/.local/lib/omarchy-apple-dev`, `~/.local/share/omarchy-apple-dev` (0.3 GB), `~/.local/share/x86sim`,
+   `~/.cache/xtool` (5.1 GB, the iOS SDK), `~/.config/{xtool,omarchy-apple-dev}`, `~/pymobile3-venv`, and it
+   added the iOS targets to your existing rustup. Nothing was changed or removed. Builds need the SDK cache and
+   xtool; the rest can go if you want it gone. A later patch should make the installer honour one directory.
+2. **xtool's own Apple sign-in was skipped on purpose.** It goes through a third-party "anisette" service and
+   is only needed for real iPhones and App Store signing, not for the simulator.
 
-Details behind item 1:
-- Stock x86Sim has no touch or keyboard input without Apple's `SimulatorHID.framework` from Xcode.
-  Apple's developer download requires an Apple ID sign-in. Doc reserved
-  `~/.local/share/simyard/apple/Xcode_27.2.xip` or `XcodeSystemResources.pkg` in the same folder
-  for a later run. The XIP is listed at 2,045,843,072 bytes. Apple's download endpoint redirected
-  this host to an authorization page. [Apple release](https://developer.apple.com/news/releases/release-20261029a/)
-  [XIP size listing](https://theapplewiki.com/wiki/Xcode)
-- `x86sim-ctl xip applesim SOURCE` streams the package directly out of the XIP and writes zero
-  bytes of intermediate `XcodeSystemResources.pkg`. It persists the CoreSimulator
-  `Versions/A/Resources/Platforms/` subtree, plus `stamp.json` with metadata from CoreSimulator's
-  `version.plist` and Xcode's `Contents/version.plist` when present. Its required relative paths
-  on each platform are `Library/Frameworks/SimulatorHID.framework/{SimulatorHID,Info.plist}`,
-  `usr/libexec/CoreSimulatorBridge`, and `Library/LaunchDaemons/com.apple.CoreSimulator.bridge.plist`.
-  The output footprint requires a local Apple archive to measure.
-  [Streaming reader](https://github.com/x86sim/x86sim/blob/v0.10.2/tools/launcher/core/src/xip.rs)
-  [File selection](https://github.com/x86sim/x86sim/blob/v0.10.2/tools/launcher/core/src/applesim.rs)
-- The 24B8117 DMG's full 7-Zip listing contains no SimulatorHID, CoreSimulatorBridge or
-  XcodeSystemResources package. The stock extractor accepts an existing package or Xcode bundle.
-  No public Apple download for those simulator host parts was found.
-- `x86sim wait home` passed on devbox with input unavailable. The pool's source accepts the same
-  health state when SpringBoard answers.
+Disk: 19 GB free on 2026-12-04 evening (floor 8 GB).
 
 ## Works
 - PR checks (`ci`): lint, typecheck, unit tests on every PR and push to `main`.
@@ -51,17 +34,22 @@ Details behind item 1:
   screen that follows 22 to 27 s, native-size PNG and 30 fps MP4.
   Rechecked on `main` after all merges: take from a pool that exists but is stopped (after a reboot) 60 s; one
   taken phone settles at about 1.6 GB.
-  Not yet checked: tap, type, swipe, scroll and app install. They need Apple's parts from Xcode (see blocker).
+  With Xcode's parts in place (2026-12-04): tap by element reference works, and a SwiftUI app created with
+  `x86sim dev new`, built on Linux in 18 s, installs (2 min the first time) and launches with its text on
+  screen. Known flaw: an action can return the screen before the app has settled.
+  Not yet checked: type, swipe, scroll.
+- Xcode 27.2 downloaded by command with the Apple ID sign-in (no Mac), signature checked, iOS SDK built,
+  Apple's simulator input parts extracted, archive deleted afterwards.
 - iOS 27.3 beta 2 (24C5049d), the newest runtime Apple offers, boots to the home screen on stock x86Sim
   v0.10.2 with placement and AOT generated locally: first boot 702 s, AOT boot 115 s, 1,109 MiB idle.
   `scripts/runtime.sh install|mount|unmount|rm BUILD` installs any iOS runtime straight from Apple.
 - Swift 6.4.2 toolchain under `~/.local/share/simyard/x86sim/dev`.
 
 ## In progress
-- Nothing is running. The app toolchain (Swift, xtool, Swift Build for Xcode projects) is installed; only the
-  iOS SDK from Xcode is missing.
-- Next, once Xcode is downloaded: input check, sample SwiftUI app and a real Xcode project (milestone 4).
-- Later: make the cold take and the action round trip faster (each action starts x86Sim's own MCP server once).
+- Milestone 4: `simyard build`, a sample SwiftUI app in the repo, one real Xcode project, iPhone and iPad,
+  and the remaining input checks (Claude Sonnet).
+- Then milestone 5: register the MCP server in T3 Code, record the end-to-end demo.
+- Later: idle CPU and frames on demand, cold take and action round-trip speed, Device panel gateway, nightly CI.
 
 ## Notes
 - **Disk.** Staged extraction and direct DMG mounting fit the 8 GB reserve. The largest pair
