@@ -52,6 +52,11 @@ Disk: 19 GB free on 2026-12-04 evening (floor 8 GB).
   and runs on both. Numbers in BENCHMARKS.md.
 - Newest runtime end to end (2026-12-04, through the MCP tools): on iOS 27.3 beta 2 an iPhone 17 Pro was
   taken, `examples/Counter` built, installed and launched, a tap raised the count and a scroll moved the list.
+- CI (PR #12): nightly `boot-smoke` on a free Linux runner (first green run on iOS 27.3 beta 2: boot to home
+  426 s, 5,096 MiB PSS, 21.8 fps recording at native size, some icons still placeholders in the first frame),
+  `fidelity-reference` on a macOS runner, `release` on tags (dry run passed, no tag made). No `sample-app`
+  job: the Linux build needs Apple's SDK behind the Apple ID sign-in, which free runners cannot have; see
+  docs/CI.md.
 - Setup as one tool (PR #8): `simyard setup` (pinned x86Sim with checksum, mount helpers, newest runtime),
   `setup status`, `runtime install|rm`, `setup xcode` (Apple sign-in at the terminal, CLI only, never an MCP
   tool; xtool's third-party sign-in is skipped), `setup toolchain` (new installs go under
@@ -78,9 +83,13 @@ Disk: 19 GB free on 2026-12-04 evening (floor 8 GB).
 Doc's instruction on 2026-12-04: finish everything still open. Four agents in parallel, each in its own worktree:
 - **Optimization lead (Gemini 4 Neon).** Doc's goal: "make the simulator 100x faster (less resources on host
   machine) and lightweight on disk". Idle CPU and frames on demand, phones per machine, latency, disk.
-- **CI (GPT Astra):** nightly boot-smoke, release, and a fidelity reference recorded on a macOS runner
-  (AGENTS.md allows macOS runners for reference recordings only), plus a compare script.
-- Orchestrator: the fidelity comparison once the reference exists; review and merge.
+- **Fidelity gaps (Claude Opus).** First comparison against Apple's simulator (reference from a macOS
+  runner, same scenario on a simyard phone, iOS 27.2, iPhone 17 Pro): text and icons match exactly where the
+  content is the same (Settings title and account card SSIM 1.000, status bar 0.997), but the images are not
+  equal overall. Seen: simyard draws the Dynamic Island in screenshots and Apple's `simctl` does not; Apple's
+  home screen has two widgets and simyard's has none; the wallpaper and glass dock region scores 0.944; the
+  recording is not compared yet. The agent finds the cause of each and fixes what is ours to fix.
+- Orchestrator: review and merge.
 
 ## Notes
 - **Disk.** Staged extraction and direct DMG mounting fit the 8 GB reserve. The largest pair
