@@ -18,7 +18,7 @@ try {
 					.join("\n") +
 				"\nmcp           Serve these commands over stdio." +
 				"\n\nsetup         Get this machine ready: x86Sim, mount helpers, newest runtime. Also:" +
-				"\n              setup status [--json], setup x86sim|tools|toolchain, setup xcode [VERSION] [--password-file FILE]" +
+				"\n              setup status [--json], setup x86sim|tools|patches|toolchain, setup xcode [VERSION] [--password-file FILE]" +
 				"\nruntime       runtime install [BUILD|VERSION|latest], runtime rm BUILD",
 		);
 	} else {

@@ -3,6 +3,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { commands } from "./device.ts";
+import { startAgentSession } from "./x86sim.ts";
 
 export async function serve() {
 	const server = new McpServer({ name: "simyard", version: "0.0.0" });
@@ -38,5 +39,17 @@ export async function serve() {
 			},
 		);
 	}
-	await server.connect(new StdioServerTransport());
+	const closeAgent = startAgentSession();
+	const closeServer = () => void server.close();
+	server.server.onclose = () => {
+		process.stdin.off("end", closeServer);
+		void closeAgent();
+	};
+	try {
+		await server.connect(new StdioServerTransport());
+		process.stdin.once("end", closeServer);
+	} catch (error) {
+		await closeAgent();
+		throw error;
+	}
 }

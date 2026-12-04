@@ -1,0 +1,383 @@
+Subject: [PATCH] pool: opt in to copy-on-write clones on non-reflink filesystems
+
+diff --git a/tools/launcher/core/src/boot/mod.rs b/tools/launcher/core/src/boot/mod.rs
+index 244129e..66267db 100644
+--- a/tools/launcher/core/src/boot/mod.rs
++++ b/tools/launcher/core/src/boot/mod.rs
+@@ -247,13 +247,17 @@ pub fn start(extra: &[String]) -> Result<i32> {
+     let env = |k: &str| std::env::var(k).unwrap_or_default();
+     // erase / clone (crate::devlife::Lifecycle) hold <phone>/.lifecycle.lock while they work: no boot of a phone being
+     // erased. Checked after this process exists with A64_DEVICE, as they look for it after taking the lock.
+-    if dev.is_dir() {
++    let lifecycle = if dev.is_dir() {
+         let f = std::fs::File::options().create(true).append(true).open(dev.join(".lifecycle.lock"))?;
+         // SAFETY: plain flock on an open file
+         if unsafe { libc::flock(std::os::unix::io::AsRawFd::as_raw_fd(&f), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+             return Err(fail(1, format!("x86sim boot: {} is being erased or cloned", dev.display())));
+         }
+-    }
++        Some(f)
++    } else {
++        None
++    };
++    anyhow::ensure!(!dev.join(crate::pool_overlay::INCOMPLETE).exists(), "incomplete clone {}; delete it before retrying", dev.display());
+     // Speed 24: a device's iOS version is its <device>/runtime (a runtimes/ dir name); A64_RUNTIME overrides. A device
+     // whose runtime refuses its model is "unavailable" in CoreSimulator, which won't boot it.
+     let runtime = match std::env::var_os("A64_RUNTIME") {
+@@ -280,6 +284,8 @@ pub fn start(extra: &[String]) -> Result<i32> {
+     if env("A64_GATE_ONLY") == "1" {
+         return Ok(0);
+     }
++    crate::pool_overlay::mount(&dev)?;
++    drop(lifecycle);
+     let rtname = runtime.parent().and_then(Path::file_name).unwrap_or_default().to_string_lossy().into_owned();
+     let (platform, build) = match crate::sim::parse_runtime_dir(&rtname) {
+         Some((p, _, b)) => (p, b),
+diff --git a/tools/launcher/core/src/devctl.rs b/tools/launcher/core/src/devctl.rs
+index a435402..6dec5af 100644
+--- a/tools/launcher/core/src/devctl.rs
++++ b/tools/launcher/core/src/devctl.rs
+@@ -564,6 +564,7 @@ impl Ctx<'_, '_> {
+
+     fn erase(&mut self, force: bool) -> Result<()> {
+         self.own_phone("erase")?;
++        anyhow::ensure!(!crate::pool_overlay::has_overlay(&self.dev), "erase a copy-on-write pool member using pool release --reset erase");
+         anyhow::ensure!(!is_default(&self.dev) || force, "x86sim erase: this is the main device (var/device-a64); add --force to erase it anyway");
+         let dev = self.dev.clone();
+         let _lock = crate::devlife::Lifecycle::take(&dev, "erase")?;
+@@ -597,6 +598,7 @@ impl Ctx<'_, '_> {
+
+     fn clone_to(&mut self, name: &str) -> Result<()> {
+         self.own_phone("clone")?;
++        anyhow::ensure!(!crate::pool_overlay::has_overlay(&self.dev), "cloning a copy-on-write pool member is not supported");
+         let dev = self.dev.clone();
+         // as simctl clone: not a device its runtime refuses (CoreSimulator's "unavailable")
+         if let Some(why) = crate::sim::device_unavailable(&dev) {
+diff --git a/tools/launcher/core/src/devdelete.rs b/tools/launcher/core/src/devdelete.rs
+index c35f17e..332b8a6 100644
+--- a/tools/launcher/core/src/devdelete.rs
++++ b/tools/launcher/core/src/devdelete.rs
+@@ -146,7 +146,14 @@ pub fn delete(inst: &Instance, stop: bool, privileged: bool) -> Result<Deleted>
+         }
+     }
+     let all = plan(inst);
+-    let freed_before: u64 = all.iter().map(|p| size(p)).sum();
++    let freed_before: u64 = all.iter().map(|p| {
++        if p == &inst.dir && crate::pool_overlay::has_overlay(p) {
++            // The merged data path includes every byte of the shared lower.
++            std::fs::read_dir(p).into_iter().flatten().flatten().filter(|e| e.file_name() != "data").map(|e| size(&e.path())).sum()
++        } else {
++            size(p)
++        }
++    }).sum();
+     let w = all.iter().find(|p| p.to_string_lossy().ends_with(".workdir")).cloned();
+     // its angels in the runtime (crate::mksimdevice::angels_dir): made at each boot, left in the runtime for good
+     let angels = crate::mksimdevice::angels_dir(&inst.runtime_root, &inst.dir);
+diff --git a/tools/launcher/core/src/instance.rs b/tools/launcher/core/src/instance.rs
+index 065c16a..1cf24fb 100644
+--- a/tools/launcher/core/src/instance.rs
++++ b/tools/launcher/core/src/instance.rs
+@@ -1071,6 +1071,13 @@ pub fn delete(inst: &Instance, st: Option<&Status>) -> Result<()> {
+             anyhow::ensure!(dev.trim().is_empty() || inst.is_dir(dev.trim()), "{} belongs to {}", p.display(), dev.trim());
+         }
+     }
++    let _overlay_lock = if crate::pool_overlay::has_overlay(&inst.dir) {
++        let guard = crate::devlife::Lifecycle::take(&inst.dir, "delete pool overlay")?;
++        crate::pool_overlay::unmount(&inst.dir)?;
++        Some(guard)
++    } else {
++        None
++    };
+     for p in &plan {
+         let r = if p.symlink_metadata().is_ok_and(|m| m.is_dir()) { std::fs::remove_dir_all(p) } else { std::fs::remove_file(p) };
+         r.with_context(|| format!("removing {}", p.display()))?;
+diff --git a/tools/launcher/core/src/lib.rs b/tools/launcher/core/src/lib.rs
+index 1e65841..6c8c538 100644
+--- a/tools/launcher/core/src/lib.rs
++++ b/tools/launcher/core/src/lib.rs
+@@ -68,6 +68,7 @@ pub mod pairs;
+ /// The AOT placement table of a device's apps (placeapp, mkplacement)
+ pub mod placement;
+ pub mod pool;
++mod pool_overlay;
+ pub mod procs;
+ /// Permission prompts answered from the screen's text (x86sim dismiss)
+ pub mod prompts;
+diff --git a/tools/launcher/core/src/pool.rs b/tools/launcher/core/src/pool.rs
+index 098304e..87ba70c 100644
+--- a/tools/launcher/core/src/pool.rs
++++ b/tools/launcher/core/src/pool.rs
+@@ -32,6 +32,7 @@
+ //!   restart boots both again, erase re-clones both (same folders, same UDIDs: the pair stays).
+ use crate::aot::repo_root;
+ use crate::instance::{self, Instance};
++use crate::pool_overlay;
+ use anyhow::{bail, Context, Result};
+ use serde::{Deserialize, Serialize};
+ use std::collections::BTreeMap;
+@@ -507,11 +508,31 @@ pub fn clone_phone(tpl: &Instance, name: &str) -> Result<PathBuf> {
+     let dst = member_dir(name);
+     anyhow::ensure!(!name.is_empty() && !name.contains('/') && !name.contains(".."), "bad device name {name:?}");
+     anyhow::ensure!(!dst.exists(), "{} exists", dst.display());
++    if std::env::var("X86SIM_POOL_OVERLAY").as_deref() == Ok("1") && !reflink_supported() {
++        std::fs::create_dir(&dst)?;
++        std::fs::write(dst.join(pool_overlay::INCOMPLETE), "")?;
++        let result = pool_overlay::clone_data(tpl, &dst).and_then(|_| configure_clone(tpl, name, &dst));
++        if let Err(error) = result {
++            pool_overlay::unmount(&dst).with_context(|| format!("cleaning up clone after {error:#}"))?;
++            std::fs::remove_dir_all(&dst)?;
++            return Err(error);
++        }
++        std::fs::remove_file(dst.join(pool_overlay::INCOMPLETE))?;
++        return Ok(dst);
++    }
+     let out = Command::new("cp").args(["-a", "--reflink=auto"]).arg(&tpl.dir).arg(&dst).output()?;
+     if !out.status.success() {
+         let _ = std::fs::remove_dir_all(&dst);
+         bail!("copying {}: {}", tpl.dir.display(), String::from_utf8_lossy(&out.stderr).trim());
+     }
++    if let Err(error) = configure_clone(tpl, name, &dst) {
++        let _ = std::fs::remove_dir_all(&dst);
++        return Err(error);
++    }
++    Ok(dst)
++}
++
++fn configure_clone(tpl: &Instance, name: &str, dst: &Path) -> Result<()> {
+     let data = dst.join("data");
+     for x in ["var/log", "var/run", "tmp"] {
+         let _ = std::fs::remove_dir_all(data.join(x));
+@@ -525,19 +546,18 @@ pub fn clone_phone(tpl: &Instance, name: &str) -> Result<PathBuf> {
+     // without it the clone's apps would run in the template's containers: a failure is fatal
+     // --force: the copy has never booted (a fresh dir, or the erased phone after wait_gone), and the script's own
+     // "booted" check also matches any shell whose command line mentions the dir
+-    let still = crate::repath::repath(&dst, &tpl.dir, true, &mut std::io::sink());
++    let still = crate::repath::repath(dst, &tpl.dir, true, &mut std::io::sink());
+     if let Err(e) = still.as_ref().map_err(|e| format!("{e:#}")).and_then(|b| if b.is_empty() { Ok(()) } else { Err(format!("{} file(s) still have the template's paths: {}", b.len(), b.join(", "))) }) {
+-        let _ = std::fs::remove_dir_all(&dst);
+         bail!("repath {name}: {e}");
+     }
+     let env = crate::mksimdevice::Env::process()
+         .set("X86SIM_ARCH", "arm64")
+-        .set("X86SIM_DEVICE", &dst)
++        .set("X86SIM_DEVICE", dst)
+         .set("X86SIM_RUNTIME", &tpl.runtime_root)
+         .set("X86SIM_STATE", root.join("var/run-a64"))
+         .set("X86SIM_JOBLOG", "1");
+-    crate::mksimdevice::make(&dst, &[], &env)?;
+-    Ok(dst)
++    crate::mksimdevice::make(dst, &[], &env)?;
++    Ok(())
+ }
+
+ // ---- boot helpers ----
+@@ -690,10 +710,13 @@ pub fn up(pool: &str, n: usize, o: &UpOpts, log: &mut dyn FnMut(&str)) -> Result
+     for i in 1..=n {
+         let name = format!("{pool}-{i}");
+         let id = format!("device-a64-{name}");
+-        if !member_dir(&name).exists() {
++        let dev = member_dir(&name);
++        anyhow::ensure!(!dev.join(pool_overlay::INCOMPLETE).exists(), "incomplete clone {}; delete it before retrying", dev.display());
++        if !dev.exists() {
+             let t0 = std::time::Instant::now();
+             clone_phone(&tpl, &name)?;
+-            log(&format!("{name}: cloned from {} in {:.1} s ({})", tpl.name, t0.elapsed().as_secs_f64(), if reflink { "reflink" } else { "full copy: this file system has no reflinks" }));
++            let kind = if reflink { "reflink" } else if pool_overlay::has_overlay(&dev) { "fuse-overlayfs" } else { "full copy" };
++            log(&format!("{name}: cloned from {} in {:.1} s ({kind})", tpl.name, t0.elapsed().as_secs_f64()));
+         }
+         with_state(pool, |st| {
+             st.members.entry(id.clone()).or_insert_with(|| Member { id: id.clone(), state: "free".into(), ..Default::default() });
+@@ -1050,7 +1073,11 @@ pub fn reset_worker(pool: &str, id: &str, mode: &str, apps_at_take: &[String], w
+             // the same folders again: the same UDIDs (crate::mksimdevice), so the pair still names them
+             for (d, t) in std::iter::once((&inst, &tpl)).chain(watch.as_ref().zip(wtpl.as_ref())) {
+                 let name = d.id.strip_prefix("device-a64-").unwrap_or(&d.id).to_string();
+-                std::fs::remove_dir_all(&d.dir)?;
++                {
++                    let _lock = crate::devlife::Lifecycle::take(&d.dir, "erase pool member")?;
++                    pool_overlay::unmount(&d.dir)?;
++                    std::fs::remove_dir_all(&d.dir)?;
++                }
+                 clone_phone(t, &name)?;
+             }
+             bring_up(id, watch.as_ref().map(|w| w.id.as_str()))?;
+@@ -1250,6 +1277,8 @@ pub fn down(pool: &str, delete: bool, force: bool, log: &mut dyn FnMut(&str)) ->
+                 log(&format!("{id}: left behind: {l}"));
+             }
+         }
++        pool_overlay::remove_base(&format!("device-a64-{}", template_name(pool)))?;
++        pool_overlay::remove_base(&format!("device-a64-{}", watch_template_name(pool)))?;
+         // removed while holding the lock (lock_pool: a waiter on the old file opens the path again)
+         let lock = lock_pool(pool)?;
+         let _ = std::fs::remove_file(dir().join(format!("{pool}.json")));
+diff --git a/tools/launcher/core/src/pool_overlay.rs b/tools/launcher/core/src/pool_overlay.rs
+new file mode 100644
+index 0000000..313f1ae
+--- /dev/null
++++ b/tools/launcher/core/src/pool_overlay.rs
+@@ -0,0 +1,154 @@
++//! Optional copy-on-write pool storage on filesystems without reflinks.
++use anyhow::{Context, Result};
++use std::fs;
++use std::io::ErrorKind;
++use std::os::fd::AsRawFd;
++use std::path::{Path, PathBuf};
++use std::process::{Command, Stdio};
++
++const MARKER: &str = "data.lower";
++pub const INCOMPLETE: &str = ".pool-cloning";
++
++pub fn has_overlay(dev: &Path) -> bool {
++    dev.join(MARKER).symlink_metadata().is_ok()
++}
++
++fn base_dir(template: &str) -> PathBuf {
++    crate::aot::repo_root().join("var/pool").join(format!("{template}.lower"))
++}
++
++fn lock_base(base: &Path) -> Result<fs::File> {
++    let file = fs::OpenOptions::new().create(true).append(true).open(base.with_extension("lower.lock"))?;
++    // SAFETY: the descriptor stays open while a clone is copied or its base removed.
++    anyhow::ensure!(unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) } == 0, "locking {}", base.display());
++    Ok(file)
++}
++
++fn copy(src: &Path, dst: &Path) -> Result<()> {
++    let output = Command::new("cp").args(["-a", "--reflink=auto", "--"]).arg(src).arg(dst).output()?;
++    anyhow::ensure!(output.status.success(), "copying {}: {}", src.display(), String::from_utf8_lossy(&output.stderr).trim());
++    Ok(())
++}
++
++/// Pool clones share a separate snapshot. Starting, erasing or editing the
++/// template cannot change the files of an already-created clone.
++pub fn clone_data(template: &crate::instance::Instance, dev: &Path) -> Result<()> {
++    let _template = crate::devlife::Lifecycle::take(&template.dir, "copy pool template")?;
++    let base = base_dir(&template.id);
++    let _base = lock_base(&base)?;
++    if !base.is_dir() {
++        let stage = base.with_extension("lower.partial");
++        if stage.exists() {
++            fs::remove_dir_all(&stage)?;
++        }
++        let result = copy(&template.dir.join("data"), &stage).and_then(|_| Ok(fs::rename(&stage, &base)?));
++        if result.is_err() && stage.exists() {
++            fs::remove_dir_all(&stage)?;
++        }
++        result?;
++    }
++    for entry in fs::read_dir(&template.dir)? {
++        let entry = entry?;
++        let name = entry.file_name();
++        if name != "data" && name != ".lifecycle.lock" {
++            copy(&entry.path(), &dev.join(name))?;
++        }
++    }
++    let base = crate::devlife::realpath(&base);
++    fs::write(dev.join(MARKER), format!("{}\n", base.display()))?;
++    mount(dev)
++}
++
++fn mount_kind(data: &Path) -> Result<Option<String>> {
++    // Use mountinfo: stat(2) fails with ENOTCONN when the FUSE server died.
++    let path = crate::devlife::realpath(data);
++    let path = path.to_str().context("non-UTF-8 device path")?
++        .replace('\\', "\\134").replace(' ', "\\040").replace('\t', "\\011").replace('\n', "\\012");
++    let mountinfo = fs::read_to_string("/proc/self/mountinfo")?;
++    let mut matches = mountinfo.lines().filter_map(|line| {
++        let (mount, fs) = line.split_once(" - ")?;
++        if mount.split_whitespace().nth(4)? != path {
++            return None;
++        }
++        fs.split_whitespace().next()
++    });
++    let kind = matches.next();
++    anyhow::ensure!(matches.next().is_none(), "multiple mounts at {}", data.display());
++    Ok(kind.map(str::to_string))
++}
++
++/// A dead FUSE connection leaves a visible mount. Detach it before mounting
++/// again, and refuse to operate on an unrelated filesystem at this path.
++pub fn mount(dev: &Path) -> Result<()> {
++    if !has_overlay(dev) {
++        return Ok(());
++    }
++    let data = dev.join("data");
++    if let Some(kind) = mount_kind(&data)? {
++        anyhow::ensure!(kind == "fuse.fuse-overlayfs", "unexpected mount at {}: {kind}", data.display());
++        match fs::read_dir(&data) {
++            Ok(_) => return Ok(()),
++            Err(err) if err.raw_os_error() == Some(libc::ENOTCONN) => unmount(dev)?,
++            Err(err) => return Err(err.into()),
++        }
++    }
++    let lower = fs::read_to_string(dev.join(MARKER))?;
++    let lower = Path::new(lower.strip_suffix('\n').unwrap_or(&lower));
++    let pool_dir = crate::devlife::realpath(&crate::aot::repo_root().join("var/pool"));
++    anyhow::ensure!(
++        lower.parent() == Some(pool_dir.as_path())
++        && lower.file_name().and_then(|name| name.to_str()).is_some_and(|name| name.starts_with("device-a64-") && name.ends_with("-template.lower"))
++        && lower.symlink_metadata().is_ok_and(|info| info.is_dir()),
++        "pool snapshot unavailable for {}: {}", dev.display(), lower.display());
++    let upper = dev.join("data.upper");
++    let work = dev.join("data.work");
++    for path in [&data, &upper, &work] {
++        fs::create_dir_all(path)?;
++        anyhow::ensure!(path.symlink_metadata()?.is_dir(), "not a directory: {}", path.display());
++    }
++    anyhow::ensure!(fs::read_dir(&data)?.next().is_none(), "refusing to cover nonempty {}", data.display());
++    for path in [lower, &upper, &work] {
++        anyhow::ensure!(path.to_str().is_some_and(|path| !path.contains([',', ':', '\\', '\n'])), "cannot pass {} to fuse-overlayfs", path.display());
++    }
++    let options = format!("lowerdir={},upperdir={},workdir={}", lower.display(), upper.display(), work.display());
++    let output = Command::new("fuse-overlayfs").args(["-o", &options]).arg(&data).stdin(Stdio::null()).output()?;
++    anyhow::ensure!(output.status.success(), "mounting {}: {}", data.display(), String::from_utf8_lossy(&output.stderr).trim());
++    Ok(())
++}
++
++/// Call before recursively deleting a device. Failure leaves all of its data
++/// in place, including the upper layer a later remount needs.
++pub fn unmount(dev: &Path) -> Result<()> {
++    if !has_overlay(dev) {
++        return Ok(());
++    }
++    let data = dev.join("data");
++    let Some(kind) = mount_kind(&data)? else { return Ok(()) };
++    anyhow::ensure!(kind == "fuse.fuse-overlayfs", "unexpected mount at {}: {kind}", data.display());
++    let output = Command::new("fusermount3").args(["-u", "--"]).arg(&data).stdin(Stdio::null()).output()?;
++    anyhow::ensure!(output.status.success() && mount_kind(&data)?.is_none(), "unmounting {}: {}", data.display(), String::from_utf8_lossy(&output.stderr).trim());
++    Ok(())
++}
++
++/// A pool deletes its snapshot only after deleting all dependent devices.
++pub fn remove_base(template: &str) -> Result<()> {
++    let base = base_dir(template);
++    if !base.exists() {
++        return Ok(());
++    }
++    let _base = lock_base(&base)?;
++    let target = crate::devlife::realpath(&base);
++    for entry in fs::read_dir(crate::aot::repo_root().join("var"))? {
++        let entry = entry?;
++        if !entry.file_name().to_string_lossy().starts_with("device-a64-") {
++            continue;
++        }
++        match fs::read_to_string(entry.path().join(MARKER)) {
++            Ok(lower) => anyhow::ensure!(Path::new(lower.trim_end_matches('\n')) != target, "{} still uses {}", entry.path().display(), target.display()),
++            Err(err) if err.kind() == ErrorKind::NotFound => (),
++            Err(err) => return Err(err.into()),
++        }
++    }
++    fs::remove_dir_all(base)?;
++    Ok(())
++}
+diff --git a/tools/launcher/core/src/saved.rs b/tools/launcher/core/src/saved.rs
+index 95ed84d..012a1a0 100644
+--- a/tools/launcher/core/src/saved.rs
++++ b/tools/launcher/core/src/saved.rs
+@@ -93,6 +93,7 @@ pub fn meta(s: &str) -> Option<Meta> {
+ /// Keeps the state of the device `phone` (off) under `name`: the line `x86sim saved save` prints
+ pub fn save(phone: &str, name: &str, replace: bool) -> Result<String> {
+     let src = device_dir(phone).ok_or_else(|| fail(2, format!("no device {phone} (x86sim device list)")))?;
++    anyhow::ensure!(!crate::pool_overlay::has_overlay(&src), "saving a copy-on-write pool member is not supported");
+     let s = slug(name)?;
+     anyhow::ensure!(!devlife::running(&src), "{phone} is running: stop it first (x86sim stop {phone}); a saved state is taken from a device that is off");
+     let dst = saved_dir().join(&s);

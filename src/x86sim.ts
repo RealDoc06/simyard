@@ -1,12 +1,20 @@
 // The one place that knows how to call the pinned x86Sim release. CLI commands and the MCP server read devices
 // and runtimes through the functions below and never build x86Sim paths or environments themselves.
 import { execFile, spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import {
+	accessSync,
+	constants,
+	existsSync,
+	readFileSync,
+	realpathSync,
+} from "node:fs";
 import { mkdir, readdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { type } from "arktype";
 import { parseUpstreamPins } from "./upstream.ts";
 
@@ -21,24 +29,43 @@ const pins = parseUpstreamPins(
 );
 const version = pins.x86sim.release.replace(/^v/, "");
 const appImage = join(home, "x86sim", `x86sim-${version}-x86_64.AppImage`);
-const data = join(home, "x86sim", "data");
+export const data = join(home, "x86sim", "data");
+const cache = join(home, "x86sim", "cache");
+const appDir = join(data, "app", version);
+export const payloadReady = join(appDir, ".complete");
+export const patchScript = fileURLToPath(
+	new URL("../scripts/apply-patches.sh", import.meta.url),
+);
+
+export function overlayPatchesInstalled() {
+	return promisify(execFile)(patchScript, ["status"]).then(
+		() => true,
+		() => false,
+	);
+}
 
 const scripts = fileURLToPath(new URL("../scripts/", import.meta.url));
 const systemPath = process.env.PATH ?? "/usr/bin:/bin";
+const basePathEntries = [
+	// A `sudo` that always fails: x86Sim must not gain root through passwordless sudo (see the script).
+	join(scripts, "no-sudo"),
+	...(existsSync("/dev/nvidiactl") ? [] : [join(scripts, "cpu-ffmpeg")]),
+	systemPath,
+	join(home, "tools", "apfs-build"),
+	join(home, "tools/debian/usr/bin"),
+];
+
 const env = {
 	...process.env,
 	X86SIM_DATA: data,
 	X86SIM_DEV_HOME: join(home, "x86sim", "dev"),
-	PATH: [
-		...(existsSync("/dev/nvidiactl") ? [] : [join(scripts, "cpu-ffmpeg")]),
-		systemPath,
-		join(home, "tools", "apfs-build"),
-		join(home, "tools/debian/usr/bin"),
-	].join(":"),
-	X86SIM_CACHE: join(home, "x86sim", "cache"),
+	PATH: basePathEntries.join(":"),
+	X86SIM_CACHE: cache,
 	X86SIM_APPLESIM: join(data, "applesim"),
 	X86SIM_DARLING_MODE: "userns",
 	X86SIM_PREFIX: join(scripts, "userns"),
+	// Older experimental launchers enabled overlays unless explicitly disabled.
+	X86SIM_POOL_OVERLAY: process.env.X86SIM_POOL_OVERLAY ?? "0",
 	TMPDIR: join(home, "tmp"),
 	XDG_CONFIG_HOME: join(home, "x86sim", "xdg-config"),
 	XDG_CACHE_HOME: join(home, "x86sim", "xdg-cache"),
@@ -48,15 +75,115 @@ const env = {
 // environment (setup: the Apple sign-in at a terminal, toolchain installs, builds with a relocated toolchain).
 export const appImageCommand = { file: appImage, env } as const;
 
+type ToolName = "x86sim" | "aot" | "mcp";
+
+const toolBinaryNames: Record<ToolName, string> = {
+	x86sim: "x86sim",
+	aot: "x86sim-aot",
+	mcp: "x86sim-mcp",
+};
+
+// AppRun initializes and repairs the payload. Only bypass it when its pinned
+// userns layout is already active. Setup and builds still run through AppRun.
+export function resolveToolCommand(
+	tool: ToolName,
+	args: readonly string[],
+	override?: { appDir?: string; data?: string; cache?: string },
+): { command: string; args: string[]; env: NodeJS.ProcessEnv } {
+	const dir = override?.appDir ?? appDir;
+	const root = override?.data ?? data;
+	const scratch = override?.cache ?? cache;
+	const bin = join(dir, "tools/launcher/target/release", toolBinaryNames[tool]);
+	const fallback = { command: appImage, args: [tool, ...args], env };
+	if (process.env.X86SIM_REFRESH_PAYLOAD || !existsSync(join(dir, ".complete")))
+		return fallback;
+	try {
+		accessSync(bin, constants.X_OK);
+		const darlingId = readFileSync(join(dir, "DARLING_ID"), "utf8").trim();
+		const sameDirectory = (a: string, b: string) =>
+			realpathSync(a) === realpathSync(b);
+		if (
+			!darlingId ||
+			existsSync("/run/opengl-driver/share/vulkan/icd.d") ||
+			!sameDirectory(
+				join(root, "darling-prefix"),
+				join(dir, "darling-userns"),
+			) ||
+			!["cli", "host", "linux", "tools"].every((name) =>
+				sameDirectory(join(root, name), join(dir, name)),
+			)
+		)
+			return fallback;
+		accessSync(join(root, "darling-prefix/bin/darling"), constants.X_OK);
+		if (
+			readFileSync(
+				join(root, "darling-prefix/.x86sim-complete"),
+				"utf8",
+			).trim() !== darlingId
+		)
+			return fallback;
+		return {
+			command: bin,
+			args: [...args],
+			env: {
+				...env,
+				X86SIM_ROOT: root,
+				X86SIM_SCRATCH: scratch,
+				X86SIM_APP: dir,
+				X86SIM_VERSION: version,
+				X86SIM_DARLING_ID: darlingId,
+				A64_PREFIX_HEAL: "0",
+				PATH: `${join(dir, "bin")}:${env.PATH}`,
+			},
+		};
+	} catch {
+		return fallback;
+	}
+}
+
 // Runs one of the AppImage's tools and returns its stdout. `tool` is "x86sim" (devices, apps, screen) or "aot"
 // (x86sim-aot: start, stop and status of phones). Throws with x86Sim's stderr when the command fails.
-export async function run(tool: "x86sim" | "aot", args: readonly string[]) {
+// True when a systemd user manager can be asked for a scope (a login session or a service with a user bus).
+const hasUserScopes =
+	existsSync(join(process.env.XDG_RUNTIME_DIR ?? "/nonexistent", "bus")) &&
+	systemPath.split(":").some((dir) => existsSync(join(dir, "systemd-run")));
+
+// `ownScope` is for commands that can leave helpers running after they return (booting a phone starts the shared
+// GPU helper and, with copy-on-write phones, a FUSE mount): they run in their own systemd user scope, so the
+// helpers outlive the session that started them (an agent's cgroup scope is killed when the agent ends).
+export async function run(
+	tool: "x86sim" | "aot",
+	args: readonly string[],
+	options: { ownScope?: boolean } = {},
+) {
 	await mkdir(env.TMPDIR, { recursive: true });
+	const direct = resolveToolCommand(tool, args);
+	const resolved =
+		options.ownScope && hasUserScopes
+			? {
+					...direct,
+					command: "systemd-run",
+					args: [
+						"--user",
+						"--scope",
+						"--quiet",
+						"--collect",
+						"--slice=x86sim.slice",
+						"--",
+						direct.command,
+						...direct.args,
+					],
+				}
+			: direct;
 	try {
-		const { stdout } = await promisify(execFile)(appImage, [tool, ...args], {
-			env,
-			maxBuffer: 64 * 1024 * 1024,
-		});
+		const { stdout } = await promisify(execFile)(
+			resolved.command,
+			resolved.args,
+			{
+				env: resolved.env,
+				maxBuffer: 64 * 1024 * 1024,
+			},
+		);
 		return stdout;
 	} catch (error) {
 		const e = error as { stderr?: string; message: string };
@@ -66,33 +193,8 @@ export async function run(tool: "x86sim" | "aot", args: readonly string[]) {
 	}
 }
 
-// Builds the project in `dir` for the simulator with `x86sim dev build` (one build at a time; x86Sim holds the
-// lock). `scheme` selects an Xcode scheme. Returns the .app path (x86Sim's last stdout line), or the build log.
-export async function devBuild(dir: string, scheme?: string) {
-	await mkdir(env.TMPDIR, { recursive: true });
-	try {
-		const { stdout } = await promisify(execFile)(
-			appImage,
-			["x86sim", "dev", "build", dir],
-			{
-				env: scheme ? { ...env, XCODE_SCHEME: scheme } : env,
-				maxBuffer: 64 * 1024 * 1024,
-			},
-		);
-		const app = stdout.trim().split("\n").at(-1) ?? "";
-		if (!app.endsWith(".app")) return { ok: false, log: stdout } as const;
-		return { ok: true, app } as const;
-	} catch (error) {
-		const e = error as { stdout?: string; stderr?: string; message: string };
-		return {
-			ok: false,
-			log: [e.stdout, e.stderr || e.message].join("\n"),
-		} as const;
-	}
-}
-
 // x86Sim names a runtime's folder `<platform>-<version>-<build>-<arch>`, e.g. ios-27.2-24B8117-arm64.
-function parseRuntimeDir(dir: string) {
+export function parseRuntimeDir(dir: string) {
 	const m = /^ios-([\d.]+)-([A-Za-z0-9]+)-arm64$/.exec(dir.trim());
 	return m?.[1] && m[2] ? { version: m[1], build: m[2] } : undefined;
 }
@@ -178,6 +280,90 @@ export function deviceUrl(url: string) {
 	return existsSync(bridge) ? url : `ls ${url}`;
 }
 
+const McpToolResult = type({
+	content: type({ type: "'text'", text: "string" }).array(),
+	"isError?": "boolean",
+	"structuredContent?": type({ "text?": "string" }),
+});
+
+async function connectAgent(onClose?: () => void) {
+	await mkdir(env.TMPDIR, { recursive: true });
+	const resolved = resolveToolCommand("mcp", []);
+	const client = new Client({ name: "simyard", version: "0.0.0" });
+	if (onClose) client.onclose = onClose;
+	try {
+		await client.connect(
+			new StdioClientTransport({
+				command: resolved.command,
+				args: resolved.args,
+				env: Object.fromEntries(
+					Object.entries(resolved.env).filter(
+						(entry): entry is [string, string] => typeof entry[1] === "string",
+					),
+				),
+			}),
+		);
+		return client;
+	} catch (error) {
+		await client.close();
+		throw error;
+	}
+}
+
+// Each simyard MCP server keeps one upstream session. One-shot CLI commands
+// close their own session before returning.
+class AgentSession {
+	private connection: Promise<Client> | undefined;
+
+	getClient() {
+		if (this.connection) return this.connection;
+		const forget = () => {
+			if (this.connection === connection) this.connection = undefined;
+		};
+		const connection = connectAgent(forget);
+		this.connection = connection;
+		void connection.catch(forget);
+		return connection;
+	}
+
+	async close() {
+		const connection = this.connection;
+		this.connection = undefined;
+		await (await connection?.catch(() => undefined))?.close();
+	}
+}
+
+let agentSession: AgentSession | undefined;
+
+export function startAgentSession() {
+	const session = new AgentSession();
+	agentSession = session;
+	return async () => {
+		if (agentSession === session) agentSession = undefined;
+		await session.close();
+	};
+}
+
+// Upstream's MCP tools preserve literal text and return the screen after an action.
+export async function agentAction(name: string, args: Record<string, unknown>) {
+	const session = agentSession;
+	const client = await (session?.getClient() ?? connectAgent());
+	try {
+		const result = McpToolResult.assert(
+			await client.callTool({ name, arguments: args }, undefined, {
+				timeout: 120_000,
+			}),
+		);
+		const message =
+			result.structuredContent?.text ??
+			result.content.map((item) => item.text).join("\n");
+		if (result.isError) throw new Error(message);
+		return message;
+	} finally {
+		if (!session) await client.close();
+	}
+}
+
 // The AppImage shell sets the same runtime environment as its CLI.
 export async function record(phone: string, path?: string) {
 	const dir = join(home, "recordings");
@@ -255,40 +441,4 @@ export async function mountRuntime(version: string, build: string) {
 		);
 	if (!existsSync(root))
 		throw new Error(`Runtime ${build} is still unavailable after mount`);
-}
-
-// Upstream's MCP tools preserve literal text and return the settled screen with the action.
-export async function agentAction(name: string, args: Record<string, unknown>) {
-	const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
-	const { StdioClientTransport } = await import(
-		"@modelcontextprotocol/sdk/client/stdio.js"
-	);
-	const client = new Client({ name: "simyard", version: "0.0.0" });
-	const transport = new StdioClientTransport({
-		command: appImage,
-		args: ["mcp"],
-		env: Object.fromEntries(
-			Object.entries(env).filter(
-				(entry): entry is [string, string] => typeof entry[1] === "string",
-			),
-		),
-	});
-	try {
-		await client.connect(transport);
-		const result = await client.callTool({ name, arguments: args }, undefined, {
-			timeout: 120_000,
-		});
-		const data = type({
-			content: type({ type: "'text'", text: "string" }).array(),
-			"isError?": "boolean",
-			"structuredContent?": type({ "text?": "string" }),
-		}).assert(result);
-		const message =
-			data.structuredContent?.text ??
-			data.content.map((c) => c.text).join("\n");
-		if (data.isError) throw new Error(message);
-		return message;
-	} finally {
-		await client.close();
-	}
 }

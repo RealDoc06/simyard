@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdir } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -8,10 +8,12 @@ import { z } from "zod";
 import { compareVersions } from "./catalogue.ts";
 import {
 	checkPoolPath,
+	data,
 	finishRecording,
 	home,
 	installedRuntimes,
 	mountRuntime,
+	overlayPatchesInstalled,
 	poolNames,
 	run,
 } from "./x86sim.ts";
@@ -22,11 +24,23 @@ const Status = z.object({
 	room_for: z.number(),
 	cost_mb: z.number(),
 	mem_available_mb: z.number(),
-	members: z.array(
+	members: z.array(z.object({ state: z.string() })),
+});
+const PoolFile = z.object({
+	members: z.record(
+		z.string(),
 		z.object({
-			phone: z.string(),
+			id: z.string().regex(/^device-a64-[A-Za-z0-9_-]+$/),
 			state: z.string(),
-			holder: z.string().nullable().optional(),
+			lease: z
+				.object({
+					holder: z.string(),
+					holder_pid: z.int().positive().nullable().optional(),
+					holder_start: z.int().nonnegative().nullable().optional(),
+					expires: z.number(),
+				})
+				.nullable()
+				.optional(),
 		}),
 	),
 });
@@ -37,27 +51,99 @@ const Selector = z.object({
 	phone: z.string().optional(),
 });
 type Options = z.input<typeof Selector>;
+// `up` and `take` can boot phones, so they run in their own scope (see `run`).
 async function pool(name: string, ...args: string[]) {
-	return run("x86sim", ["pool", ...args, "--pool", name, "--json"]);
+	return run("x86sim", ["pool", ...args, "--pool", name, "--json"], {
+		ownScope: args[0] === "up" || args[0] === "take",
+	});
 }
 async function status(name: string) {
 	return Status.parse(JSON.parse(await pool(name, "status")));
 }
-async function leases() {
-	const names = await poolNames();
+
+function noRoom(model: string, state: z.infer<typeof Status>) {
+	return new Error(
+		`No room to boot another ${model}. x86Sim estimates ${Math.round(state.cost_mb)} MB per device and reports ${Math.round(state.mem_available_mb)} MB available. Release and stop another phone first.`,
+	);
+}
+
+// Start time of a Linux process (clock ticks since boot), undefined if gone or zombie.
+async function procStartTime(pid: number): Promise<number | undefined> {
+	const stat = await readFile(`/proc/${pid}/stat`, "utf8").catch(() => "");
+	if (!stat) return undefined;
+	const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+	if (fields[0] === "Z" || fields[0] === "X") return undefined;
+	const start = Number(fields[19]);
+	return Number.isFinite(start) ? start : undefined;
+}
+
+// Reads active simyard leases straight from var/pool/<pool>.json instead of spawning `x86sim pool status`
+// for every pool on each command. Matches pool.rs expiry and holder-PID validity checks.
+export async function readPoolLeases(
+	poolDir: string,
+	varDir: string,
+	names: readonly string[],
+	nowSec = Math.floor(Date.now() / 1000),
+	checkPid: (pid: number) => Promise<number | undefined> = procStartTime,
+) {
 	const lists = await Promise.all(
-		names.map(async (pool) => {
-			const { members } = await status(pool);
-			return members
-				.filter((m) => m.state === "leased" && m.holder?.startsWith("simyard:"))
-				.map((m) => ({
-					phone: m.phone,
-					pool,
-					alias: m.holder?.slice("simyard:".length),
-				}));
+		names.map(async (name) => {
+			const raw = await readFile(join(poolDir, `${name}.json`), "utf8").catch(
+				() => "",
+			);
+			if (!raw) return [];
+			const parsed = PoolFile.safeParse(JSON.parse(raw));
+			if (!parsed.success) return [];
+			const active: { phone: string; pool: string; alias: string }[] = [];
+			for (const member of Object.values(parsed.data.members)) {
+				const lease = member.lease;
+				if (
+					member.state !== "leased" ||
+					!lease ||
+					!lease.holder.startsWith("simyard:") ||
+					nowSec >= lease.expires
+				)
+					continue;
+				if (lease.holder_pid != null) {
+					const start = await checkPid(lease.holder_pid);
+					if (
+						start === undefined ||
+						(lease.holder_start != null && start !== lease.holder_start)
+					)
+						continue;
+				}
+				const nameText = await readFile(
+					join(varDir, member.id, "name"),
+					"utf8",
+				).catch(() => "");
+				// x86Sim can derive the display name for devices without a name file.
+				const unnamed = member.id
+					.slice("device-a64-".length)
+					.replace(/^[-]+/, "")
+					.replace(/[-_]/g, " ")
+					.trim();
+				active.push({
+					phone:
+						nameText.trim() ||
+						(unnamed.length === 0
+							? "Main device"
+							: unnamed.length <= 2
+								? `Device ${unnamed.toUpperCase()}`
+								: unnamed.charAt(0).toUpperCase() + unnamed.slice(1)),
+					pool: name,
+					alias: lease.holder.slice("simyard:".length),
+				});
+			}
+			return active;
 		}),
 	);
 	return lists.flat();
+}
+
+async function leases() {
+	const names = await poolNames();
+	if (!names.length) return [];
+	return readPoolLeases(join(data, "var", "pool"), join(data, "var"), names);
 }
 
 export function choosePhone<
@@ -103,6 +189,11 @@ export async function take(options: Options) {
 }
 async function acquire(options: Options) {
 	const { model, runtime, phone } = Selector.parse(options);
+	if (
+		process.env.X86SIM_POOL_OVERLAY === "1" &&
+		!(await overlayPatchesInstalled())
+	)
+		throw new Error("Copy-on-write pools need simyard setup patches first.");
 	const runtimes = (await installedRuntimes()).sort(
 		(a, b) =>
 			compareVersions(b.version, a.version) ||
@@ -131,21 +222,22 @@ async function acquire(options: Options) {
 	checkPoolPath(id);
 	const state = await status(id);
 	if (!state.free && !state.members.some((m) => m.state === "resetting")) {
-		const size = state.members.filter((m) => m.state === "leased").length + 1;
+		const leased = state.members.filter((m) => m.state === "leased").length;
+		// x86Sim creates the new clone before its boot-time memory check. Use
+		// its reported room before growing the pool or preparing a template.
+		if (!state.room_for && leased === state.members.length)
+			throw noRoom(model, state);
 		await pool(
 			id,
 			"up",
-			String(Math.max(size, state.members.length)),
+			String(Math.max(leased + 1, state.members.length)),
 			"--model",
 			model,
 			"--os",
 			rt.build,
 		);
 		const after = await status(id);
-		if (!after.free && !after.room_for)
-			throw new Error(
-				`Not enough memory to boot another ${model}: x86Sim estimates ${Math.round(after.cost_mb)} MB and ${Math.round(after.mem_available_mb)} MB is available. Release and stop another phone first.`,
-			);
+		if (!after.free && !after.room_for) throw noRoom(model, after);
 	}
 	const taken = Taken.parse(
 		JSON.parse(
