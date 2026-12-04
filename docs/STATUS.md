@@ -41,6 +41,8 @@ Disk: 19 GB free on 2026-12-04 evening (floor 8 GB).
 - Milestone 4 (PR #7): `simyard build [--run]`, `examples/Counter`, tap, type, scroll and swipe checked on
   iPhone 17 Pro and iPad Pro 11-inch; a real Xcode project (nalexn/clean-architecture-swiftui) builds in 24 s
   and runs on both. Numbers in BENCHMARKS.md.
+- Newest runtime end to end (2026-12-04, through the MCP tools): on iOS 27.3 beta 2 an iPhone 17 Pro was
+  taken, `examples/Counter` built, installed and launched, a tap raised the count and a scroll moved the list.
 - Milestone 5, first layer: the `simyard` MCP server is registered in T3 Code on devbox. Acceptance run on
   2026-12-04: a fresh T3 Code agent (Claude Haiku), using only the `simyard_*` tools, took a phone, built
   `examples/Counter` on Linux, ran it, tapped, typed, took a screenshot and recorded the screen. Recording:
@@ -61,7 +63,7 @@ Doc's instruction on 2026-12-04: finish everything still open. Four agents in pa
   README, scrolling with the keyboard up.
 - **CI (GPT Astra):** nightly boot-smoke, release, and a fidelity reference recorded on a macOS runner
   (AGENTS.md allows macOS runners for reference recordings only), plus a compare script.
-- Orchestrator: app build and input check on iOS 27.3 beta 2, then the fidelity comparison.
+- Orchestrator: the fidelity comparison once the reference exists; review and merge.
 
 ## Notes
 - **Disk.** Staged extraction and direct DMG mounting fit the 8 GB reserve. The largest pair
