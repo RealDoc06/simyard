@@ -11,6 +11,8 @@ native() {
     node --input-type=module -e 'import {run} from "./src/x86sim.ts";console.log(await run("x86sim",process.argv.slice(1)))' -- --phone "$phone" "$@"
 }
 mkdir -p "$out"
+# Match the warm Settings launch in the reference.
+sy launch --bundle com.apple.Preferences
 native home
 native wait home 90
 native status_bar override --time 9:41 --wifiBars 3 --cellularBars 4 --batteryState charged --batteryLevel 100
