@@ -1,0 +1,70 @@
+// `simyard runtime install|rm`: a front for scripts/runtime.sh, which downloads an iOS runtime from Apple and
+// serves it from its read-only image. `resolveRuntime` is pure; `installRuntime` is also setup's runtime step.
+import { spawn } from "node:child_process";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { listRuntimes, type Row } from "./ls.ts";
+import { home, phones } from "./x86sim.ts";
+
+const script = fileURLToPath(new URL("../scripts/runtime.sh", import.meta.url));
+
+// What x86Sim does on the first `take` of a runtime, so a long wait is not mistaken for a hang.
+export const FIRST_USE = `The first \`simyard take\` on a new runtime builds x86Sim's code placement, translates the runtime ahead of time
+and boots a pool template: about 12 minutes on an 8-core machine (iOS 27.3 beta 2 on devbox: first boot
+702 s). Later takes reuse it: about 1 minute from a stopped pool, about 1 s from a warm one.`;
+
+// The runtime a query names: "latest" (the newest Apple offers, betas included), a build ("24B8117") or a
+// version ("27.2": its release, else its newest beta). `rows` in `merge`'s order (newest first).
+export function resolveRuntime(rows: readonly Row[], query = "latest") {
+	const found =
+		query === "latest"
+			? rows[0]
+			: (rows.find((r) => r.build === query) ??
+				rows.find((r) => r.version === query && !r.beta) ??
+				rows.find((r) => r.version === query));
+	if (!found)
+		throw new Error(
+			`No iOS runtime ${query} in Apple's list (simyard ls --all shows them all)`,
+		);
+	return found;
+}
+
+// Runs scripts/runtime.sh with its output on this terminal. It keeps its data under ~/.local/share/simyard.
+function runtimeScript(action: "install" | "rm", build: string) {
+	if (home !== join(homedir(), ".local/share/simyard"))
+		throw new Error(
+			`scripts/runtime.sh keeps runtimes under ~/.local/share/simyard; unset SIMYARD_HOME (${home})`,
+		);
+	return new Promise<void>((resolve, reject) => {
+		const child = spawn(script, [action, build], {
+			stdio: ["ignore", "inherit", "inherit"],
+		});
+		child.on("error", reject);
+		child.on("exit", (code) =>
+			code === 0
+				? resolve()
+				: reject(new Error(`scripts/runtime.sh ${action} ${build} failed`)),
+		);
+	});
+}
+
+// Installs the runtime `query` names unless it is installed. Returns its row and whether it was installed now.
+export async function installRuntime(query?: string) {
+	const row = resolveRuntime(await listRuntimes(), query);
+	if (row.state !== "available") return { row, installed: false };
+	await runtimeScript("install", row.build);
+	return { row, installed: true };
+}
+
+// Removes an installed runtime (its image, overlay and folder). Refuses while a phone on it is running.
+export async function removeRuntime(build: string) {
+	const running = (await phones()).filter(
+		(p) => p.build === build && p.running,
+	);
+	if (running.length)
+		throw new Error(
+			`Phones still run on ${build}: ${running.map((p) => p.name).join(", ")}`,
+		);
+	await runtimeScript("rm", build);
+}
