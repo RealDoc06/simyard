@@ -1,0 +1,25 @@
+name: Reference
+options:
+  bundleIdPrefix: org.simyard
+  deploymentTarget:
+    iOS: "27.2"
+settings:
+  GENERATE_INFOPLIST_FILE: YES
+targets:
+  Host:
+    type: application
+    platform: iOS
+    sources: [Host]
+  ReferenceTests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Tests]
+    dependencies:
+      - target: Host
+schemes:
+  Reference:
+    build:
+      targets:
+        Host: all
+    test:
+      targets: [ReferenceTests]
