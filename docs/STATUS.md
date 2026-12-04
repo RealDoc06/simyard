@@ -38,6 +38,13 @@ Disk: 19 GB free on 2026-12-04 evening (floor 8 GB).
   `x86sim dev new`, built on Linux in 18 s, installs (2 min the first time) and launches with its text on
   screen. Known flaw: an action can return the screen before the app has settled.
   Not yet checked: type, swipe, scroll.
+- Milestone 4 (PR #7): `simyard build [--run]`, `examples/Counter`, tap, type, scroll and swipe checked on
+  iPhone 17 Pro and iPad Pro 11-inch; a real Xcode project (nalexn/clean-architecture-swiftui) builds in 24 s
+  and runs on both. Numbers in BENCHMARKS.md.
+- Milestone 5, first layer: the `simyard` MCP server is registered in T3 Code on devbox. Acceptance run on
+  2026-12-04: a fresh T3 Code agent (Claude Haiku), using only the `simyard_*` tools, took a phone, built
+  `examples/Counter` on Linux, ran it, tapped, typed, took a screenshot and recorded the screen. Recording:
+  `~/.local/share/simyard/demo/t3-e2e.mp4`.
 - Xcode 27.2 downloaded by command with the Apple ID sign-in (no Mac), signature checked, iOS SDK built,
   Apple's simulator input parts extracted, archive deleted afterwards.
 - iOS 27.3 beta 2 (24C5049d), the newest runtime Apple offers, boots to the home screen on stock x86Sim
@@ -46,10 +53,13 @@ Disk: 19 GB free on 2026-12-04 evening (floor 8 GB).
 - Swift 6.4.2 toolchain under `~/.local/share/simyard/x86sim/dev`.
 
 ## In progress
-- Milestone 4: `simyard build`, a sample SwiftUI app in the repo, one real Xcode project, iPhone and iPad,
-  and the remaining input checks (Claude Sonnet).
-- Then milestone 5: register the MCP server in T3 Code, record the end-to-end demo.
-- Later: idle CPU and frames on demand, cold take and action round-trip speed, Device panel gateway, nightly CI.
+- Nothing is running. The finish line is reached on devbox (see Works). Open work, in order of value:
+  1. Idle CPU (8% of a core per idle phone) and frames on demand: needs a patch to x86Sim.
+  2. Speed: app install 93 to 132 s, first take per model about 12 min, more than one phone at a time
+     (x86Sim's memory guard refuses a second device on 10 GB).
+  3. Device panel gateway (see Notes), fidelity check against a Mac mini recording.
+  4. CI: nightly boot-smoke, sample-app, release. `simyard setup xcode` and `simyard runtime install` as
+     CLI commands (today: `x86sim account ...` and `scripts/runtime.sh`).
 
 ## Notes
 - **Disk.** Staged extraction and direct DMG mounting fit the 8 GB reserve. The largest pair
