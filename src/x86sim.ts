@@ -42,6 +42,7 @@ const env = {
 	TMPDIR: join(home, "tmp"),
 	XDG_CONFIG_HOME: join(home, "x86sim", "xdg-config"),
 	XDG_CACHE_HOME: join(home, "x86sim", "xdg-cache"),
+	X86SIM_AOT_AUTOUPDATE: process.env.X86SIM_AOT_AUTOUPDATE ?? "0",
 };
 
 // The AppImage and the environment above, for callers that run x86Sim with their own stdio or additions to the

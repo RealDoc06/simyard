@@ -1,0 +1,178 @@
+From: simyard <simyard@local>
+Subject: [PATCH 3/4] pool/repath: fuse-overlayfs CoW clones on non-reflink filesystems and skip .dmg in repath
+
+1. In repath.rs (has), skip .dmg disk images (e.g. 680 MB Siri Cryptex.dmg)
+   and files over 64 MB instead of reading them into RAM on every clone.
+2. In pool.rs, when the filesystem does not support reflinks (e.g. ext4) and
+   fuse-overlayfs is available (opt out with X86SIM_POOL_OVERLAY=0),
+   clone_phone() copies only top-level device metadata and mounts <dst>/data
+   as a writable fuse-overlayfs CoW layer over <tpl>/data (<dst>/data.lower,
+   data.upper, data.work). Only the ~4-30 MB rewritten by repath and runtime
+   writes consume disk per phone instead of 1.5 GB.
+3. In boot/mod.rs, ensure_data_mount(&dev) remounts CoW clones automatically
+   across reboots.
+4. In instance.rs (delete) and pool.rs (reset_worker erase),
+   unmount_data_mount() cleanly unmounts the overlay before removing the dir.
+
+--- a/tools/launcher/core/src/repath.rs
++++ b/tools/launcher/core/src/repath.rs
+@@ -84,6 +84,12 @@ impl Repath {
+ }
+ 
+ fn has(p: &Path, needle: &[u8]) -> bool {
++    if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("dmg")) {
++        return false;
++    }
++    if std::fs::metadata(p).is_ok_and(|m| m.len() > 64 * 1024 * 1024) {
++        return false;
++    }
+     std::fs::read(p).is_ok_and(|b| memmem::find(&b, needle).is_some())
+ }
+ 
+--- a/tools/launcher/core/src/boot/mod.rs
++++ b/tools/launcher/core/src/boot/mod.rs
+@@ -254,6 +254,7 @@ pub fn start(extra: &[String]) -> Result<i32> {
+             return Err(fail(1, format!("x86sim boot: {} is being erased or cloned", dev.display())));
+         }
+     }
++    crate::pool::ensure_data_mount(&dev).map_err(|e| fail(1, format!("x86sim boot: data overlay: {e:#}")))?;
+     // Speed 24: a device's iOS version is its <device>/runtime (a runtimes/ dir name); A64_RUNTIME overrides. A device
+     // whose runtime refuses its model is "unavailable" in CoreSimulator, which won't boot it.
+     let runtime = match std::env::var_os("A64_RUNTIME") {
+--- a/tools/launcher/core/src/instance.rs
++++ b/tools/launcher/core/src/instance.rs
+@@ -1071,6 +1071,7 @@ pub fn delete(inst: &Instance, st: Option<&Status>) -> Result<()> {
+             anyhow::ensure!(dev.trim().is_empty() || inst.is_dir(dev.trim()), "{} belongs to {}", p.display(), dev.trim());
+         }
+     }
++    crate::pool::unmount_data_mount(&inst.dir);
+     for p in &plan {
+         let r = if p.symlink_metadata().is_ok_and(|m| m.is_dir()) { std::fs::remove_dir_all(p) } else { std::fs::remove_file(p) };
+         r.with_context(|| format!("removing {}", p.display()))?;
+--- a/tools/launcher/core/src/pool.rs
++++ b/tools/launcher/core/src/pool.rs
+@@ -501,16 +501,88 @@ pub fn reflink_supported() -> bool {
+     ok
+ }
+ 
++/// Whether fuse-overlayfs CoW clones are available and enabled (opt out with X86SIM_POOL_OVERLAY=0)
++pub fn overlay_supported() -> bool {
++    std::env::var("X86SIM_POOL_OVERLAY").as_deref() != Ok("0")
++        && Command::new("fuse-overlayfs").arg("--version").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
++}
++
++fn is_mountpoint(path: &Path) -> bool {
++    let target = crate::devlife::realpath(path);
++    let want = target.to_string_lossy();
++    std::fs::read_to_string("/proc/self/mountinfo")
++        .unwrap_or_default()
++        .lines()
++        .any(|l| l.split(' ').nth(4).is_some_and(|mp| mp == want.as_ref()))
++}
++
++/// Mounts `<dev>/data` as a writable fuse-overlayfs CoW layer over `<dev>/data.lower` for overlay clones.
++pub fn ensure_data_mount(dev: &Path) -> Result<()> {
++    let lower_file = dev.join("data.lower");
++    if !lower_file.is_file() {
++        return Ok(());
++    }
++    let data = dev.join("data");
++    if is_mountpoint(&data) {
++        return Ok(());
++    }
++    let lower = std::fs::read_to_string(&lower_file).with_context(|| lower_file.display().to_string())?.trim().to_string();
++    anyhow::ensure!(!lower.is_empty() && Path::new(&lower).is_dir(), "overlay lowerdir missing: {lower}");
++    let upper = dev.join("data.upper");
++    let work = dev.join("data.work");
++    std::fs::create_dir_all(&data)?;
++    std::fs::create_dir_all(&upper)?;
++    std::fs::create_dir_all(&work)?;
++    let opts = format!("lowerdir={lower},upperdir={},workdir={}", upper.display(), work.display());
++    let out = Command::new("fuse-overlayfs").args(["-o", &opts]).arg(&data).stdin(Stdio::null()).output().context("running fuse-overlayfs")?;
++    anyhow::ensure!(out.status.success(), "fuse-overlayfs {}: {}", data.display(), String::from_utf8_lossy(&out.stderr).trim());
++    Ok(())
++}
++
++/// Unmounts `<dev>/data` when it is a fuse-overlayfs CoW clone (no-op for plain directories).
++pub fn unmount_data_mount(dev: &Path) {
++    let data = dev.join("data");
++    if !dev.join("data.lower").is_file() || !is_mountpoint(&data) {
++        return;
++    }
++    for (prog, arg) in [("fusermount3", "-u"), ("fusermount", "-u"), ("umount", "-l")] {
++        if Command::new(prog).args([arg]).arg(&data).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success()) {
++            return;
++        }
++    }
++}
++
+ /// Makes phone `name` (var/device-a64-<name>) as a copy of the template `tpl` (off): reflink copy, then its own paths
+ /// (crate::repath) and identity (crate::mksimdevice: UDID, jobs, sim.env), as device create does for its base.
+ pub fn clone_phone(tpl: &Instance, name: &str) -> Result<PathBuf> {
+     let dst = member_dir(name);
+     anyhow::ensure!(!name.is_empty() && !name.contains('/') && !name.contains(".."), "bad device name {name:?}");
+     anyhow::ensure!(!dst.exists(), "{} exists", dst.display());
+-    let out = Command::new("cp").args(["-a", "--reflink=auto"]).arg(&tpl.dir).arg(&dst).output()?;
+-    if !out.status.success() {
+-        let _ = std::fs::remove_dir_all(&dst);
+-        bail!("copying {}: {}", tpl.dir.display(), String::from_utf8_lossy(&out.stderr).trim());
++    if !reflink_supported() && overlay_supported() {
++        std::fs::create_dir_all(&dst)?;
++        for entry in std::fs::read_dir(&tpl.dir)? {
++            let entry = entry?;
++            if entry.file_name() == "data" {
++                continue;
++            }
++            let out = Command::new("cp").args(["-a"]).arg(entry.path()).arg(dst.join(entry.file_name())).output()?;
++            if !out.status.success() {
++                let _ = std::fs::remove_dir_all(&dst);
++                bail!("copying {}: {}", entry.path().display(), String::from_utf8_lossy(&out.stderr).trim());
++            }
++        }
++        let lower = crate::devlife::realpath(&tpl.dir.join("data"));
++        std::fs::write(dst.join("data.lower"), format!("{}\n", lower.display()))?;
++        if let Err(e) = ensure_data_mount(&dst) {
++            let _ = std::fs::remove_dir_all(&dst);
++            return Err(e);
++        }
++    } else {
++        let out = Command::new("cp").args(["-a", "--reflink=auto"]).arg(&tpl.dir).arg(&dst).output()?;
++        if !out.status.success() {
++            let _ = std::fs::remove_dir_all(&dst);
++            bail!("copying {}: {}", tpl.dir.display(), String::from_utf8_lossy(&out.stderr).trim());
++        }
+     }
+     let data = dst.join("data");
+     for x in ["var/log", "var/run", "tmp"] {
+@@ -527,6 +595,7 @@ pub fn clone_phone(tpl: &Instance, name: &str) -> Result<PathBuf> {
+     // "booted" check also matches any shell whose command line mentions the dir
+     let still = crate::repath::repath(&dst, &tpl.dir, true, &mut std::io::sink());
+     if let Err(e) = still.as_ref().map_err(|e| format!("{e:#}")).and_then(|b| if b.is_empty() { Ok(()) } else { Err(format!("{} file(s) still have the template's paths: {}", b.len(), b.join(", "))) }) {
++        unmount_data_mount(&dst);
+         let _ = std::fs::remove_dir_all(&dst);
+         bail!("repath {name}: {e}");
+     }
+@@ -693,7 +762,14 @@ pub fn up(pool: &str, n: usize, o: &UpOpts, log: &mut dyn FnMut(&str)) -> Result
+         if !member_dir(&name).exists() {
+             let t0 = std::time::Instant::now();
+             clone_phone(&tpl, &name)?;
+-            log(&format!("{name}: cloned from {} in {:.1} s ({})", tpl.name, t0.elapsed().as_secs_f64(), if reflink { "reflink" } else { "full copy: this file system has no reflinks" }));
++            let kind = if reflink {
++                "reflink"
++            } else if member_dir(&name).join("data.lower").exists() {
++                "fuse-overlayfs CoW"
++            } else {
++                "full copy: this file system has no reflinks"
++            };
++            log(&format!("{name}: cloned from {} in {:.1} s ({kind})", tpl.name, t0.elapsed().as_secs_f64()));
+         }
+         with_state(pool, |st| {
+             st.members.entry(id.clone()).or_insert_with(|| Member { id: id.clone(), state: "free".into(), ..Default::default() });
+@@ -1050,6 +1125,7 @@ pub fn reset_worker(pool: &str, id: &str, mode: &str, apps_at_take: &[String], w
+             // the same folders again: the same UDIDs (crate::mksimdevice), so the pair still names them
+             for (d, t) in std::iter::once((&inst, &tpl)).chain(watch.as_ref().zip(wtpl.as_ref())) {
+                 let name = d.id.strip_prefix("device-a64-").unwrap_or(&d.id).to_string();
++                unmount_data_mount(&d.dir);
+                 std::fs::remove_dir_all(&d.dir)?;
+                 clone_phone(t, &name)?;
+             }
