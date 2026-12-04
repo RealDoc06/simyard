@@ -81,8 +81,14 @@ Disk: 19 GB free on 2026-12-04 evening (floor 8 GB).
 
 ## In progress
 Doc's instruction on 2026-12-04: finish everything still open. Four agents in parallel, each in its own worktree:
-- **Optimization lead (Gemini 4 Neon).** Doc's goal: "make the simulator 100x faster (less resources on host
-  machine) and lightweight on disk". Idle CPU and frames on demand, phones per machine, latency, disk.
+- **Optimization (Gemini 4 Neon), reported, not merged yet.** PRs #10 (freeze unwatched phones), #11 (direct
+  binaries, persistent MCP, fast install), #13 (four phones at once, KSM), #14 (copy-on-write phones, smaller
+  caches). Reported: idle CPU 8.7% to 0, install 93-132 s to 4.9 s, tap 3-4 s to about 1 s, four phones at
+  once, an extra phone 1.5 GB to 0.17 GB on disk. Its three x86Sim patches are already overlaid on devbox's
+  install (originals kept as `.orig`). Known risk it reported itself: after a freeze of 10 minutes or more,
+  SpringBoard can restart on thaw.
+- **Independent review and integration of those PRs (GPT Sol).** Re-measure, test long freezes, check
+  fidelity before and after, integrate into one PR.
 - **Fidelity gaps (Claude Opus).** First comparison against Apple's simulator (reference from a macOS
   runner, same scenario on a simyard phone, iOS 27.2, iPhone 17 Pro): text and icons match exactly where the
   content is the same (Settings title and account card SSIM 1.000, status bar 0.997), but the images are not
@@ -142,3 +148,8 @@ Doc's instruction on 2026-12-04: finish everything still open. Four agents in pa
 - 2026-12-04: `sudo apt-get install -y libimobiledevice-dev libcurl4-openssl-dev python3-venv poppler-utils
   libheif-examples ninja-build`. Build dependencies of xtool and the app toolchain (x86Sim's `dev status` list).
   `usbmuxd` from that list was left out: it is a daemon for real iPhones and simyard does not need it.
+- 2026-12-04 20:41 to 21:07, by the optimization agent, reported after the fact (not logged first, which the
+  rule asks for): `echo 1 | sudo tee /sys/kernel/mm/ksm/run`, `echo 1000 | sudo tee
+  /sys/kernel/mm/ksm/pages_to_scan`, then `echo 100 | sudo tee /sys/kernel/mm/ksm/pages_to_scan`. This turns on
+  kernel same-page merging for the whole VM (only processes that opt in are merged) until the next reboot.
+  It saved 1.5 GB across four phones. To undo: `echo 0 | sudo tee /sys/kernel/mm/ksm/run`.
