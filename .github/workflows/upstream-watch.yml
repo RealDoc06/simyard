@@ -1,0 +1,69 @@
+name: upstream-watch
+
+# Daily check of the upstream projects pinned in upstream.json. Keeps one rolling issue, titled
+# "Upstream updates available", open while any pin is behind. It opens an issue, not a PR.
+on:
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+
+# Runs queue instead of cancelling, so two runs never race to create the same issue.
+concurrency:
+  group: upstream-watch
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  watch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      # Writes { behind, title, body } to $RUNNER_TEMP/report.json. Fails the job if GitHub cannot be read.
+      - name: Compare pins with upstream
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/upstream-watch.ts > "$RUNNER_TEMP/report.json"
+
+      # Syncs the rolling issue. gh reads GH_REPO and GH_TOKEN from the environment.
+      - name: Sync issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          report="$RUNNER_TEMP/report.json"
+          body="$RUNNER_TEMP/body.md"
+          title="$(jq -r '.title' "$report")"
+          jq -r '.body' "$report" > "$body"
+
+          {
+            echo "### Upstream pins"
+            cat "$body"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          # Creates the label if missing. --force updates its color and description when it exists.
+          gh label create upstream --force --color 0E8A16 \
+            --description "A simyard upstream pin is behind its latest version"
+
+          number="$(gh issue list --label upstream --state open --limit 100 --json number,title \
+            | jq -r --arg t "$title" '[.[] | select(.title == $t)][0].number // empty')"
+
+          if [ "$(jq '.behind | length' "$report")" -gt 0 ]; then
+            if [ -z "$number" ]; then
+              gh issue create --title "$title" --label upstream --body-file "$body"
+            elif [ "$(gh issue view "$number" --json body --jq .body)" != "$(cat "$body")" ]; then
+              gh issue edit "$number" --body-file "$body"
+            fi
+          elif [ -n "$number" ]; then
+            gh issue close "$number" --comment "All upstream pins are current. Closing."
+          fi
