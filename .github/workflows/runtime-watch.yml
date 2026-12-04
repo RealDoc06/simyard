@@ -1,0 +1,82 @@
+name: runtime-watch
+
+on:
+  schedule:
+    - cron: "23 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: runtime-watch
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Prepare data branch worktree
+        run: |
+          if git ls-remote --exit-code --heads origin data >/dev/null 2>&1; then
+            git fetch origin data
+            git worktree add --detach data origin/data
+          else
+            git worktree add --detach data HEAD
+            git -C data switch --orphan data
+            git -C data rm -rf .
+          fi
+      - name: Update runtime catalogue
+        id: runtimes
+        env:
+          NEW_RUNTIMES: ${{ runner.temp }}/new-runtimes.json
+        run: node scripts/runtime-watch.ts data/runtimes.json > "$NEW_RUNTIMES"
+      - name: Publish data branch
+        run: |
+          git -C data config user.name "github-actions[bot]"
+          git -C data config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C data add runtimes.json
+          if ! git -C data diff --cached --quiet; then
+            git -C data commit -m "chore(data): update Apple runtime catalogue"
+            git -C data push origin HEAD:data
+          fi
+      - name: Open issues for new runtimes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEW_RUNTIMES: ${{ runner.temp }}/new-runtimes.json
+        run: |
+          if ! gh label list --json name --jq '.[].name' | grep -Fxq runtime; then
+            gh label create runtime --color 1D76DB --description "New Apple simulator runtimes"
+          fi
+          while IFS= read -r runtime; do
+            name=$(jq -r '.name' <<< "$runtime")
+            build=$(jq -r '.build' <<< "$runtime")
+            title="New runtime: $name ($build)"
+            existing=$(gh issue list --state all --limit 1000 --search "$title in:title" --json title)
+            if ! jq -e --arg title "$title" 'any(.[]; .title == $title)' <<< "$existing" >/dev/null; then
+              gh issue create --title "$title" --label runtime --body "Apple added the $name simulator runtime (build $build)."
+            fi
+          done < <(jq -c '.[]' "$NEW_RUNTIMES")
+      - name: Write job summary
+        env:
+          NEW_RUNTIMES: ${{ runner.temp }}/new-runtimes.json
+        run: |
+          newest=$(jq -r '.runtimes[0].name' data/runtimes.json)
+          total=$(jq '.runtimes | length' data/runtimes.json)
+          new_count=$(jq 'length' "$NEW_RUNTIMES")
+          {
+            echo "## Apple simulator runtimes"
+            echo "Newest runtime: $newest"
+            echo "Total runtimes: $total"
+            echo "New this run: $new_count"
+            jq -r '.[] | "- \(.name) (\(.build))"' "$NEW_RUNTIMES"
+          } >> "$GITHUB_STEP_SUMMARY"
