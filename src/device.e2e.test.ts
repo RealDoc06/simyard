@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { expect, test } from "vitest";
+import { z } from "zod";
 import { commands } from "./device.ts";
 import { home, phones, run } from "./x86sim.ts";
 
@@ -96,6 +97,46 @@ test.skipIf(process.env.SIMYARD_E2E !== "1")(
 		).not.toMatch(/Preferences|Settings/i);
 		await commands.record_stop.run(input);
 		recording = false;
+		// The sample app, built on Linux and driven through MCP: tap, type, scroll, swipe.
+		const tool = async (name: string, args: Record<string, unknown>) => {
+			const result = await client.callTool(
+				{ name: `simyard_${name}`, arguments: { ...input, ...args } },
+				undefined,
+				{ timeout: 10 * 60 * 1000 },
+			);
+			expect(result.isError).toBeFalsy();
+			return z
+				.object({ content: z.tuple([z.object({ text: z.string() })]) })
+				.parse(result).content[0].text;
+		};
+		const ref = (screen: string, pattern: RegExp) => {
+			const line = screen.split("\n").find((l) => pattern.test(l));
+			const found = line?.match(/^@e\d+/)?.[0];
+			if (!found) throw new Error(`No ${pattern} on\n${screen}`);
+			return found;
+		};
+		const topRow = (screen: string) =>
+			Math.min(
+				...[...screen.matchAll(/id=row-(\d+)/g)].map((m) => Number(m[1])),
+			);
+		const examples = fileURLToPath(new URL("../examples/", import.meta.url));
+		let screen = await tool("build", {
+			path: join(examples, "Counter"),
+			run: true,
+		});
+		expect(screen).toMatch(/"Count: 0" id=counter/);
+		screen = await tool("tap", { ref: ref(screen, /id=counter/) });
+		expect(screen).toMatch(/"Count: 1" id=counter/);
+		await tool("tap", { ref: ref(screen, /id=input/) });
+		screen = await tool("type", { text: "simyard" });
+		expect(screen).toMatch(/"Echo: simyard" id=echo/);
+		screen = await tool("tap", { ref: ref(screen, /id=Return/) });
+		const before = topRow(screen);
+		screen = await tool("scroll", { direction: "down", amount: 1 });
+		expect(topRow(screen)).toBeGreaterThan(before);
+		const scrolled = topRow(screen);
+		screen = await tool("swipe", { direction: "up" });
+		expect(topRow(screen)).toBeGreaterThan(scrolled);
 		const probe = await promisify(execFile)("ffprobe", [
 			"-v",
 			"error",

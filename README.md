@@ -48,17 +48,36 @@ The optional name is a lease alias. Device actions also accept an explicit x86Si
 
 ### Read and interact
 
-`screen` prints accessibility text with element refs. `tap --ref @e3` or `tap --x 25 --y 90` taps in screen points. Use `type --text "Hello"`, `swipe --direction left`, or `scroll --direction down --amount 1`. Each action returns the settled screen. Input needs Apple's simulator host components.
+`screen` prints accessibility text with element refs. `tap --ref @e3` or `tap --x 25 --y 90` taps in screen points. Use `type --text "Hello"`, `swipe --direction left` (or `swipe --x1 201 --y1 600 --x2 201 --y2 200`), or `scroll --direction down --amount 1`. Each action returns the settled screen: simyard re-reads it for up to 30 s while the front app is still busy. While the keyboard is up, `scroll` and a directional `swipe` do not move the content behind it (an x86Sim issue); dismiss the keyboard first or swipe between points. Input needs Apple's simulator host components.
 
 ### Apps and logs
 
 Use `install --path Example.app` (or an IPA), `launch --bundle com.apple.Preferences`, `open_url --url 'App-prefs:root=General'`, and `terminate --bundle com.apple.Preferences`. With CoreSimulatorBridge unavailable, Settings uses its URL scheme and termination stops the app's UIKit job with the guest's launchctl. `logs` lists job logs. `logs --bundle com.example.App --lines 50` reads recent app output.
 
+### Build and run an app
+
+`simyard build --path DIR` builds a project for the simulator on Linux and prints the `.app` path and bundle
+ID. `--run` also installs it on the taken device, launches it and prints the screen that follows. A failed
+build prints the compiler's error lines only. It wraps x86Sim's `dev build`, so the same projects work: a Swift
+package with `xtool.yml`, an Xcode project or workspace (pick a scheme with `--scheme`), and the other kinds in
+x86Sim's [BUILDING-APPS.md](https://github.com/x86sim/x86sim/blob/main/docs/BUILDING-APPS.md). The toolchain and
+iOS SDK come from `x86sim dev setup`.
+
+```sh
+simyard take
+simyard build --path examples/Counter --run
+simyard tap --ref @e9
+```
+
+[examples/Counter](examples/Counter) is a small SwiftUI app for checking input: a counter button, a text field
+that echoes what is typed, and a long list to scroll. Install takes one to two minutes on devbox; see
+[BENCHMARKS.md](docs/BENCHMARKS.md).
+
 ### Screenshots, recordings and MCP
 
 `screenshot --path screen.png` saves a native-size frame. `record_start --path session.mp4` starts a native-size H.264 recording at 30 fps. `record_stop` finalizes the file. The recorder ends automatically after five minutes. Release finalizes an outstanding recording.
 
-Start an MCP stdio client with command `/absolute/path/to/bin/simyard` and argument `mcp`. The 16 tools match the CLI commands with a `simyard_` prefix. Screenshots return PNG image content. Use a client timeout of 45 minutes for first-time provisioning. CLI commands accept `--json` and `--help`.
+Start an MCP stdio client with command `/absolute/path/to/bin/simyard` and argument `mcp`. The 17 tools match the CLI commands with a `simyard_` prefix. Screenshots return PNG image content. Use a client timeout of 45 minutes for first-time provisioning. CLI commands accept `--json` and `--help`.
 
 ## Built on
 

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { screenText, tapArgs } from "./device.ts";
+import { screenText, swipeArgs, tapArgs, unsettled } from "./device.ts";
 import { choosePhone } from "./pool.ts";
 
 test("tap uses snapshot points or a ref and rejects mixed or incomplete coordinates", () => {
@@ -26,4 +26,27 @@ test("only a single lease is implicit and explicit aliases select among leases",
 	expect(() => choosePhone([])).toThrow("No phone");
 	expect(() => choosePhone([qa, ipad])).toThrow("Several");
 	expect(() => choosePhone([qa], "absent")).toThrow("No lease");
+});
+test("a swipe takes a direction or four points, not both", () => {
+	expect(swipeArgs("up")).toEqual({ direction: "up" });
+	expect(swipeArgs(undefined, [201, 400, 201, 150])).toEqual({
+		x1: 201,
+		y1: 400,
+		x2: 201,
+		y2: 150,
+	});
+	expect(() => swipeArgs("up", [1, 2, 3, 4])).toThrow();
+	expect(() => swipeArgs(undefined, [1, 2])).toThrow();
+});
+test("a screen is unsettled while an app does not answer or the front app is unknown", () => {
+	const head = "device qa · 402x874 pt · front ";
+	expect(
+		unsettled(
+			`${head}com.apple.springboard\nbusy (no answer): com.apple.Preferences\n@e1 icon "Maps" (1,2)`,
+		),
+	).toBe(true);
+	expect(unsettled(`${head}?`)).toBe(true);
+	expect(
+		unsettled(`${head}com.apple.Preferences\n@e2 button "General" (22,39)`),
+	).toBe(false);
 });

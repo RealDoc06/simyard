@@ -3,6 +3,7 @@ import { mkdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
+import { build } from "./build.ts";
 import { listRuntimes, pick } from "./ls.ts";
 import { phoneName, release, take } from "./pool.ts";
 import { agentAction, deviceUrl, phones, record, run } from "./x86sim.ts";
@@ -15,6 +16,7 @@ const target = { phone };
 const bundle = z.string().regex(/^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/);
 const direction = z.enum(["up", "down", "left", "right"]);
 const text = z.string().min(1);
+const coord = z.number().nonnegative().optional();
 function command<S extends z.ZodRawShape, R>(
 	description: string,
 	shape: S,
@@ -33,6 +35,20 @@ export function screenText(output: string) {
 		throw new Error(output.trim() || "x86Sim returned no screen");
 	return output.slice(header.index).trimEnd();
 }
+// True while a snapshot is not the screen an agent should act on: an app did not answer it (still launching or
+// navigating) or the front app is not known yet.
+export function unsettled(screen: string) {
+	return /^busy \(no answer\):/m.test(screen) || /· front \?$/m.test(screen);
+}
+// Re-reads the screen once a second while it is unsettled, for up to 30 s, so actions return what follows them.
+async function settle(phone: string, screen: string) {
+	const deadline = Date.now() + 30_000;
+	while (unsettled(screen) && Date.now() < deadline) {
+		await delay(1000);
+		screen = screenText(await run("x86sim", ["--phone", phone, "snapshot"]));
+	}
+	return screen;
+}
 async function action(
 	phone: string | undefined,
 	name: string,
@@ -43,13 +59,33 @@ async function action(
 		const input = (await phones()).find((p) => p.name === selected)?.input;
 		if (input && input !== "ready") throw new Error(`${selected}: ${input}`);
 	}
-	return screenText(
-		await agentAction(name, {
-			...args,
-			phone: selected,
-			after: "full",
-		}),
+	return settle(
+		selected,
+		screenText(
+			await agentAction(name, {
+				...args,
+				phone: selected,
+				after: "full",
+			}),
+		),
 	);
+}
+// Upstream swipe arguments: a direction from the middle of the screen, or a flick between two points.
+export function swipeArgs(
+	direction?: string,
+	points: (number | undefined)[] = [],
+) {
+	const [x1, y1, x2, y2] = points;
+	if (
+		x1 !== undefined &&
+		y1 !== undefined &&
+		x2 !== undefined &&
+		y2 !== undefined &&
+		!direction
+	)
+		return { x1, y1, x2, y2 };
+	if (direction && points.every((p) => p === undefined)) return { direction };
+	throw new Error("Supply a direction or all of x1, y1, x2 and y2 in points.");
 }
 export function tapArgs(ref?: string, x?: number, y?: number) {
 	if (ref && x === undefined && y === undefined) return { target: ref };
@@ -70,7 +106,7 @@ async function waitForApp(
 			.match(/^device [^\n]+ · front ([^·\n]+)/)?.[1]
 			?.trim()
 			.split(", ");
-		if (front && !front.includes("?") && front.includes(bundle) === foreground)
+		if (front && !unsettled(current) && front.includes(bundle) === foreground)
 			return current;
 		await delay(500);
 		current = undefined;
@@ -95,11 +131,11 @@ async function app(
 		);
 		return waitForApp(selected, bundle_id, launch, first);
 	} catch (error) {
-		if (
-			!(error instanceof Error) ||
-			!error.message.includes("no CoreSimulatorBridge")
-		)
-			throw error;
+		if (!(error instanceof Error)) throw error;
+		// Terminating an app that is not running already has the result asked for.
+		if (!launch && error.message.includes("found nothing to terminate"))
+			return waitForApp(selected, bundle_id, false);
+		if (!error.message.includes("no CoreSimulatorBridge")) throw error;
 		if (!launch) {
 			// Upstream's app_terminate(signal=kill) also needs the Bridge to list apps.
 			// launchctl lists and stops the UIKit job in this device's own bootstrap namespace.
@@ -135,6 +171,21 @@ async function app(
 	}
 }
 export const commands = {
+	build: command(
+		"Build a project directory for the simulator. Returns the .app path and bundle ID; with run, installs and launches it and returns the settled screen.",
+		{
+			...target,
+			path: text.optional(),
+			scheme: text.optional(),
+			run: z.boolean().optional(),
+		},
+		async ({ phone, path, scheme, run: launch }) => {
+			const built = await build(path ?? ".", scheme);
+			if (!launch) return built;
+			await commands.install.run({ phone, path: built.app });
+			return app(phone, built.bundle, true);
+		},
+	),
 	ls: command(
 		"List available, installed and running runtimes as JSON.",
 		{ ...target, all: z.boolean().optional() },
@@ -174,8 +225,8 @@ export const commands = {
 				.string()
 				.regex(/^@e\d+$/)
 				.optional(),
-			x: z.number().nonnegative().optional(),
-			y: z.number().nonnegative().optional(),
+			x: coord,
+			y: coord,
 		},
 		({ phone, ref, x, y }) => action(phone, "tap", tapArgs(ref, x, y)),
 	),
@@ -185,9 +236,17 @@ export const commands = {
 		({ phone, text }) => action(phone, "type", { text }),
 	),
 	swipe: command(
-		"Swipe in a direction. Returns the settled screen.",
-		{ ...target, direction: z.enum([...direction.options, "home", "back"]) },
-		({ phone, direction }) => action(phone, "swipe", { direction }),
+		"Swipe in a direction, or from x1,y1 to x2,y2 in points. Returns the settled screen.",
+		{
+			...target,
+			direction: z.enum([...direction.options, "home", "back"]).optional(),
+			x1: coord,
+			y1: coord,
+			x2: coord,
+			y2: coord,
+		},
+		({ phone, direction, x1, y1, x2, y2 }) =>
+			action(phone, "swipe", swipeArgs(direction, [x1, y1, x2, y2])),
 	),
 	scroll: command(
 		"Scroll by screens. Returns the settled screen.",
