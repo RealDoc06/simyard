@@ -1,0 +1,977 @@
+{
+  "source": "https://devimages-cdn.apple.com/downloads/xcode/simulators/index2.dvtdownloadableindex",
+  "runtimes": [
+    {
+      "version": "27.3",
+      "build": "24C5049d",
+      "name": "iOS 27.3 beta 2",
+      "beta": true,
+      "archs": [
+        "arm64"
+      ],
+      "sizeBytes": 8992677376
+    },
+    {
+      "version": "27.3",
+      "build": "24C5037i",
+      "name": "iOS 27.3 beta",
+      "beta": true,
+      "archs": [
+        "arm64"
+      ],
+      "sizeBytes": 8522915328
+    },
+    {
+      "version": "27.2",
+      "build": "24B8117",
+      "name": "iOS 27.2",
+      "beta": false,
+      "archs": [
+        "arm64"
+      ],
+      "sizeBytes": 8321588736
+    },
+    {
+      "version": "27.2",
+      "build": "24B91016s",
+      "name": "iOS 27.2",
+      "beta": false,
+      "archs": [
+        "arm64"
+      ],
+      "sizeBytes": 8321588736
+    },
+    {
+      "version": "27.2",
+      "build": "24B91014",
+      "name": "iOS 27.2 Release Candidate",
+      "beta": true,
+      "archs": [
+        "arm64"
+      ],
+      "sizeBytes": 8053150720
+    },
+    {
+      "version": "27.2",
+      "build": "24B114",
+      "name": "iOS 27.2 Release Candidate",
+      "beta": true,
+      "archs": [
+        "arm64"
+      ],
+      "sizeBytes": 8321588736
+    },
+    {
+      "version": "27.2",
+      "build": "24B91011",
+      "name": "iOS 27.2 beta 4",
+      "beta": true,
+      "archs": [
+        "arm64"
+      ],
+      "sizeBytes": 8053150720
+    },
+    {
+      "version": "27.2",
+      "build": "24B5110a",
+      "name": "iOS 27.2 beta 4",
+      "beta": true,
+      "archs": [
+        "arm64"
+      ],
+      "sizeBytes": 8254478336
+    },
+    {
+      "version": "27.2",
+      "build": "24B5089g",
+      "name": "iOS 27.2 beta 2",
+      "beta": true,
+      "archs": [
+        "arm64"
+      ],
+      "sizeBytes": 8187368448
+    },
+    {
+      "version": "27.2",
+      "build": "24B5084k",
+      "name": "iOS 27.2 beta",
+      "beta": true,
+      "archs": [
+        "arm64"
+      ],
+      "sizeBytes": 8187368448
+    },
+    {
+      "version": "27.1",
+      "build": "24A94425",
+      "name": "iOS 27.1",
+      "beta": false,
+      "archs": [
+        "arm64"
+      ],
+      "sizeBytes": 7851823104
+    },
+    {
+      "version": "27.1",
+      "build": "24A94232",
+      "name": "iOS 27.1 Release Candidate",
+      "beta": true,
+      "archs": [
+        "arm64"
+      ],
+      "sizeBytes": 7851822592
+    },
+    {
+      "version": "27.1",
+      "build": "24A94401",
+      "name": "iOS 27.1 beta",
+      "beta": true,
+      "archs": [
+        "arm64"
+      ],
+      "sizeBytes": 7851822592
+    },
+    {
+      "version": "27.0",
+      "build": "24A434",
+      "name": "iOS 27.0",
+      "beta": false,
+      "archs": [
+        "arm64"
+      ],
+      "sizeBytes": 8053150208
+    },
+    {
+      "version": "27.0",
+      "build": "24A5423a",
+      "name": "iOS 27.0 beta 6",
+      "beta": true,
+      "archs": [
+        "arm64"
+      ],
+      "sizeBytes": 7986041344
+    },
+    {
+      "version": "27.0",
+      "build": "24A5408d",
+      "name": "iOS 27.0 beta 5",
+      "beta": true,
+      "archs": [
+        "arm64"
+      ],
+      "sizeBytes": 7986040832
+    },
+    {
+      "version": "27.0",
+      "build": "24A5390f",
+      "name": "iOS 27.0 beta 4",
+      "beta": true,
+      "archs": [
+        "arm64"
+      ],
+      "sizeBytes": 8053150720
+    },
+    {
+      "version": "27.0",
+      "build": "24A5380i",
+      "name": "iOS 27.0 beta 3",
+      "beta": true,
+      "archs": [
+        "arm64"
+      ],
+      "sizeBytes": 7986041344
+    },
+    {
+      "version": "27.0",
+      "build": "24A5380g",
+      "name": "iOS 27.0 beta 3",
+      "beta": true,
+      "archs": [
+        "arm64"
+      ],
+      "sizeBytes": 8053150208
+    },
+    {
+      "version": "27.0",
+      "build": "24A5370g",
+      "name": "iOS 27.0 beta 2",
+      "beta": true,
+      "archs": [
+        "arm64"
+      ],
+      "sizeBytes": 8388697088
+    },
+    {
+      "version": "27.0",
+      "build": "24A5355p",
+      "name": "iOS 27.0 beta",
+      "beta": true,
+      "archs": [
+        "arm64"
+      ],
+      "sizeBytes": 8388696576
+    },
+    {
+      "version": "26.5",
+      "build": "23F77",
+      "name": "iOS 26.5",
+      "beta": false,
+      "archs": [
+        "arm64"
+      ],
+      "sizeBytes": 8522901969
+    },
+    {
+      "version": "26.5",
+      "build": "23F77",
+      "name": "iOS 26.5",
+      "beta": false,
+      "archs": [
+        "arm64",
+        "x86_64"
+      ],
+      "sizeBytes": 10603484383
+    },
+    {
+      "version": "26.5",
+      "build": "23F73",
+      "name": "iOS 26.5 Release Candidate",
+      "beta": true,
+      "archs": [
+        "arm64"
+      ],
+      "sizeBytes": 8522901855
+    },
+    {
+      "version": "26.5",
+      "build": "23F73",
+      "name": "iOS 26.5 Release Candidate",
+      "beta": true,
+      "archs": [
+        "arm64",
+        "x86_64"
+      ],
+      "sizeBytes": 10603483874
+    },
+    {
+      "version": "26.5",
+      "build": "23F5069b",
+      "name": "iOS 26.5 beta 4",
+      "beta": true,
+      "archs": [
+        "arm64"
+      ],
+      "sizeBytes": 8522901359
+    },
+    {
+      "version": "26.5",
+      "build": "23F5069b",
+      "name": "iOS 26.5 beta 4",
+      "beta": true,
+      "archs": [
+        "arm64",
+        "x86_64"
+      ],
+      "sizeBytes": 10603482980
+    },
+    {
+      "version": "26.5",
+      "build": "23F5054h",
+      "name": "iOS 26.5 beta 2",
+      "beta": true,
+      "archs": [
+        "arm64"
+      ],
+      "sizeBytes": 8522901798
+    },
+    {
+      "version": "26.5",
+      "build": "23F5054h",
+      "name": "iOS 26.5 beta 2",
+      "beta": true,
+      "archs": [
+        "arm64",
+        "x86_64"
+      ],
+      "sizeBytes": 10603482944
+    },
+    {
+      "version": "26.5",
+      "build": "23F5043g",
+      "name": "iOS 26.5 beta",
+      "beta": true,
+      "archs": [
+        "arm64"
+      ],
+      "sizeBytes": 8455793202
+    },
+    {
+      "version": "26.5",
+      "build": "23F5043g",
+      "name": "iOS 26.5 beta",
+      "beta": true,
+      "archs": [
+        "arm64",
+        "x86_64"
+      ],
+      "sizeBytes": 10603483045
+    },
+    {
+      "version": "26.4.1",
+      "build": "23E254a",
+      "name": "iOS 26.4.1",
+      "beta": false,
+      "archs": [
+        "arm64"
+      ],
+      "sizeBytes": 8455793022
+    },
+    {
+      "version": "26.4.1",
+      "build": "23E254a",
+      "name": "iOS 26.4.1",
+      "beta": false,
+      "archs": [
+        "arm64",
+        "x86_64"
+      ],
+      "sizeBytes": 10603483985
+    },
+    {
+      "version": "26.4",
+      "build": "23E244",
+      "name": "iOS 26.4",
+      "beta": false,
+      "archs": [
+        "arm64"
+      ],
+      "sizeBytes": 8455792717
+    },
+    {
+      "version": "26.4",
+      "build": "23E244",
+      "name": "iOS 26.4",
+      "beta": false,
+      "archs": [
+        "arm64",
+        "x86_64"
+      ],
+      "sizeBytes": 10603482987
+    },
+    {
+      "version": "26.4",
+      "build": "23E5234a",
+      "name": "iOS 26.4 beta 4",
+      "beta": true,
+      "archs": [
+        "arm64"
+      ],
+      "sizeBytes": 8455793016
+    },
+    {
+      "version": "26.4",
+      "build": "23E5234a",
+      "name": "iOS 26.4 beta 4",
+      "beta": true,
+      "archs": [
+        "arm64",
+        "x86_64"
+      ],
+      "sizeBytes": 10603483229
+    },
+    {
+      "version": "26.4",
+      "build": "23E5218e",
+      "name": "iOS 26.4 beta 2",
+      "beta": true,
+      "archs": [
+        "arm64"
+      ],
+      "sizeBytes": 8724229518
+    },
+    {
+      "version": "26.4",
+      "build": "23E5218e",
+      "name": "iOS 26.4 beta 2",
+      "beta": true,
+      "archs": [
+        "arm64",
+        "x86_64"
+      ],
+      "sizeBytes": 10871919597
+    },
+    {
+      "version": "26.4",
+      "build": "23E5207p",
+      "name": "iOS 26.4 beta",
+      "beta": true,
+      "archs": [
+        "arm64"
+      ],
+      "sizeBytes": 8455792614
+    },
+    {
+      "version": "26.4",
+      "build": "23E5207p",
+      "name": "iOS 26.4 beta",
+      "beta": true,
+      "archs": [
+        "arm64",
+        "x86_64"
+      ],
+      "sizeBytes": 10603484441
+    },
+    {
+      "version": "26.3.1",
+      "build": "23D8133",
+      "name": "iOS 26.3.1",
+      "beta": false,
+      "archs": [
+        "arm64"
+      ],
+      "sizeBytes": 8388684320
+    },
+    {
+      "version": "26.3.1",
+      "build": "23D8133",
+      "name": "iOS 26.3.1",
+      "beta": false,
+      "archs": [
+        "arm64",
+        "x86_64"
+      ],
+      "sizeBytes": 10469266301
+    },
+    {
+      "version": "26.2",
+      "build": "23C52",
+      "name": "iOS 26.2 Release Candidate",
+      "beta": true,
+      "archs": [
+        "arm64"
+      ],
+      "sizeBytes": 8388683927
+    },
+    {
+      "version": "26.2",
+      "build": "23C52",
+      "name": "iOS 26.2 Release Candidate",
+      "beta": true,
+      "archs": [
+        "arm64",
+        "x86_64"
+      ],
+      "sizeBytes": 10469265397
+    },
+    {
+      "version": "26.2",
+      "build": "23C54",
+      "name": "iOS 26.2",
+      "beta": false,
+      "archs": [
+        "arm64"
+      ],
+      "sizeBytes": 8388683973
+    },
+    {
+      "version": "26.2",
+      "build": "23C54",
+      "name": "iOS 26.2",
+      "beta": false,
+      "archs": [
+        "arm64",
+        "x86_64"
+      ],
+      "sizeBytes": 10469266238
+    },
+    {
+      "version": "26.2",
+      "build": "23C5044b",
+      "name": "iOS 26.2 beta 3",
+      "beta": true,
+      "archs": [
+        "arm64"
+      ],
+      "sizeBytes": 8388684363
+    },
+    {
+      "version": "26.2",
+      "build": "23C5044b",
+      "name": "iOS 26.2 beta 3",
+      "beta": true,
+      "archs": [
+        "arm64",
+        "x86_64"
+      ],
+      "sizeBytes": 10469265981
+    },
+    {
+      "version": "26.2",
+      "build": "23C5027f",
+      "name": "iOS 26.2 beta",
+      "beta": true,
+      "archs": [
+        "arm64"
+      ],
+      "sizeBytes": 8388683841
+    },
+    {
+      "version": "26.2",
+      "build": "23C5027f",
+      "name": "iOS 26.2 beta",
+      "beta": true,
+      "archs": [
+        "arm64",
+        "x86_64"
+      ],
+      "sizeBytes": 10469265435
+    },
+    {
+      "version": "26.1",
+      "build": "23B86",
+      "name": "iOS 26.1",
+      "beta": false,
+      "archs": [
+        "arm64"
+      ],
+      "sizeBytes": 8321575375
+    },
+    {
+      "version": "26.1",
+      "build": "23B86",
+      "name": "iOS 26.1",
+      "beta": false,
+      "archs": [
+        "arm64",
+        "x86_64"
+      ],
+      "sizeBytes": 10335047072
+    },
+    {
+      "version": "26.1",
+      "build": "23B80",
+      "name": "iOS 26.1",
+      "beta": false,
+      "archs": [
+        "arm64"
+      ],
+      "sizeBytes": 8321575812
+    },
+    {
+      "version": "26.1",
+      "build": "23B80",
+      "name": "iOS 26.1",
+      "beta": false,
+      "archs": [
+        "arm64",
+        "x86_64"
+      ],
+      "sizeBytes": 10335047223
+    },
+    {
+      "version": "26.1",
+      "build": "23B5073a",
+      "name": "iOS 26.1 beta 4",
+      "beta": true,
+      "archs": [
+        "arm64"
+      ],
+      "sizeBytes": 8321575539
+    },
+    {
+      "version": "26.1",
+      "build": "23B5073a",
+      "name": "iOS 26.1 beta 4",
+      "beta": true,
+      "archs": [
+        "arm64",
+        "x86_64"
+      ],
+      "sizeBytes": 10335047855
+    },
+    {
+      "version": "26.1",
+      "build": "23B5059e",
+      "name": "iOS 26.1 beta 2",
+      "beta": true,
+      "archs": [
+        "arm64"
+      ],
+      "sizeBytes": 8724228698
+    },
+    {
+      "version": "26.1",
+      "build": "23B5059e",
+      "name": "iOS 26.1 beta 2",
+      "beta": true,
+      "archs": [
+        "arm64",
+        "x86_64"
+      ],
+      "sizeBytes": 10737683585
+    },
+    {
+      "version": "26.1",
+      "build": "23B5044k",
+      "name": "iOS 26.1 beta",
+      "beta": true,
+      "archs": [
+        "arm64"
+      ],
+      "sizeBytes": 8992666749
+    },
+    {
+      "version": "26.1",
+      "build": "23B5044k",
+      "name": "iOS 26.1 beta",
+      "beta": true,
+      "archs": [
+        "arm64",
+        "x86_64"
+      ],
+      "sizeBytes": 11006121259
+    },
+    {
+      "version": "26.0.1",
+      "build": "23A8464",
+      "name": "iOS 26.0.1",
+      "beta": false,
+      "archs": [
+        "arm64"
+      ],
+      "sizeBytes": 8053137579
+    },
+    {
+      "version": "26.0.1",
+      "build": "23A8464",
+      "name": "iOS 26.0.1",
+      "beta": false,
+      "archs": [
+        "arm64",
+        "x86_64"
+      ],
+      "sizeBytes": 10066610754
+    },
+    {
+      "version": "26.0",
+      "build": "23A343",
+      "name": "iOS 26.0",
+      "beta": false,
+      "archs": [
+        "arm64"
+      ],
+      "sizeBytes": 7986028446
+    },
+    {
+      "version": "26.0",
+      "build": "23A343",
+      "name": "iOS 26.0",
+      "beta": false,
+      "archs": [
+        "arm64",
+        "x86_64"
+      ],
+      "sizeBytes": 10066611438
+    },
+    {
+      "version": "26.0",
+      "build": "23A5326a",
+      "name": "iOS 26.0 beta 6",
+      "beta": true,
+      "archs": [
+        "arm64"
+      ],
+      "sizeBytes": 7851810212
+    },
+    {
+      "version": "26.0",
+      "build": "23A5326a",
+      "name": "iOS 26.0 beta 6",
+      "beta": true,
+      "archs": [
+        "arm64",
+        "x86_64"
+      ],
+      "sizeBytes": 9932393274
+    },
+    {
+      "version": "26.0",
+      "build": "23A5308g",
+      "name": "iOS 26.0 beta 5",
+      "beta": true,
+      "archs": [
+        "arm64"
+      ],
+      "sizeBytes": 7650481786
+    },
+    {
+      "version": "26.0",
+      "build": "23A5308g",
+      "name": "iOS 26.0 beta 5",
+      "beta": true,
+      "archs": [
+        "arm64",
+        "x86_64"
+      ],
+      "sizeBytes": 9663956067
+    },
+    {
+      "version": "26.0",
+      "build": "23A5297i",
+      "name": "iOS 26.0 beta 4",
+      "beta": true,
+      "archs": [
+        "arm64"
+      ],
+      "sizeBytes": 8321575423
+    },
+    {
+      "version": "26.0",
+      "build": "23A5297i",
+      "name": "iOS 26.0 beta 4",
+      "beta": true,
+      "archs": [
+        "arm64",
+        "x86_64"
+      ],
+      "sizeBytes": 10335047280
+    },
+    {
+      "version": "26.0",
+      "build": "23A5287g",
+      "name": "iOS 26.0 beta 3",
+      "beta": true,
+      "archs": [
+        "arm64"
+      ],
+      "sizeBytes": 8455792929
+    },
+    {
+      "version": "26.0",
+      "build": "23A5287g",
+      "name": "iOS 26.0 beta 3",
+      "beta": true,
+      "archs": [
+        "arm64",
+        "x86_64"
+      ],
+      "sizeBytes": 10469266376
+    },
+    {
+      "version": "26.0",
+      "build": "23A5276e",
+      "name": "iOS 26.0 beta 2",
+      "beta": true,
+      "archs": [
+        "arm64"
+      ],
+      "sizeBytes": 8590010746
+    },
+    {
+      "version": "26.0",
+      "build": "23A5276e",
+      "name": "iOS 26.0 beta 2",
+      "beta": true,
+      "archs": [
+        "arm64",
+        "x86_64"
+      ],
+      "sizeBytes": 10737680266
+    },
+    {
+      "version": "26.0",
+      "build": "23A5260l",
+      "name": "iOS 26.0 beta",
+      "beta": true,
+      "archs": [
+        "arm64",
+        "x86_64"
+      ],
+      "sizeBytes": 10066607577
+    },
+    {
+      "version": "18.6",
+      "build": "22G86",
+      "name": "iOS 18.6",
+      "beta": false,
+      "archs": [],
+      "sizeBytes": 8858413428
+    },
+    {
+      "version": "18.5",
+      "build": "22F77",
+      "name": "iOS 18.5",
+      "beta": false,
+      "archs": [],
+      "sizeBytes": 8858598681
+    },
+    {
+      "version": "18.5",
+      "build": "22F5067a",
+      "name": "iOS 18.5 beta 4",
+      "beta": true,
+      "archs": [],
+      "sizeBytes": 8858609312
+    },
+    {
+      "version": "18.4",
+      "build": "22E238",
+      "name": "iOS 18.4",
+      "beta": false,
+      "archs": [],
+      "sizeBytes": 8858434688
+    },
+    {
+      "version": "18.4",
+      "build": "22E5232a",
+      "name": "iOS 18.4 beta 4",
+      "beta": true,
+      "archs": [],
+      "sizeBytes": 8858434735
+    },
+    {
+      "version": "18.4",
+      "build": "22E5216h",
+      "name": "iOS 18.4 beta 2",
+      "beta": true,
+      "archs": [],
+      "sizeBytes": 8858413411
+    },
+    {
+      "version": "18.4",
+      "build": "22E5200m",
+      "name": "iOS 18.4 beta",
+      "beta": true,
+      "archs": [],
+      "sizeBytes": 8724195650
+    },
+    {
+      "version": "18.3.1",
+      "build": "22D8075",
+      "name": "iOS 18.3.1",
+      "beta": false,
+      "archs": [],
+      "sizeBytes": 8724195680
+    },
+    {
+      "version": "18.2",
+      "build": "22C150",
+      "name": "iOS 18.2",
+      "beta": false,
+      "archs": [],
+      "sizeBytes": 8724217632
+    },
+    {
+      "version": "18.2",
+      "build": "22C5142a",
+      "name": "iOS 18.2 beta 4",
+      "beta": true,
+      "archs": [],
+      "sizeBytes": 8724217485
+    },
+    {
+      "version": "18.2",
+      "build": "22C5125e",
+      "name": "iOS 18.2 beta 2",
+      "beta": true,
+      "archs": [],
+      "sizeBytes": 8724217657
+    },
+    {
+      "version": "18.2",
+      "build": "22C5109p",
+      "name": "iOS 18.2 beta",
+      "beta": true,
+      "archs": [],
+      "sizeBytes": 8724195656
+    },
+    {
+      "version": "18.1",
+      "build": "22B81",
+      "name": "iOS 18.1",
+      "beta": false,
+      "archs": [],
+      "sizeBytes": 8589978857
+    },
+    {
+      "version": "18.1",
+      "build": "22B5069a",
+      "name": "iOS 18.1 beta 6",
+      "beta": true,
+      "archs": [],
+      "sizeBytes": 8522869038
+    },
+    {
+      "version": "18.1",
+      "build": "22B5045f",
+      "name": "iOS 18.1 beta 4",
+      "beta": true,
+      "archs": [],
+      "sizeBytes": 8992653148
+    },
+    {
+      "version": "18.1",
+      "build": "22B5023e",
+      "name": "iOS 18.1 beta 2",
+      "beta": true,
+      "archs": [],
+      "sizeBytes": 8858435409
+    },
+    {
+      "version": "18.0",
+      "build": "22A3351",
+      "name": "iOS 18.0",
+      "beta": false,
+      "archs": [],
+      "sizeBytes": 8388651290
+    },
+    {
+      "version": "18.0",
+      "build": "22A5346a",
+      "name": "iOS 18.0 beta 7",
+      "beta": true,
+      "archs": [],
+      "sizeBytes": 8187324729
+    },
+    {
+      "version": "18.0",
+      "build": "22A5326g",
+      "name": "iOS 18.0 beta 5",
+      "beta": true,
+      "archs": [],
+      "sizeBytes": 8858435313
+    },
+    {
+      "version": "18.0",
+      "build": "22A5316j",
+      "name": "iOS 18.0 beta 4",
+      "beta": true,
+      "archs": [],
+      "sizeBytes": 8589977924
+    },
+    {
+      "version": "18.0",
+      "build": "22A5307f",
+      "name": "iOS 18.0 beta 3",
+      "beta": true,
+      "archs": [],
+      "sizeBytes": 8254433585
+    },
+    {
+      "version": "18.0",
+      "build": "22A5297f",
+      "name": "iOS 18.0 beta 2",
+      "beta": true,
+      "archs": [],
+      "sizeBytes": 8254433558
+    },
+    {
+      "version": "18.0",
+      "build": "22A5282m",
+      "name": "iOS 18.0 beta",
+      "beta": true,
+      "archs": [],
+      "sizeBytes": 8455760175
+    }
+  ]
+}
