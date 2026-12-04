@@ -18,6 +18,10 @@ import {
 
 const Status = z.object({
 	free: z.number(),
+	// x86Sim's room check: how many more devices fit, one device's estimated cost, memory available now
+	room_for: z.number(),
+	cost_mb: z.number(),
+	mem_available_mb: z.number(),
 	members: z.array(
 		z.object({
 			phone: z.string(),
@@ -137,6 +141,11 @@ async function acquire(options: Options) {
 			"--os",
 			rt.build,
 		);
+		const after = await status(id);
+		if (!after.free && !after.room_for)
+			throw new Error(
+				`Not enough memory to boot another ${model}: x86Sim estimates ${Math.round(after.cost_mb)} MB and ${Math.round(after.mem_available_mb)} MB is available. Release and stop another phone first.`,
+			);
 	}
 	const taken = Taken.parse(
 		JSON.parse(

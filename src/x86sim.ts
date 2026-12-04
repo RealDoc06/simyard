@@ -62,6 +62,31 @@ export async function run(tool: "x86sim" | "aot", args: readonly string[]) {
 	}
 }
 
+// Builds the project in `dir` for the simulator with `x86sim dev build` (one build at a time; x86Sim holds the
+// lock). `scheme` selects an Xcode scheme. Returns the .app path (x86Sim's last stdout line), or the build log.
+export async function devBuild(dir: string, scheme?: string) {
+	await mkdir(env.TMPDIR, { recursive: true });
+	try {
+		const { stdout } = await promisify(execFile)(
+			appImage,
+			["x86sim", "dev", "build", dir],
+			{
+				env: scheme ? { ...env, XCODE_SCHEME: scheme } : env,
+				maxBuffer: 64 * 1024 * 1024,
+			},
+		);
+		const app = stdout.trim().split("\n").at(-1) ?? "";
+		if (!app.endsWith(".app")) return { ok: false, log: stdout } as const;
+		return { ok: true, app } as const;
+	} catch (error) {
+		const e = error as { stdout?: string; stderr?: string; message: string };
+		return {
+			ok: false,
+			log: [e.stdout, e.stderr || e.message].join("\n"),
+		} as const;
+	}
+}
+
 // x86Sim names a runtime's folder `<platform>-<version>-<build>-<arch>`, e.g. ios-27.2-24B8117-arm64.
 function parseRuntimeDir(dir: string) {
 	const m = /^ios-([\d.]+)-([A-Za-z0-9]+)-arm64$/.exec(dir.trim());

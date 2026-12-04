@@ -266,3 +266,30 @@ from `du -B1`. After shutdown the translation cache was 4.255 GB and the
 phone data was 1.503 GB. Beta-1 was stopped and the runtime unmounted.
 The screenshots and raw measurements are under
 `~/.local/share/simyard/baseline/beta-27.3/`.
+
+## Build, install, launch and input (milestone 4)
+
+2026-12-04, iOS 27.2 (24B8117), one device running at a time, warm pools, timed
+around `bin/simyard` from the shell. The swift toolchain and SDK were already set up.
+Each input time is the full round trip: the action plus the settled screen it returns.
+
+| Step | iPhone 17 Pro | iPad Pro 11-inch (M5) |
+| --- | ---: | ---: |
+| `take` from a stopped pool | | 52 s |
+| `build examples/Counter`, clean | 23 s | same build |
+| `build examples/Counter`, nothing changed | 8 s | same build |
+| `build` CountriesSwiftUI (Xcode project, 2 Swift packages), clean | 24 s | same build |
+| `install` Counter.app | 93 to 132 s | |
+| `launch` Counter | 15.6 s | |
+| `build --run` Counter (build, install, launch, screen) | 127 s | 114 s |
+| `build --run` CountriesSwiftUI | 134 s | 128 s |
+| `tap` a button | 3.0 to 4.0 s | 3.5 s |
+| `tap` a text field (keyboard opens) | 4 s | 7.3 s |
+| `type` 10 to 18 characters | 4 to 9 s | 9.0 s |
+| `scroll` | 4.4 to 5.6 s | 5.9 s |
+| `swipe` | 3.6 to 5.4 s | 4.7 to 5.8 s |
+| `tap` Settings on the home screen, until Settings shows | 12.2 s | |
+
+Install is the slow step: x86Sim copies the app in, installd installs it, then x86Sim
+translates it ahead of time. It is the same for a tiny app every time, so most of it is
+fixed cost inside x86Sim, not app size. The iPad uses the same simulator build as the iPhone.
