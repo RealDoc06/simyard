@@ -246,6 +246,15 @@ async function app(
 		return waitForApp(selected, bundle_id, true, first);
 	}
 }
+// Saves the screen of the x86Sim device named `phone` as a PNG at `path`, the way `simctl io screenshot` does:
+// without the Dynamic Island, which Apple's recordings keep. While a recording runs the island stays, so the video
+// does not lose it for a moment. Used by the screenshot command and scripts/fidelity-capture.sh.
+export async function screenshot(phone: string, path: string) {
+	const shot = () => run("x86sim", ["--phone", phone, "screenshot", path]);
+	if (existsSync(join(home, "recordings", `${phone}.json`))) return shot();
+	const device = (await run("x86sim", ["device", "path", phone])).trim();
+	return withoutIsland(device, shot);
+}
 export const commands = {
 	build: command(
 		"Build a project directory for the simulator. Returns the .app path and bundle ID; with run, installs and launches it and returns the settled screen.",
@@ -373,18 +382,7 @@ export const commands = {
 		async ({ phone, path }) => {
 			path = resolve(path);
 			await mkdir(dirname(path), { recursive: true });
-			const selected = await phoneName(phone);
-			const shot = () =>
-				run("x86sim", ["--phone", selected, "screenshot", path]);
-			// Apple's `simctl io screenshot` leaves the Dynamic Island out while its recordings keep it. Skipped
-			// during a recording, so the video does not lose the island for a moment.
-			if (existsSync(join(home, "recordings", `${selected}.json`)))
-				await shot();
-			else
-				await withoutIsland(
-					(await run("x86sim", ["device", "path", selected])).trim(),
-					shot,
-				);
+			await screenshot(await phoneName(phone), path);
 			return { path };
 		},
 	),

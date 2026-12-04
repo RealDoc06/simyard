@@ -15,11 +15,22 @@ phone=$(xcrun simctl create simyard-reference "$device" "$runtime")
 trap 'xcrun simctl delete "$phone"' EXIT
 mkdir reference
 commands="$RUNNER_TEMP/simctl-commands"
+# simctl itself sometimes aborts while loading the device set (NSInternalInconsistencyException on a device
+# pair); a crash is retried, a command's own failure is not.
+simctl() {
+    local status
+    for attempt in 1 2 3; do
+        xcrun simctl "$@" && return 0 || status=$?
+        (( status >= 128 )) || return "$status"
+        sleep 5
+    done
+    return "$status"
+}
 sim() {
     printf 'xcrun simctl' >> "$commands"
     printf ' %q' "$@" >> "$commands"
     printf '\n' >> "$commands"
-    xcrun simctl "$@"
+    simctl "$@"
 }
 sim boot "$phone"
 sim bootstatus "$phone" -b
@@ -29,7 +40,7 @@ stable_shot() {
     local prev='' sum
     printf 'xcrun simctl io %q screenshot %q  # repeated until two captures 2 s apart match\n' "$phone" "$1" >> "$commands"
     for attempt in {1..30}; do
-        xcrun simctl io "$phone" screenshot "$1" > /dev/null
+        simctl io "$phone" screenshot "$1" > /dev/null
         sum=$(ffmpeg -v error -i "$1" -f md5 -)
         [[ "$sum" == "$prev" ]] && return 0
         prev=$sum
