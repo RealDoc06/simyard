@@ -19,6 +19,8 @@ echo "456772eeec29cc3a4bcdf7f8fa46dfea39aa5e21350feea027e7e7c2f1c76922  $archive
 tar xzf "$archive" -C "$axe_dir"
 axe=$(find "$axe_dir" -type f -name axe | head -1)
 test -x "$axe"
+HOMEBREW_NO_AUTO_UPDATE=1 brew install tesseract ffmpeg
+open -g /Applications/Xcode_27.2.app/Contents/Applications/DeviceHub.app
 phone=$(xcrun simctl create simyard-reference "$device" "$runtime")
 trap 'xcrun simctl delete "$phone"' EXIT
 mkdir reference
@@ -32,29 +34,43 @@ sim() {
 sim boot "$phone"
 sim bootstatus "$phone" -b
 sim status_bar "$phone" override --time 9:41 --wifiBars 3 --cellularBars 4 --batteryState charged --batteryLevel 100
-sleep 15
+# Warm Settings once so its first-use initialization falls outside the movie.
+sim launch "$phone" com.apple.Preferences
+sleep 5
+sim terminate "$phone" com.apple.Preferences
+sleep 5
 sim io "$phone" screenshot reference/home.png
-# Signal simctl itself so it writes the MP4 trailer.
-printf 'xcrun simctl io %q recordVideo --codec=h264 reference/open-settings.mp4\n' "$phone" >> "$commands"
-xcrun simctl io "$phone" recordVideo --codec=h264 reference/open-settings.mp4 &
+raw="$RUNNER_TEMP/launch.mp4"
+log="$RUNNER_TEMP/record.log"
+printf 'xcrun simctl io %q recordVideo --codec=h264 %q\n' "$phone" "$raw" >> "$commands"
+xcrun simctl io "$phone" recordVideo --codec=h264 "$raw" > "$log" 2>&1 &
 recorder=$!
-sleep 2
-sim launch "$phone" com.apple.Preferences &
-launcher=$!
-sleep 8
+for attempt in {1..60}; do
+    grep -q 'Recording started' "$log" && break
+    kill -0 "$recorder"
+    sleep 1
+done
+grep -q 'Recording started' "$log"
+sleep 1
+sim launch "$phone" com.apple.Preferences
+sleep 10
 kill -INT "$recorder"
 wait "$recorder"
-wait "$launcher"
+ffmpeg -v error -i "$raw" -t 10 -c copy reference/open-settings.mp4
+printf 'ffmpeg -i %q -t 10 -c copy reference/open-settings.mp4\n' "$raw" >> "$commands"
 sim io "$phone" screenshot reference/settings.png
-printf 'axe tap --label General --udid %q\n' "$phone" >> "$commands"
-"$axe" tap --label General --wait-timeout 30 --udid "$phone"
-for attempt in {1..15}; do
-    tree=$("$axe" describe-ui --udid "$phone")
-    if jq -e '[.. | strings] | index("About") != null' <<< "$tree" > /dev/null; then break; fi
-    sleep 2
+# Tesseract reports pixels. AXe takes points on the 3x display.
+coords=$(tesseract reference/settings.png stdout --psm 11 tsv |
+    awk -F '\t' '$12 == "General" {printf "%d %d", ($7+$9/2)/3, ($8+$10/2)/3; found=1} END {exit !found}')
+read -r x y <<< "$coords"
+printf 'axe tap -x %s -y %s --udid %q\n' "$x" "$y" "$phone" >> "$commands"
+"$axe" tap -x "$x" -y "$y" --udid "$phone"
+for attempt in {1..5}; do
+    sleep 3
+    sim io "$phone" screenshot reference/general.png
+    labels=$(tesseract reference/general.png stdout --psm 11)
+    if grep -Eiq '^[[:space:]]*About[[:space:]]*$' <<< "$labels"; then break; fi
 done
-jq -e '[.. | strings] | index("About") != null' <<< "$tree" > /dev/null || { echo "$tree"; exit 1; }
-sleep 2
-sim io "$phone" screenshot reference/general.png
+grep -Eiq '^[[:space:]]*About[[:space:]]*$' <<< "$labels" || { echo "$labels"; exit 1; }
 jq -n --arg xcode "$(xcodebuild -version)" --arg runtimeBuild "$build" --arg deviceType "$device" \
     --rawfile commands "$commands" '{ $xcode, $runtimeBuild, $deviceType, scale: 3, commands: ($commands | split("\n") | map(select(length > 0))) }' > reference/manifest.json
