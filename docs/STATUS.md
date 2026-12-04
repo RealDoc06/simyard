@@ -1,6 +1,19 @@
 # Status
 
 ## Blocked / needs Doc
+Two things stop milestone 2 onward. Both are yours to decide.
+
+1. **Xcode 27.2 `.xip` (needs your Apple ID).** Without it a phone boots and can be recorded, but cannot be
+   tapped, swiped or typed into: x86Sim takes Apple's `SimulatorHID.framework` and `CoreSimulatorBridge` from
+   it, and the runtime download does not contain them. Milestone 4 needs the same file for the iOS SDK. It is a
+   2.05 GB download. Options: (a) you download it and put it at `~/.local/share/simyard/apple/Xcode_27.2.xip`;
+   (b) you sign in once through `x86sim account` on devbox; (c) we write our own input path, which is weeks of
+   reverse engineering and still leaves the SDK problem. Recommended: (a).
+2. **Disk.** simyard now uses 16.5 GB and devbox has about 11 GB free, 3 GB above the 8 GB floor. The Xcode
+   file, the Swift toolchain and more than one phone (1.5 GB each on ext4) do not fit. Options: grow devbox's
+   disk by 40 GB or more, or free space elsewhere on it. I will not delete anything outside simyard.
+
+Details behind item 1:
 - Stock x86Sim has no touch or keyboard input without Apple's `SimulatorHID.framework` from Xcode.
   Apple's developer download requires an Apple ID sign-in. Doc reserved
   `~/.local/share/simyard/apple/Xcode_27.2.xip` or `XcodeSystemResources.pkg` in the same folder
@@ -36,12 +49,17 @@
   recording. See [BENCHMARKS.md](BENCHMARKS.md).
 
 ## In progress
-- None.
+- Nothing is running. Next, once unblocked: milestone 2 as a thin layer (runtime store that mounts Apple's
+  image directly, `simyard ls`, pool), then a boot of iOS 27.3 beta 2.
 
 ## Notes
 - **Disk.** Staged extraction and direct DMG mounting fit the 8 GB reserve. The largest pair
   of archive files took 16.61 GB. A plain extraction needs at least 26.50 GB alongside x86Sim
-  and its helpers. devbox had 9.97 GB free after stopping both phones and unmounting.
+  and its helpers. The second baseline phone was deleted afterwards to regain margin: about 11 GB free.
+- **Baseline numbers that matter** (devbox, CPU drawing, old cores): boot with AOT 128 s, first boot 12 min,
+  1.19 GB per idle phone, 8% of one core at idle, 30 fps recording at native size. agent-sim's published
+  12 to 30 s boots were on faster hosts. Boot time and idle CPU are the first things to attack; warm pools
+  hide boot time.
 - **iOS 27.3 beta.** x86Sim v0.10.2 ships placement tables and training profiles for 27.0, 27.1 and 27.2 only.
   The baseline uses 27.2. Booting 27.3 beta 2 (requirement 6) is a follow-up once the baseline works.
 - **boot-smoke, sample-app, release workflows** come with milestones 2 to 4: they need a phone that boots on a
@@ -61,6 +79,12 @@
   `main`'s history.
 - 2026-12-04: `upstream-watch` opens an issue, not a pin-bump PR: the repo setting that lets Actions create PRs
   is off and an issue needs no setting change.
+
+- 2026-12-04: **thin layer over pinned x86Sim releases**, not our own runner. Evidence in
+  [BENCHMARKS.md](BENCHMARKS.md): stock already shares AOT code and the GPU helper, has a pool and trims idle
+  memory. What simyard adds: the runtime served straight from Apple's 8.3 GB image (stock needs 26.5 GB), a
+  small agent surface, `simyard ls`, T3 Code integration, and upstreamable patches for idle CPU and for not
+  drawing when nobody watches.
 
 ## sudo log
 - none
