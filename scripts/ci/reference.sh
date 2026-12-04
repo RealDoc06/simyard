@@ -10,7 +10,15 @@ build=$(jq -er --arg id "$runtime" 'first(.runtimes[] | select(.identifier == $i
     exit 1
 }
 echo "build=$build" >> "$GITHUB_OUTPUT"
-command -v tesseract >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install tesseract
+# simctl captures the screen but has no tap command. AXe supplies that one input.
+axe_dir="$RUNNER_TEMP/axe"
+mkdir "$axe_dir"
+archive="$axe_dir/axe.tgz"
+curl -fsSL --retry 2 -o "$archive" https://github.com/cameroncooke/AXe/releases/download/v2.2.0/AXe-macOS-v2.2.0-universal.tar.gz
+echo "456772eeec29cc3a4bcdf7f8fa46dfea39aa5e21350feea027e7e7c2f1c76922  $archive" | shasum -a 256 -c -
+tar xzf "$archive" -C "$axe_dir"
+axe=$(find "$axe_dir" -type f -name axe | head -1)
+test -x "$axe"
 phone=$(xcrun simctl create simyard-reference "$device" "$runtime")
 trap 'xcrun simctl delete "$phone"' EXIT
 mkdir reference
@@ -38,18 +46,15 @@ kill -INT "$recorder"
 wait "$recorder"
 wait "$launcher"
 sim io "$phone" screenshot reference/settings.png
-# Verify the destination because Settings can accept a URL and remain at its root.
-labels() { tesseract "$1" stdout --psm 11; }
-root=$(labels reference/settings.png)
-grep -Eiq '^[[:space:]]*Settings[[:space:]]*$' <<< "$root" || { echo "$root"; exit 1; }
-for url in 'App-prefs:root=General' 'prefs:root=General' 'settings-navigation://com.apple.Settings.General'; do
-    sim openurl "$phone" "$url" || continue
-    sleep 4
-    sim io "$phone" screenshot reference/general.png
-    general=$(labels reference/general.png)
-    if grep -Eiq '^[[:space:]]*About[[:space:]]*$' <<< "$general"; then break; fi
-    echo "$general"
+printf 'axe tap --label General --udid %q\n' "$phone" >> "$commands"
+"$axe" tap --label General --wait-timeout 30 --udid "$phone"
+for attempt in {1..15}; do
+    tree=$("$axe" describe-ui --udid "$phone")
+    if jq -e '[.. | strings] | index("About") != null' <<< "$tree" > /dev/null; then break; fi
+    sleep 2
 done
-grep -Eiq '^[[:space:]]*About[[:space:]]*$' <<< "${general:-}" || { echo "::error::General did not open"; exit 1; }
+jq -e '[.. | strings] | index("About") != null' <<< "$tree" > /dev/null || { echo "$tree"; exit 1; }
+sleep 2
+sim io "$phone" screenshot reference/general.png
 jq -n --arg xcode "$(xcodebuild -version)" --arg runtimeBuild "$build" --arg deviceType "$device" \
     --rawfile commands "$commands" '{ $xcode, $runtimeBuild, $deviceType, scale: 3, commands: ($commands | split("\n") | map(select(length > 0))) }' > reference/manifest.json
