@@ -23,8 +23,14 @@ launcher=$!
 sleep 8
 sy record_stop
 wait "$launcher"
+root=$(sy screen)
+if ! grep -Fq '"General"' <<< "$root" || grep -Fq '"About"' <<< "$root"; then
+    echo "Expected the Settings root before capturing settings.png" >&2
+    exit 1
+fi
 sy screenshot --path "$out/settings.png"
-sy open_url --url 'App-prefs:root=General'
+# Some runtime builds open Settings but ignore the General deep link.
+sy open_url --url 'App-prefs:root=General' || echo "Trying the visible General row" >&2
 screen=$(sy screen)
 if ! grep -Fq '"About"' <<< "$screen"; then
     ref=$(sed -nE '/"General"/s/.*(@e[0-9]+).*/\1/p' <<< "$screen" | head -1)
