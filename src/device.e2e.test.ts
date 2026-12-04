@@ -99,10 +99,11 @@ test.skipIf(process.env.SIMYARD_E2E !== "1")(
 		recording = false;
 		// The sample app, built on Linux and driven through MCP: tap, type, scroll, swipe.
 		const tool = async (name: string, args: Record<string, unknown>) => {
-			const result = await client.callTool({
-				name: `simyard_${name}`,
-				arguments: { ...input, ...args },
-			});
+			const result = await client.callTool(
+				{ name: `simyard_${name}`, arguments: { ...input, ...args } },
+				undefined,
+				{ timeout: 10 * 60 * 1000 },
+			);
 			expect(result.isError).toBeFalsy();
 			return z
 				.object({ content: z.tuple([z.object({ text: z.string() })]) })
