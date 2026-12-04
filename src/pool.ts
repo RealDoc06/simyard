@@ -7,18 +7,13 @@ import { promisify } from "node:util";
 import { z } from "zod";
 import { compareVersions } from "./catalogue.ts";
 import {
-	scheduleIdleFreeze,
-	scheduleReleaseFreeze,
-	thawPhone,
-} from "./freeze.ts";
-import {
 	checkPoolPath,
 	data,
-	defaultDeviceName,
 	finishRecording,
 	home,
 	installedRuntimes,
 	mountRuntime,
+	overlayPatchesInstalled,
 	poolNames,
 	run,
 } from "./x86sim.ts";
@@ -119,7 +114,7 @@ export async function readPoolLeases(
 					"utf8",
 				).catch(() => "");
 				active.push({
-					phone: nameText.trim() || defaultDeviceName(member.id),
+					phone: nameText.trim() || member.id,
 					pool: name,
 					alias: lease.holder.slice("simyard:".length),
 				});
@@ -159,10 +154,8 @@ export async function phoneName(name?: string) {
 }
 export async function release(name?: string) {
 	const selected = choosePhone(await leases(), name);
-	await thawPhone(selected.phone);
 	await finishRecording(selected.phone);
 	await pool(selected.pool, "release", selected.phone);
-	await scheduleReleaseFreeze(selected.phone, selected.pool);
 	return { phone: selected.phone, released: true };
 }
 
@@ -181,6 +174,11 @@ export async function take(options: Options) {
 }
 async function acquire(options: Options) {
 	const { model, runtime, phone } = Selector.parse(options);
+	if (
+		process.env.X86SIM_POOL_OVERLAY === "1" &&
+		!(await overlayPatchesInstalled())
+	)
+		throw new Error("Copy-on-write pools need simyard setup patches first.");
 	const runtimes = (await installedRuntimes()).sort(
 		(a, b) =>
 			compareVersions(b.version, a.version) ||
@@ -207,16 +205,7 @@ async function acquire(options: Options) {
 			.digest("hex")
 			.slice(0, 7);
 	checkPoolPath(id);
-	let state = await status(id);
-	if (!state.free && state.members.some((m) => m.state === "free")) {
-		// Fallback for unpatched x86Sim: thaw any frozen free member so pool status sees it ready.
-		const thawed = await Promise.all(
-			state.members
-				.filter((m) => m.state === "free")
-				.map((m) => thawPhone(m.phone)),
-		);
-		if (thawed.some(Boolean)) state = await status(id);
-	}
+	const state = await status(id);
 	if (!state.free && !state.members.some((m) => m.state === "resetting")) {
 		const size = state.members.filter((m) => m.state === "leased").length + 1;
 		await pool(
@@ -247,9 +236,7 @@ async function acquire(options: Options) {
 		),
 	);
 	try {
-		await thawPhone(taken.phone);
 		await finishRecording(taken.phone);
-		await scheduleIdleFreeze(taken.phone);
 		return taken;
 	} catch (error) {
 		await pool(id, "release", taken.phone);
