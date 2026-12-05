@@ -1,0 +1,188 @@
+Subject: [PATCH] rename directories the lower layers hold
+
+rename(2) of a directory that exists in a lower layer failed with EXDEV, which callers that do not fall
+back to copy and delete (most of them) see as a failed rename. Copy the tree up, make it opaque and move
+it like any upper directory; RENAME_EXCHANGE does the same for both sides. A file that takes over a name
+the lower layers hold now leaves a whiteout when it is removed, and so does an opaque directory that is
+renamed away.
+
+diff --git a/main.c b/main.c
+--- a/main.c
++++ b/main.c
+@@ -3363,6 +3363,53 @@
+   return node;
+ }
+ 
++static struct ovl_layer *
++get_bottom_layer (struct ovl_data *lo)
++{
++  struct ovl_layer *l = lo->layers;
++
++  while (l->next)
++    l = l->next;
++  return l;
++}
++
++/* Copies NODE and everything below it to the upper layer and makes a directory opaque, so the tree no longer
++   depends on what the lower layers hold at its path and can be renamed like any upper directory.  */
++static int
++copyup_tree (struct ovl_data *lo, struct ovl_node *node)
++{
++  struct ovl_node *it;
++  cleanup_close int fd = -1;
++
++  node = get_node_up (lo, node);
++  if (node == NULL)
++    return -1;
++
++  if (node_dirp (node))
++    {
++      node = reload_dir (lo, node);
++      if (node == NULL)
++        return -1;
++
++      for (it = hash_get_first (node->children); it; it = hash_get_next (node->children, it))
++        {
++          if (it->whiteout)
++            continue;
++          if (copyup_tree (lo, it) < 0)
++            return -1;
++        }
++
++      fd = TEMP_FAILURE_RETRY (safe_openat (get_upper_layer (lo)->fd, node->path, O_DIRECTORY, 0));
++      if (fd < 0)
++        return -1;
++      if (set_fd_opaque (fd) < 0)
++        return -1;
++    }
++
++  node->last_layer = get_upper_layer (lo);
++  return 0;
++}
++
+ static size_t
+ count_dir_entries (struct ovl_node *node, size_t *whiteouts)
+ {
+@@ -4594,20 +4641,10 @@
+       return;
+     }
+ 
+-  if (node_dirp (node))
++  if (node_dirp (node) && copyup_tree (lo, node) < 0)
+     {
+-      node = reload_dir (lo, node);
+-      if (node == NULL)
+-        {
+-          fuse_reply_err (req, errno);
+-          return;
+-        }
+-
+-      if (node->layer != get_upper_layer (lo) || node->last_layer != get_upper_layer (lo))
+-        {
+-          fuse_reply_err (req, EXDEV);
+-          return;
+-        }
++      fuse_reply_err (req, errno);
++      return;
+     }
+   pnode = node->parent;
+ 
+@@ -4638,16 +4675,13 @@
+   if (node == NULL)
+     goto error;
+ 
+-  if (destnode == NULL)
++  if (destnode == NULL || destnode->whiteout)
+     {
+       errno = ENOENT;
+       goto error;
+     }
+-  if (node_dirp (node) && destnode->last_layer != get_upper_layer (lo))
+-    {
+-      fuse_reply_err (req, EXDEV);
+-      return;
+-    }
++  if (node_dirp (destnode) && copyup_tree (lo, destnode) < 0)
++    goto error;
+   destnode = get_node_up (lo, destnode);
+   if (destnode == NULL)
+     goto error;
+@@ -4687,6 +4721,13 @@
+   if (delete_whiteout (lo, destfd, NULL, newname) < 0)
+     goto error;
+ 
++  /* Each file now sits where the lower layers may hold the other one: removing it must leave a whiteout.
++     Directories were made opaque above.  */
++  if (! node_dirp (node))
++    node->last_layer = get_bottom_layer (lo);
++  if (! node_dirp (destnode))
++    destnode->last_layer = get_bottom_layer (lo);
++
+   ret = 0;
+   goto cleanup;
+ 
+@@ -4709,6 +4750,8 @@
+   cleanup_close int destfd = -1;
+   struct ovl_node key;
+   bool destnode_is_whiteout = false;
++  bool src_in_lower;
++  bool dest_known;
+ 
+   pnode = do_lookup_file (lo, parent, NULL);
+   if (pnode == NULL || pnode->whiteout)
+@@ -4732,12 +4775,24 @@
+           fuse_reply_err (req, errno);
+           return;
+         }
++    }
+ 
+-      if (node->layer != get_upper_layer (lo) || node->last_layer != get_upper_layer (lo))
++  /* A directory the lower layers also hold moves as a whole: copy it up first.  An opaque directory hides
++     a lower one, which a whiteout must keep hidden once the directory is gone from this name.  */
++  src_in_lower = node->last_layer != get_upper_layer (lo);
++  if (node_dirp (node))
++    {
++      if (node->layer != get_upper_layer (lo) || src_in_lower)
+         {
+-          fuse_reply_err (req, EXDEV);
+-          return;
++          if (copyup_tree (lo, node) < 0)
++            {
++              fuse_reply_err (req, errno);
++              return;
++            }
++          src_in_lower = true;
+         }
++      else if (is_directory_opaque (get_upper_layer (lo), node->path) > 0)
++        src_in_lower = true;
+     }
+ 
+   destpnode = do_lookup_file (lo, newparent, NULL);
+@@ -4763,6 +4818,7 @@
+ 
+   node_set_name (&key, (char *) newname);
+   destnode = hash_lookup (destpnode->children, &key);
++  dest_known = destnode != NULL;
+ 
+   node = get_node_up (lo, node);
+   if (node == NULL)
+@@ -4842,7 +4898,7 @@
+       unlinkat (destfd, newname, 0);
+     }
+ 
+-  bool src_needs_whiteout = (node->last_layer != get_upper_layer (lo));
++  bool src_needs_whiteout = src_in_lower;
+ 
+   if (src_needs_whiteout)
+     {
+@@ -4900,6 +4956,10 @@
+   if (update_paths (node) < 0)
+     goto error;
+ 
++  /* The lower layers may hold the name the file took over: removing it must leave a whiteout.  */
++  if (dest_known && ! node_dirp (node))
++    node->last_layer = get_bottom_layer (lo);
++
+   node->loaded = 0;
+ 
+   ret = 0;

@@ -469,3 +469,26 @@ After review (same day):
   launches. The translation rows above came from a shell loop that passed the flag itself.
 - Not verified: two phones installing at once and both succeeding (one of two timed out at 301.6 s in review), an
   app of production size, an app extension being activated.
+
+## Disk: runtime install
+
+Lab VM (Debian 13, 16 cores, 23 GB RAM, one hard disk shared with other work), iOS 27.3 beta 2 (24C5049d).
+Apple's archive is 8,992,587,776 bytes; the image inside is 8,921,275,380 bytes.
+
+| | Before | After |
+|---|---|---|
+| Most extra disk in use during the install | about 17.9 GB | 8.9 GB |
+| Bytes written | about 26.9 GB | 8.9 GB |
+| Passes over the data | 3 (download, decrypt, unpack) | 1 |
+
+Before: the old steps kept the encrypted archive beside the decrypted one, then the decrypted one beside the
+image. The figures are those file sizes added up; the old install was not run again.
+
+After, measured: `simyard setup` into an empty home on its own 40 GB file system, `df` sampled every second
+through the install. Used space only rose and ended at 10.48 GB: the 8.92 GB image plus
+1.56 GB of x86Sim and helpers. No sample was above the final state. Download, decrypt and unpack took 5 min 11 s
+(29 MB/s, on a hard disk busy with other work).
+
+`src/aea.ts` checks every header and segment against its HMAC and every segment against its SHA-256 before
+writing it, as Apple's tool does. A dropped connection resumes with a range request; an interrupted install
+starts over, because nothing is kept to resume from.

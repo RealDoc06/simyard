@@ -1,0 +1,20 @@
+Subject: [PATCH] unlinked open file has no links
+
+fstat on a file that was unlinked while open reported one link, the hidden copy in the work directory.
+
+diff --git a/main.c b/main.c
+--- a/main.c
++++ b/main.c
+@@ -1002,9 +1002,11 @@
+     {
+       struct ovl_node *n;
+ 
++      /* A node that was unlinked while open has no name left.  */
+       st->st_nlink = 0;
+       for (n = node->ino->node; n; n = n->next_link)
+-        st->st_nlink++;
++        if (! n->hidden)
++          st->st_nlink++;
+     }
+ 
+   return ret;

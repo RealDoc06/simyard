@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
-# Puts the rootless helpers scripts/runtime.sh needs under $SIMYARD_HOME/tools, without sudo: apfs-fuse built
-# from a pinned commit (reads Apple's runtime image) and Debian's fuse-overlayfs unpacked from its package (the
-# small writable layer on top). `simyard setup` runs it; it does nothing when both are there.
+# Puts the rootless helpers scripts/runtime.sh and the phones need under $SIMYARD_HOME/tools, without sudo:
+# apfs-fuse built from a pinned commit (reads Apple's runtime image), the lzfse tool from the same checkout
+# (src/aea.ts unpacks the compressed parts of Apple's download with it) and fuse-overlayfs built with our
+# patches by scripts/build-fuse-overlayfs.sh (the writable layer on top of the runtime and of each phone).
+# `simyard setup` runs it; it does nothing when all three are there and fuse-overlayfs is the current build.
 # Usage: scripts/setup-tools.sh [--check]   --check: exit 0 when ready, 1 when not, change nothing.
 set -euo pipefail
 
+scripts=$(dirname "$(realpath "$0")")
 base=${SIMYARD_HOME:-$HOME/.local/share/simyard}
 tools=$base/tools
 debs=$tools/debian
@@ -13,12 +16,38 @@ src=$base/src/apfs-fuse
 apfs_repo=https://github.com/sgan81/apfs-fuse
 apfs_sha=66b86bd525e8cb90f9012543be89b1f092b75cf3
 
-if [[ -x $build/apfs-fuse && -x $debs/usr/bin/fuse-overlayfs ]]; then
-    echo "apfs-fuse and fuse-overlayfs are in $tools"
+# The reference LZFSE tool, from the lzfse checkout apfs-fuse pins as a submodule.
+build_lzfse() {
+    cc -O2 -o "$build/lzfse.new" "$src"/3rdparty/lzfse/src/*.c
+    mv -f -- "$build/lzfse.new" "$build/lzfse"
+}
+
+# fuse-overlayfs is rebuilt when its build script or a patch changes: the stamp names what the binary was built from.
+overlay=$debs/usr/bin/fuse-overlayfs
+overlay_want=$(cat "$scripts/build-fuse-overlayfs.sh" "$scripts"/../patches/fuse-overlayfs/* | sha256sum | cut -d ' ' -f 1)
+overlay_current() {
+    [[ -x $overlay && $(cat "$overlay.stamp" 2> /dev/null) == "$overlay_want" ]]
+}
+build_overlay() {
+    "$scripts/build-fuse-overlayfs.sh" "$base/src/fuse-overlayfs" "$overlay" "$debs/usr"
+    echo "$overlay_want" > "$overlay.stamp"
+}
+
+# Helpers from an earlier setup: only the two cheap builds can be missing or out of date.
+if [[ -x $build/apfs-fuse && -d $debs/usr/include/fuse3 ]]; then
+    if [[ ! -x $build/lzfse ]] || ! overlay_current; then
+        if [[ ${1:-} == --check ]]; then
+            echo "lzfse or the current fuse-overlayfs build is missing from $tools"
+            exit 1
+        fi
+        [[ -x $build/lzfse ]] || build_lzfse
+        overlay_current || build_overlay
+    fi
+    echo "apfs-fuse, lzfse and fuse-overlayfs are in $tools"
     exit 0
 fi
 if [[ ${1:-} == --check ]]; then
-    echo "apfs-fuse or fuse-overlayfs is missing from $tools"
+    echo "apfs-fuse is missing from $tools"
     exit 1
 fi
 
@@ -37,7 +66,7 @@ if (( ${#missing[@]} )); then
 fi
 
 # Debian packages, unpacked: no root needed. cmake only when the system has none.
-packages=(fuse-overlayfs libfuse3-dev)
+packages=(libfuse3-dev)
 cmake=cmake
 if ! command -v cmake > /dev/null; then
     packages+=(cmake cmake-data libjsoncpp26 librhash1 libarchive13t64)
@@ -63,4 +92,6 @@ if ! { "$cmake" -S "$src" -B "$build" -DCMAKE_BUILD_TYPE=Release -DUSE_FUSE3=ON 
     exit 1
 fi
 rm -- "$log"
-echo "apfs-fuse and fuse-overlayfs are in $tools"
+build_lzfse
+build_overlay
+echo "apfs-fuse, lzfse and fuse-overlayfs are in $tools"
