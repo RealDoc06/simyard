@@ -63,6 +63,12 @@ How it stays safe:
   thawed like that can still answer late (12 s and more were measured). So `take` hands a thawed phone on only
   once its SpringBoard and its input answer, and for 30 s after a thaw a screen read that fails is asked again
   and the phone is not called hung, whichever process did the thaw (patch `0030`).
+- A pool phone nobody holds gives its memory back too (patch `0034`). Once it has been frozen for 10 minutes, or
+  as soon as a pool has no room to boot another phone, its private memory is moved to swap ("parked"), and read
+  back in full before it thaws. A phone that runs still never swaps. Parked phones leave 2 GB of the host's swap
+  free, and `X86SIM_IDLE_PARK=0` turns parking off. A leased phone is parked only when asked
+  (`x86sim-ctl idle park PHONE`): one of five proofs with Safari in front came back at the Home screen, cause
+  not found (`docs/BENCHMARKS.md`).
 - x86Sim's jetsam helper counts only time the phone ran, so no daemon is killed for time spent frozen. The
   earlier attempt in this repo raced with actions and missed the clock, the pages and the lock.
 

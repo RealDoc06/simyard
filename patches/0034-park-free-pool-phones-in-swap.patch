@@ -1,0 +1,526 @@
+Subject: [PATCH] idle: a free pool phone's memory goes to swap (parked) and is
+ read back before it thaws
+
+A frozen phone touches nothing, so its private memory (2.1 to 3.0 GB of an iPhone 17 Pro's 3.4 to 4.4 GB) is the
+cheapest on the host to move out. The watcher parks a pool's phone that nobody holds once it has been frozen for 10
+minutes; a pool with no room for another phone parks the free frozen phones first, and counts what that frees as
+room. Parked phones leave the host 2 GB of free swap. Every thaw reads the pages in swap back through /proc/PID/mem
+before the phone runs, then forbids swap again, so a phone that runs still never swaps. Measured: parked in 7 s,
+0.4 to 0.5 GB held, first screen 10 to 16 s after reading 2.1 to 3.0 GB back, SpringBoard the same process.
+
+A leased phone is parked only by `x86sim-ctl idle park DEVICE`: one of five proofs with Safari in front came back
+at the home screen (cause not found), and a free phone has no app of anyone's to lose.
+
+A pool prices a phone by what it needs and the host cannot drop (private and kernel memory, in memory or in swap)
+instead of its PSS, which counted the runtime's file pages every phone shares and swung from 2.3 to 4.1 GB for the
+same phone. X86SIM_IDLE_PARK=0 turns parking off.
+---
+ tools/launcher/core/src/idle.rs |  97 +++++++++++++++--
+ tools/launcher/core/src/lib.rs  |   2 +
+ tools/launcher/core/src/park.rs | 177 ++++++++++++++++++++++++++++++++
+ tools/launcher/core/src/pool.rs |  47 ++++++---
+ 4 files changed, 299 insertions(+), 24 deletions(-)
+ create mode 100644 tools/launcher/core/src/park.rs
+
+diff --git a/tools/launcher/core/src/idle.rs b/tools/launcher/core/src/idle.rs
+index 6861f3d..9cbaa81 100644
+--- a/tools/launcher/core/src/idle.rs
++++ b/tools/launcher/core/src/idle.rs
+@@ -40,7 +40,10 @@
+ //! armed before the freeze still fire by the host's clock, early by the guest's (CF and libdispatch re-arm);
+ //! jetsam.rs shifts its own idle clocks by the gap.
+ //!
+-//! Memory: a frozen phone keeps its own (anonymous) memory, but the kernel may drop the file pages it had mapped
++//! Memory: a frozen phone keeps its own (anonymous) memory. A pool's phone that nobody holds is parked once it has
++//! been frozen for PARK_AFTER, or sooner when a pool has no room for another phone: its memory goes to swap and is
++//! read back before the thaw (park.rs).
++//! Besides that the kernel may drop the file pages it had mapped
+ //! (the AOT image, the runtime's libraries) when the host runs short. Thawed like that, every process faults them
+ //! back in at random through the runtime's FUSE mounts: SpringBoard did not answer for 10 s and was killed and
+ //! started again (2026-12-05: 150 s frozen with its file pages dropped; with them read back first it lived through
+@@ -86,6 +89,10 @@ const RETRY: Duration = Duration::from_secs(30);
+ const RETRY_MAX: Duration = Duration::from_secs(960);
+ /// Reading a frozen phone's dropped file pages back holds up its thaw at most this long
+ const RESTORE_MAX: Duration = Duration::from_secs(30);
++/// A pool's phone that nobody holds and that has been frozen this long is parked: its memory goes to swap (park.rs)
++const PARK_AFTER: Duration = Duration::from_secs(600);
++/// Memory (MB) the host keeps available beyond what a parked phone reads back at its thaw
++const UNPARK_ROOM_MB: f64 = 1024.0;
+ /// How long a phone can answer late after a thaw (measured: SpringBoard busy and helpers silent for 12 s and more
+ /// when the host had dropped its pages)
+ const SLOW_AFTER_THAW: Duration = Duration::from_secs(30);
+@@ -248,6 +255,52 @@ fn frozen_scope(scope: &Path) -> bool {
+     std::fs::read_to_string(scope.join("cgroup.freeze")).is_ok_and(|s| s.trim() == "1")
+ }
+ 
++/// How long the phone has been in the freeze it is in (zero: it runs)
++fn frozen_for(dev: &Path) -> Duration {
++    let began = File::open(clock_file(dev)).map(|f| word(&f, 8)).unwrap_or(0);
++    if began == 0 { Duration::ZERO } else { Duration::from_nanos(mono_ns().saturating_sub(began)) }
++}
++
++/// The scopes of the frozen pool phones nobody holds, the longest frozen first, each with its lock held (so none
++/// that a command is about to use). These are the phones that are parked without being asked (park.rs).
++fn frozen_phones() -> Vec<(PathBuf, File)> {
++    let free = crate::pool::unheld();
++    let mut v: Vec<(Duration, PathBuf, File)> = instance::list()
++        .into_iter()
++        .filter(|i| free.contains(&i.id))
++        .filter_map(|i| {
++            // (the lock first: a stop holds it, and takes the scope's note away)
++            let f = lock_now(&i.dir)?;
++            let s = scope(&i.state_dir).filter(|s| frozen_scope(s))?;
++            Some((frozen_for(&i.dir), s, f))
++        })
++        .collect();
++    v.sort_by(|a, b| b.0.cmp(&a.0));
++    v.into_iter().map(|(_, s, f)| (s, f)).collect()
++}
++
++/// [`crate::park::needs`] of a running phone in MB (None: not running)
++pub fn needs_mb(state_dir: &Path) -> Option<f64> {
++    scope(state_dir).map(|s| crate::park::needs(&s) as f64 / 1048576.0)
++}
++
++/// The memory (MB) that parking the frozen phones would give back to the host (park.rs)
++pub fn parkable_mb() -> f64 {
++    frozen_phones().iter().map(|(s, _)| crate::park::parkable(s)).sum::<u64>().min(crate::park::spare()) as f64 / 1048576.0
++}
++
++/// Parks frozen phones, the longest frozen first, until the host has `want_mb` of memory available (a pool about
++/// to boot another phone). True when it has.
++pub fn park_for(want_mb: f64) -> bool {
++    for (s, _lock) in frozen_phones() {
++        if crate::pool::mem_available_mb() >= want_mb {
++            break;
++        }
++        crate::park::park(&s);
++    }
++    crate::pool::mem_available_mb() >= want_mb
++}
++
+ /// Is the phone frozen now?
+ pub fn frozen(state_dir: &Path) -> bool {
+     scope(state_dir).is_some_and(|s| frozen_scope(&s))
+@@ -345,10 +398,18 @@ fn restore(state_dir: &Path) -> u64 {
+     crate::services::prefetch::read_missing(&hot_file(state_dir).to_string_lossy(), RESTORE_MAX).unwrap_or(0) >> 20
+ }
+ 
+-/// Thaws the phone if it is frozen (a command, a frame reader), its dropped file pages first. True when it was frozen.
++/// Thaws the phone if it is frozen (a command, a frame reader), its memory in swap (park.rs) and its dropped file
++/// pages first. True when it was frozen.
+ pub fn thaw(state_dir: &Path) -> bool {
+     match (scope(state_dir).filter(|s| frozen_scope(s)), device_of(state_dir)) {
+         (Some(s), Some(dev)) => {
++            // a parked phone needs its memory back: when the host is short of it, the other frozen phones give
++            // theirs first (this one is held by its command, so it is not among them)
++            let back = crate::park::parked(&s) as f64 / 1048576.0;
++            if back > 0.0 {
++                park_for(back + UNPARK_ROOM_MB);
++            }
++            crate::park::unpark(&s);
+             restore(state_dir);
+             set(&dev, &s, false);
+             // (for just_thawed, in whichever process asks)
+@@ -398,7 +459,7 @@ fn touch(f: &File) {
+ /// booted is left alone.
+ pub fn hold(inst: &Instance) -> anyhow::Result<Hold> {
+     let Ok(f) = File::options().create(true).append(true).open(lock_file(&inst.dir)) else { return Ok(Hold(None)) };
+-    // SAFETY: an open descriptor; waits only while the watcher freezes the phone (milliseconds)
++    // SAFETY: an open descriptor; waits only while the watcher freezes the phone (milliseconds) or parks it (seconds)
+     if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_SH) } != 0 {
+         return Ok(Hold(None));
+     }
+@@ -482,6 +543,8 @@ struct Seen {
+     failed: u32,
+     /// when it came out of its last freeze or boot, as far as the watcher saw (unix seconds)
+     awake_since: f64,
++    /// parking was tried in the freeze it is in
++    parked: bool,
+ }
+ 
+ impl Seen {
+@@ -507,7 +570,8 @@ fn healthy(mon: &mut instance::Monitor, inst: &Instance) -> bool {
+ }
+ 
+ /// One look at one phone: frozen now? `after`: the time without use after which it is (its setting; None: never).
+-fn tick(mon: &mut instance::Monitor, inst: &Instance, scope: &Path, seen: &mut Seen, after: Option<Duration>, say: &dyn Fn(&str)) {
++/// `free`: a pool's phone that nobody holds.
++fn tick(mon: &mut instance::Monitor, inst: &Instance, scope: &Path, seen: &mut Seen, after: Option<Duration>, free: bool, say: &dyn Fn(&str)) {
+     if seen.scope != scope {
+         // a new boot. The freezes that failed before it still count: a host too slow to freeze this phone is not
+         // asked again right after every restart of it
+@@ -520,9 +584,18 @@ fn tick(mon: &mut instance::Monitor, inst: &Instance, scope: &Path, seen: &mut S
+         // a reader that only maps the ring (a viewer) cannot thaw the phone itself: asking for frames does
+         if wanted(inst) && thaw(&inst.state_dir) {
+             say(&format!("{}: thawed for a frame reader", inst.id));
++        } else if free && !seen.parked && frozen_for(&inst.dir) >= PARK_AFTER {
++            // (a pool's phone nobody holds: see park.rs for why a leased one keeps its memory.) Once a freeze, under
++            // the lock: a command that comes meanwhile waits for the move, then reads it back
++            seen.parked = true;
++            let moved = lock_now(&inst.dir).filter(|_| self::scope(&inst.state_dir).as_deref() == Some(scope)).map_or(0, |_f| crate::park::park(scope));
++            if moved > 0 {
++                say(&format!("{}: parked, {} MB moved to swap", inst.id, moved >> 20));
++            }
+         }
+         return;
+     }
++    seen.parked = false;
+     let Some(after) = after else {
+         seen.cpu.clear();
+         return;
+@@ -598,8 +671,9 @@ pub fn watch() -> anyhow::Result<i32> {
+             // (a stopped phone's entry stays: `tick` starts it over at the next boot, but for its failed freezes)
+             let Some(scope) = scope(&inst.state_dir) else { continue };
+             running += 1;
+-            let after = policy_of(&inst.state_dir).after(unheld.contains(&inst.id));
+-            tick(&mut mon, inst, &scope, seen.entry(inst.id.clone()).or_default(), after, &say);
++            let free = unheld.contains(&inst.id);
++            let after = policy_of(&inst.state_dir).after(free);
++            tick(&mut mon, inst, &scope, seen.entry(inst.id.clone()).or_default(), after, free, &say);
+         }
+         empty = if running == 0 { empty + 1 } else { 0 };
+         if empty > 60 {
+@@ -657,7 +731,8 @@ pub fn cli(what: &str, inst: &Instance) -> anyhow::Result<i32> {
+                 Policy::Free => "frozen while free in its pool".to_string(),
+                 Policy::After(d) => format!("frozen after {:.0} s without use", d.as_secs_f64()),
+             };
+-            println!("{state}, last used {:.0} s ago, frozen for {:.0} s this boot, {policy}", now() - last_use(inst), frozen as f64 / 1e9);
++            let swap = scope(&inst.state_dir).map_or(0, |s| crate::park::parked(&s)) >> 20;
++            println!("{state}, last used {:.0} s ago, frozen for {:.0} s this boot, {swap} MB in swap, {policy}", now() - last_use(inst), frozen as f64 / 1e9);
+         }
+         "thaw" => println!("{}", if thaw(&inst.state_dir) { "thawed" } else { "was not frozen" }),
+         // at once, whatever the phone's setting, unless a command holds it (tests; a script that wants it asleep)
+@@ -668,6 +743,12 @@ pub fn cli(what: &str, inst: &Instance) -> anyhow::Result<i32> {
+             drop(f);
+             println!("frozen, {} MB of file pages noted", note_pages(&inst.state_dir, &s).unwrap_or(0));
+         }
++        // at once, any frozen phone (the watcher and a pool with no room park only the pools' free phones)
++        "park" => {
++            let _f = lock_now(&inst.dir).ok_or_else(|| anyhow::anyhow!("{} is in use", inst.name))?;
++            let s = scope(&inst.state_dir).filter(|s| frozen_scope(s)).ok_or_else(|| anyhow::anyhow!("{} is not frozen", inst.name))?;
++            println!("parked, {} MB moved to swap", crate::park::park(&s) >> 20);
++        }
+         // for other programs (a viewer, a script driving the phone's sockets itself): the phone stays awake until
+         // this command's stdin closes; "ready" once it is
+         "hold" => {
+@@ -677,7 +758,7 @@ pub fn cli(what: &str, inst: &Instance) -> anyhow::Result<i32> {
+             std::io::stdout().flush()?;
+             let _ = std::io::stdin().read_to_end(&mut Vec::new());
+         }
+-        w => anyhow::bail!("x86sim-ctl idle watch | status|thaw|freeze|hold DEVICE (not {w:?})"),
++        w => anyhow::bail!("x86sim-ctl idle watch | status|thaw|freeze|park|hold DEVICE (not {w:?})"),
+     }
+     Ok(0)
+ }
+diff --git a/tools/launcher/core/src/lib.rs b/tools/launcher/core/src/lib.rs
+index b6f28d0..1f403de 100644
+--- a/tools/launcher/core/src/lib.rs
++++ b/tools/launcher/core/src/lib.rs
+@@ -54,6 +54,8 @@ pub mod config;
+ pub mod hot;
+ /// Unused phones are frozen (X86SIM_IDLE_FREEZE)
+ pub mod idle;
++/// A frozen phone's memory may go to swap and is read back before it thaws
++pub mod park;
+ pub mod instance;
+ pub mod jitconf;
+ pub mod limits;
+diff --git a/tools/launcher/core/src/park.rs b/tools/launcher/core/src/park.rs
+new file mode 100644
+index 0000000..fc4388d
+--- /dev/null
++++ b/tools/launcher/core/src/park.rs
+@@ -0,0 +1,177 @@
++//! A frozen phone's memory may go to swap ("parked"), and is read back before the phone thaws.
++//!
++//! A phone that runs never swaps to a disk (limits::device_swap: its processes would stall on every page). A frozen
++//! phone (idle.rs) touches nothing, so its private memory, about 2.5 GB, is the cheapest on the host to move out.
++//! [`park`] moves it, as long as the host keeps SWAP_FLOOR of free swap. Measured on a 10 GB host: a parked phone
++//! holds 0.4 to 0.5 GB instead of 3.4 to 4.4 GB, moved out in 7 s.
++//!
++//! Before the thaw every page in swap is read back ([`unpark`]) through /proc/PID/mem, by several readers, and swap
++//! is forbidden again: a phone thawed with its memory still in swap would fault it in page by page under its
++//! watchdogs. Measured: 2.1 to 3.0 GB read back and the first screen read answered in 10 to 16 s. With nothing in
++//! swap this costs one small file read.
++//!
++//! Who is parked: a pool's phone that nobody holds, by the idle watcher once it has been frozen for a while and by
++//! a pool that has no room for another phone (idle::park_for). A leased phone is parked only when asked
++//! (`x86sim-ctl idle park`): in five 2-minute proofs of a parked phone with Safari in front (clock, timers,
++//! animation, tap, launch, network checked after the thaw) four passed and one came back at the home screen with
++//! Safari no longer in front, cause not found. A free phone has no app of anyone's to lose.
++//!
++//! X86SIM_IDLE_PARK=0 keeps frozen phones in memory (no swap use at all).
++
++use std::fs::File;
++use std::os::unix::fs::FileExt;
++use std::path::Path;
++use std::time::{Duration, Instant};
++
++/// Free swap that parked phones leave to the rest of the host
++const SWAP_FLOOR: u64 = 2 << 30;
++/// Reading a parked phone back holds up its thaw at most this long (what is left then comes in on demand)
++const UNPARK_MAX: Duration = Duration::from_secs(120);
++/// Readers at once (the swap device's queue, not the CPU, sets the pace)
++const READERS: usize = 4;
++/// Page map entries read at a time
++const CHUNK: usize = 1 << 16;
++/// /proc/PID/pagemap: the page is in swap
++const PM_SWAP: u64 = 1 << 62;
++
++fn enabled() -> bool {
++    std::env::var("X86SIM_IDLE_PARK").map_or(true, |v| v.trim() != "0")
++}
++
++fn number(path: &Path) -> Option<u64> {
++    std::fs::read_to_string(path).ok()?.trim().parse().ok()
++}
++
++/// /proc/meminfo's `key` in bytes
++fn meminfo(key: &str) -> u64 {
++    let text = std::fs::read_to_string("/proc/meminfo").unwrap_or_default();
++    text.lines().find_map(|l| l.strip_prefix(key)?.strip_prefix(':')?.trim().trim_end_matches("kB").trim().parse::<u64>().ok()).unwrap_or(0) << 10
++}
++
++/// A cgroup's memory.stat `key` in bytes
++fn stat(scope: &Path, key: &str) -> u64 {
++    let text = std::fs::read_to_string(scope.join("memory.stat")).unwrap_or_default();
++    text.lines().find_map(|l| l.strip_prefix(key)?.strip_prefix(' ')?.trim().parse().ok()).unwrap_or(0)
++}
++
++/// The bytes of the scope's memory that are in swap now
++pub fn parked(scope: &Path) -> u64 {
++    number(&scope.join("memory.swap.current")).unwrap_or(0)
++}
++
++/// The memory a phone needs while it runs and the host cannot drop: its private memory, in memory or in swap, and
++/// the kernel's own for it. (Its file pages are shared with the other phones and can be dropped.)
++pub fn needs(scope: &Path) -> u64 {
++    stat(scope, "anon") + stat(scope, "shmem") + stat(scope, "kernel") + parked(scope)
++}
++
++/// The swap that parked phones may still take
++pub fn spare() -> u64 {
++    if enabled() { meminfo("SwapFree").saturating_sub(SWAP_FLOOR) } else { 0 }
++}
++
++/// The bytes of a frozen scope's memory that could still go to swap: its private memory, within [`spare`]
++pub fn parkable(scope: &Path) -> u64 {
++    (stat(scope, "anon") + stat(scope, "shmem")).min(spare())
++}
++
++/// Moves a frozen scope's private memory to swap now, within what the host can spare; the bytes moved. Swap is
++/// allowed for exactly that much, so nothing more follows on its own. (The write answers EAGAIN, since not everything
++/// asked for can go: the count says what did. A kernel without `swappiness=` here is asked plainly.)
++pub fn park(scope: &Path) -> u64 {
++    let before = parked(scope);
++    let want = parkable(scope);
++    if want == 0 {
++        return 0;
++    }
++    let _ = std::fs::write(scope.join("memory.swap.max"), (before + want).to_string());
++    // everything it holds is asked for: file pages count towards a smaller request and private memory then stays
++    // (measured: 1.5 of 2.1 GB moved). The swap limit above bounds what goes to swap; dropped file pages are read
++    // back at the thaw as after any long freeze (idle.rs).
++    let all = number(&scope.join("memory.current")).unwrap_or(want);
++    if std::fs::write(scope.join("memory.reclaim"), format!("{all} swappiness=200")).is_err_and(|e| e.raw_os_error() == Some(libc::EINVAL)) {
++        let _ = std::fs::write(scope.join("memory.reclaim"), all.to_string());
++    }
++    let now = parked(scope);
++    let _ = std::fs::write(scope.join("memory.swap.max"), now.to_string());
++    now.saturating_sub(before)
++}
++
++/// One process's pages in swap, read back; the bytes read
++fn read_back(pid: u32, until: Instant) -> u64 {
++    let (Ok(maps), Ok(pagemap), Ok(mem)) = (std::fs::read_to_string(format!("/proc/{pid}/maps")), File::open(format!("/proc/{pid}/pagemap")), File::open(format!("/proc/{pid}/mem"))) else { return 0 };
++    let mut entries = vec![0u8; CHUNK * 8];
++    let mut page = vec![0u8; 1 << 20];
++    let mut read = 0u64;
++    for line in maps.lines() {
++        let mut parts = line.split_whitespace();
++        let (Some(range), Some(perms)) = (parts.next(), parts.next()) else { continue };
++        let Some((a, b)) = range.split_once('-').and_then(|(a, b)| Some((u64::from_str_radix(a, 16).ok()?, u64::from_str_radix(b, 16).ok()?))) else { continue };
++        if !perms.starts_with('r') {
++            continue;
++        }
++        let mut at = a;
++        while at < b {
++            let n = (((b - at) >> 12) as usize).min(CHUNK);
++            let Ok(got) = pagemap.read_at(&mut entries[..n * 8], (at >> 12) * 8) else { break };
++            if got < 8 {
++                break;
++            }
++            let swapped = |i: usize| u64::from_ne_bytes(entries[i * 8..i * 8 + 8].try_into().unwrap_or([0; 8])) & PM_SWAP != 0;
++            let mut i = 0;
++            while i < got / 8 {
++                if !swapped(i) {
++                    i += 1;
++                    continue;
++                }
++                let start = i;
++                while i < got / 8 && swapped(i) {
++                    i += 1;
++                }
++                let (mut off, end) = (at + ((start as u64) << 12), at + ((i as u64) << 12));
++                while off < end {
++                    let want = ((end - off) as usize).min(page.len());
++                    match mem.read_at(&mut page[..want], off) {
++                        Ok(k) if k > 0 => {
++                            off += k as u64;
++                            read += k as u64;
++                        }
++                        _ => break,
++                    }
++                }
++                if Instant::now() >= until {
++                    return read;
++                }
++            }
++            at += (got as u64 / 8) << 12;
++        }
++    }
++    read
++}
++
++/// Reads a frozen scope's memory back from swap and forbids swap again (the phone is about to run); the bytes read
++pub fn unpark(scope: &Path) -> u64 {
++    let read = if parked(scope) == 0 {
++        0
++    } else {
++        let pids: Vec<u32> = std::fs::read_to_string(scope.join("cgroup.procs")).unwrap_or_default().lines().filter_map(|l| l.parse().ok()).collect();
++        let until = Instant::now() + UNPARK_MAX;
++        let next = std::sync::atomic::AtomicUsize::new(0);
++        std::thread::scope(|sc| {
++            let readers: Vec<_> = (0..READERS)
++                .map(|_| {
++                    sc.spawn(|| {
++                        let mut read = 0;
++                        while let Some(pid) = pids.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
++                            read += read_back(*pid, until);
++                        }
++                        read
++                    })
++                })
++                .collect();
++            readers.into_iter().map(|r| r.join().unwrap_or(0)).sum()
++        })
++    };
++    let _ = std::fs::write(scope.join("memory.swap.max"), "0");
++    read
++}
+diff --git a/tools/launcher/core/src/pool.rs b/tools/launcher/core/src/pool.rs
+index 7d97369..6398b3e 100644
+--- a/tools/launcher/core/src/pool.rs
++++ b/tools/launcher/core/src/pool.rs
+@@ -93,6 +93,9 @@ pub struct State {
+     pub model: String,
+     /// measured memory of one booted phone (MB), 0 = not yet (a member with a watch: both)
+     pub cost_mb: f64,
++    /// `cost_mb` is what the host cannot drop of a phone (`measure`), not the PSS an earlier launcher stored
++    #[serde(default)]
++    pub cost_needs: bool,
+     /// the model of the members' paired watches ("" = members have none)
+     #[serde(default)]
+     pub watch_model: String,
+@@ -425,7 +428,9 @@ fn reap(st: &mut State) {
+     }
+ }
+ 
+-/// Measured memory of one booted pool phone: its PSS plus its share of the GPU helper (0 if none is up)
++/// Measured memory of one booted pool phone: what the host cannot drop of it (park::needs: PSS counted 0.9 to
++/// 1.6 GB of file pages on top, which the phones share and the kernel drops, and is near nothing for a parked
++/// phone) plus its share of the GPU helper (0 if none is up)
+ fn measure(st: &State, lv: &BTreeMap<String, instance::Summary>) -> f64 {
+     let v: Vec<f64> = st
+         .members
+@@ -433,7 +438,10 @@ fn measure(st: &State, lv: &BTreeMap<String, instance::Summary>) -> f64 {
+         .filter_map(|id| lv.get(id))
+         .filter(|s| s.state == "running" && s.home)
+         .map(|s| {
+-            let one = |s: &instance::Summary| s.memory_mb + s.gpu_memory_mb.unwrap_or(0.0) / s.gpu_shared_by.unwrap_or(1).max(1) as f64;
++            let one = |s: &instance::Summary| {
++                let own = instance::find(&s.id).and_then(|i| crate::idle::needs_mb(&i.state_dir)).unwrap_or(s.memory_mb);
++                own + s.gpu_memory_mb.unwrap_or(0.0) / s.gpu_shared_by.unwrap_or(1).max(1) as f64
++            };
+             let w = st.members.get(&s.id).and_then(|m| m.watch.as_ref()).and_then(|w| lv.get(w)).filter(|w| w.state == "running").map(one).unwrap_or(0.0);
+             one(s) + w
+         })
+@@ -441,6 +449,17 @@ fn measure(st: &State, lv: &BTreeMap<String, instance::Summary>) -> f64 {
+     if v.is_empty() { 0.0 } else { v.iter().sum::<f64>() / v.len() as f64 }
+ }
+ 
++/// Stores the pool's cost anew when a phone of it is up. A cost an earlier launcher stored (PSS, about 1 GB more) is
++/// dropped: a pool refused room on it would never boot the phone that corrects it.
++fn remeasure(st: &mut State, lv: &BTreeMap<String, instance::Summary>) {
++    let m = measure(st, lv);
++    if m > 0.0 {
++        (st.cost_mb, st.cost_needs) = (m, true);
++    } else if !st.cost_needs {
++        st.cost_mb = 0.0;
++    }
++}
++
+ pub fn mem_available_mb() -> f64 {
+     std::fs::read_to_string("/proc/meminfo")
+         .unwrap_or_default()
+@@ -766,19 +785,20 @@ pub fn up(pool: &str, n: usize, o: &UpOpts, log: &mut dyn FnMut(&str)) -> Result
+             continue;
+         }
+         let cost = with_state(pool, |st| {
+-            let m = measure(st, &lv);
+-            if m > 0.0 {
+-                st.cost_mb = m;
+-            }
++            remeasure(st, &lv);
+             Ok(if st.cost_mb > 0.0 { st.cost_mb } else if !st.watch_model.is_empty() { DEFAULT_COST_MB + DEFAULT_WATCH_MB } else { DEFAULT_COST_MB })
+         })?;
++        // no room for it: the frozen phones' memory goes to swap first (park.rs)
++        let reserve = if o.reserve_mb > 0.0 { o.reserve_mb } else { default_reserve_mb() };
++        if mem_available_mb() - cost < reserve && !o.force {
++            crate::idle::park_for(cost + reserve);
++        }
+         // the host limits (crate::limits: devices running, free memory, load) always; --force does not pass them
+         if let Err(e) = crate::limits::check(Some(&member_dir(&format!("{pool}-{i}")))) {
+             log(&format!("stopping at {} of {n} devices: {e:#}", up.len()));
+             break;
+         }
+         let avail = mem_available_mb();
+-        let reserve = if o.reserve_mb > 0.0 { o.reserve_mb } else { default_reserve_mb() };
+         if avail - cost < reserve && !o.force {
+             log(&format!(
+                 "stopping at {} of {n} devices: {avail:.0} MB available, one more needs ~{cost:.0} MB and {reserve:.0} MB stay free (--reserve-mb / --force){}",
+@@ -805,10 +825,7 @@ pub fn up(pool: &str, n: usize, o: &UpOpts, log: &mut dyn FnMut(&str)) -> Result
+     // measure now that they are up
+     let lv = live();
+     with_state(pool, |st| {
+-        let m = measure(st, &lv);
+-        if m > 0.0 {
+-            st.cost_mb = m;
+-        }
++        remeasure(st, &lv);
+         Ok(())
+     })?;
+     Ok(up)
+@@ -1185,10 +1202,7 @@ pub fn status(pool: &str) -> Result<PoolStatus> {
+     let st = with_state(pool, |st| {
+         reap(st);
+         recycle_hung(st, &lv);
+-        let m = measure(st, &lv);
+-        if m > 0.0 {
+-            st.cost_mb = m;
+-        }
++        remeasure(st, &lv);
+         Ok(st.clone())
+     })?;
+     let t = now() as i64;
+@@ -1227,7 +1241,8 @@ pub fn status(pool: &str) -> Result<PoolStatus> {
+     let avail = mem_available_mb();
+     let lim = crate::limits::status().ok();
+     let (floor, slots) = lim.as_ref().map(crate::limits::headroom).unwrap_or((0.0, None));
+-    let by_mem = ((avail - floor.max(DEFAULT_RESERVE_MB)) / cost).floor().max(0.0) as usize;
++    // (with what parking the frozen phones would free: `up` parks them when it needs the room)
++    let by_mem = ((avail + crate::idle::parkable_mb() - floor.max(DEFAULT_RESERVE_MB)) / cost).floor().max(0.0) as usize;
+     Ok(PoolStatus {
+         pool: pool.into(),
+         model: st.model.clone(),
