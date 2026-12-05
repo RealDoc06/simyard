@@ -47,8 +47,17 @@ if [[ $action == revert && ! -f $stamp ]]; then
     exit
 fi
 
+# Whether a process named $1 belongs to this SIMYARD_HOME (its command line names a path under it). Other homes
+# on the machine have their own launchers and may keep their phones running.
+running_here() {
+    local pid
+    for pid in $(pgrep -x "$1"); do
+        grep -qaF "$base/x86sim/" "/proc/$pid/cmdline" 2>/dev/null && return 0
+    done
+    return 1
+}
 require_stopped() {
-    if pgrep -x launchd_sim >/dev/null || pgrep -x x86sim-boot >/dev/null; then
+    if running_here launchd_sim || running_here x86sim-boot; then
         echo "Stop running simulator devices before changing the x86Sim launchers." >&2
         exit 1
     fi
@@ -75,7 +84,7 @@ if [[ $action != revert ]]; then
         export CMAKE_ROOT="$base/tools/debian/usr/share/cmake-3.31"
     fi
     export CARGO_HOME="${SIMYARD_CARGO_HOME:-$base/tools/cargo}"
-    command -v cargo >/dev/null || { echo "Install Rust and Cargo to build the x86Sim patches." >&2; exit 1; }
+    command -v cargo >/dev/null || { echo "Install Rust with rustup to build the x86Sim patches (distribution packages are usually too old)." >&2; exit 1; }
     command -v cmake >/dev/null || { echo "Install CMake to build the x86Sim patches." >&2; exit 1; }
 
     build=$(mktemp -d "$base/tmp/patch-build.XXXXXX")

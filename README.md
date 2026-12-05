@@ -23,14 +23,28 @@ straight from Apple, Apple's license terms apply to them, and they are never red
 
 Needs x86-64 Linux with FUSE (`fusermount3`); tested on Debian 13. Also Node 24 or newer and pnpm. Disk: a
 runtime takes about 8 GB plus up to about 6 GB of translation cache, its download briefly needs about twice
-its size, and installs stop rather than leave less than 9 GB free. Xcode's SDK adds about 5 GB. No sudo:
-everything goes under `SIMYARD_HOME` (default `~/.local/share/simyard`).
+its size, and installs stop rather than leave less than 9 GB free. Xcode's SDK adds about 5 GB. Past the
+system packages below, no sudo: everything goes under `SIMYARD_HOME` (default `~/.local/share/simyard`).
+
+On a fresh Debian 13, as an admin once:
+
+```sh
+sudo apt-get install fuse3 build-essential git jq curl python3 zlib1g-dev libbz2-dev ffmpeg dbus-user-session
+sudo loginctl enable-linger "$USER"   # phones and runtime mounts outlive the login session
+```
+
+`setup patches` builds x86Sim's launchers and needs a current Rust from [rustup](https://rustup.rs) (Debian's is
+too old): `curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal`.
 
 ```sh
 pnpm install
 bin/simyard setup            # x86Sim, mount helpers, the newest iOS runtime, then a status report
+bin/simyard setup patches    # simyard's x86Sim patches (launch images, services Apple's simulator runs)
 bin/simyard setup xcode      # only to build apps or use tap/type/swipe: Apple sign-in, Xcode download
 ```
+
+Several homes can share one machine (`SIMYARD_HOME=~/sy/b bin/simyard setup`), each with its own phones and
+pools. Keep their paths short: x86Sim's socket paths are limited to 103 bytes.
 
 `pnpm link` puts `simyard` on your PATH. Every step prints one line and is skipped when it is already done, so
 running `setup` again is safe and quick.
@@ -39,7 +53,7 @@ running `setup` again is safe and quick.
 |---|---|
 | `simyard setup` | Downloads the pinned [x86Sim](https://github.com/x86sim/x86sim) release AppImage (about 290 MB) and checks it against the release's `SHA256SUMS`; builds apfs-fuse and unpacks fuse-overlayfs into `SIMYARD_HOME/tools` (`scripts/setup-tools.sh`; it names the system packages to ask an admin for if any are missing); installs the newest runtime; prints `setup status`. `setup x86sim` and `setup tools` run one step alone. |
 | `simyard setup status [--json]` | What is ready and what is missing, each with the command that fixes it: x86Sim, mount helpers, runtimes, Apple's simulator input parts, the Apple ID session, Swift, xtool, the iOS SDK, Swift Build. |
-| `simyard runtime install [BUILD\|VERSION\|latest]` | Downloads an iOS runtime from Apple (about 8 GB) and serves it from its read-only image (`scripts/runtime.sh`, which uses the default `SIMYARD_HOME`). `latest` is the newest Apple offers, betas included. The first `take` on a new runtime then needs about 12 minutes (code placement, ahead-of-time translation, first boot); later takes reuse that work. |
+| `simyard runtime install [BUILD\|VERSION\|latest]` | Downloads an iOS runtime from Apple (about 8 GB) and serves it from its read-only image (`scripts/runtime.sh`). `latest` is the newest Apple offers, betas included. The first `take` on a new runtime then needs about 12 minutes (code placement, ahead-of-time translation, first boot); later takes reuse that work. |
 | `simyard runtime rm BUILD` | Removes a runtime. Refused while a phone on it runs. |
 | `simyard setup toolchain` | Swift, xtool, rcodesign, ipsw and the rest of x86Sim's app toolchain, under `SIMYARD_HOME/toolchain`. `setup xcode` runs it first. |
 | `simyard setup xcode [VERSION]` | For a person at a terminal: asks for the Apple ID, the password (no echo) and the two-factor code, then downloads Xcode (default: the newest release matching the toolchain), checks Apple's signature, builds the iOS SDK, extracts Apple's simulator input parts and deletes the archive. Skipped when the SDK and input parts are in place and no VERSION is given. |

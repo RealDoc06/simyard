@@ -24,7 +24,7 @@ fi
 
 # What only an admin can install: FUSE itself, a compiler, and the libraries apfs-fuse links.
 missing=()
-for tool in fusermount3 c++ git jq curl python3 prlimit flock apt-get dpkg-deb; do
+for tool in fusermount3 cc c++ make git jq curl python3 prlimit flock apt-get dpkg-deb; do
     command -v "$tool" > /dev/null || missing+=("$tool")
 done
 for header in zlib.h bzlib.h; do
@@ -32,7 +32,7 @@ for header in zlib.h bzlib.h; do
 done
 if (( ${#missing[@]} )); then
     echo "missing: ${missing[*]}" >&2
-    echo "ask an admin for: sudo apt-get install fuse3 g++ git jq curl python3 util-linux zlib1g-dev libbz2-dev" >&2
+    echo "ask an admin for: sudo apt-get install fuse3 build-essential git jq curl python3 util-linux zlib1g-dev libbz2-dev" >&2
     exit 1
 fi
 

@@ -1,8 +1,6 @@
 // `simyard runtime install|rm`: a front for scripts/runtime.sh, which downloads an iOS runtime from Apple and
 // serves it from its read-only image. `resolveRuntime` is pure; `installRuntime` is also setup's runtime step.
 import { spawn } from "node:child_process";
-import { homedir } from "node:os";
-import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { listRuntimes, type Row } from "./ls.ts";
 import { home, phones } from "./x86sim.ts";
@@ -30,14 +28,11 @@ export function resolveRuntime(rows: readonly Row[], query = "latest") {
 	return found;
 }
 
-// Runs scripts/runtime.sh with its output on this terminal. It keeps its data under ~/.local/share/simyard.
+// Runs scripts/runtime.sh on SIMYARD_HOME with its output on this terminal.
 function runtimeScript(action: "install" | "rm", build: string) {
-	if (home !== join(homedir(), ".local/share/simyard"))
-		throw new Error(
-			`scripts/runtime.sh keeps runtimes under ~/.local/share/simyard; unset SIMYARD_HOME (${home})`,
-		);
 	return new Promise<void>((resolve, reject) => {
 		const child = spawn(script, [action, build], {
+			env: { ...process.env, SIMYARD_HOME: home },
 			stdio: ["ignore", "inherit", "inherit"],
 		});
 		child.on("error", reject);

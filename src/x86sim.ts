@@ -19,8 +19,8 @@ import { type } from "arktype";
 import { parseUpstreamPins } from "./upstream.ts";
 
 // Everything simyard keeps on disk: x86Sim, its data, Apple's runtimes, caches.
-export const home =
-	process.env.SIMYARD_HOME ?? join(homedir(), ".local/share/simyard");
+export const defaultHome = join(homedir(), ".local/share/simyard");
+export const home = process.env.SIMYARD_HOME ?? defaultHome;
 
 const pins = parseUpstreamPins(
 	JSON.parse(
@@ -151,13 +151,21 @@ const hasUserScopes =
 // `ownScope` is for commands that can leave helpers running after they return (booting a phone starts the shared
 // GPU helper and, with copy-on-write phones, a FUSE mount): they run in their own systemd user scope, so the
 // helpers outlive the session that started them (an agent's cgroup scope is killed when the agent ends).
+// `lock` is a file the command holds with flock(1) while it runs, waiting for whoever holds it now.
 export async function run(
 	tool: "x86sim" | "aot",
 	args: readonly string[],
-	options: { ownScope?: boolean } = {},
+	options: { ownScope?: boolean; lock?: string } = {},
 ) {
 	await mkdir(env.TMPDIR, { recursive: true });
-	const direct = resolveToolCommand(tool, args);
+	const command = resolveToolCommand(tool, args);
+	const direct = options.lock
+		? {
+				...command,
+				command: "flock",
+				args: [options.lock, command.command, ...command.args],
+			}
+		: command;
 	const resolved =
 		options.ownScope && hasUserScopes
 			? {
@@ -424,21 +432,9 @@ export async function mountRuntime(version: string, build: string) {
 		"RuntimeRoot/System/Library/CoreServices/SystemVersion.plist",
 	);
 	if (existsSync(root)) return;
-	const generic = join(scripts, "runtime.sh");
-	if (home !== join(homedir(), ".local/share/simyard"))
-		throw new Error(`Mount ${build} in ${home} before taking a phone.`);
-	if (existsSync(generic))
-		await promisify(execFile)(generic, ["mount", build], { env });
-	else if (build === "24B8117")
-		await promisify(execFile)(
-			join(scripts, "prepare-baseline-runtime.sh"),
-			["mount"],
-			{ env },
-		);
-	else
-		throw new Error(
-			`Runtime ${build} needs scripts/runtime.sh mount ${build}.`,
-		);
+	await promisify(execFile)(join(scripts, "runtime.sh"), ["mount", build], {
+		env: { ...env, SIMYARD_HOME: home },
+	});
 	if (!existsSync(root))
 		throw new Error(`Runtime ${build} is still unavailable after mount`);
 }
