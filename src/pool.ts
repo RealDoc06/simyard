@@ -10,6 +10,7 @@ import { compareVersions } from "./catalogue.ts";
 import {
 	checkPoolPath,
 	data,
+	defaultHome,
 	finishRecording,
 	home,
 	installedRuntimes,
@@ -56,8 +57,17 @@ const leanHome = process.env.SIMYARD_LEAN === "1";
 
 // Old templates have already lost their widget layout. Keep their pool IDs
 // for the lean opt-out and use a fresh template for the default.
-export function poolName(model: string, build: string, lean = leanHome) {
+// x86Sim names each phone's frame ring and sockets in the user's shared run
+// directory (/run/user/UID) after its device ID, so every SIMYARD_HOME on a
+// machine needs its own pool IDs. The default home keeps the IDs it had.
+export function poolName(
+	model: string,
+	build: string,
+	lean = leanHome,
+	root = home,
+) {
 	const key = lean ? [model, build] : [model, build, "widgets+wallpaper"];
+	if (root !== defaultHome) key.push(root);
 	// Leave room for x86Sim's "-template" suffix in the guest Metal socket path.
 	return (
 		"s" +

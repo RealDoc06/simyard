@@ -19,8 +19,8 @@ import { type } from "arktype";
 import { parseUpstreamPins } from "./upstream.ts";
 
 // Everything simyard keeps on disk: x86Sim, its data, Apple's runtimes, caches.
-export const home =
-	process.env.SIMYARD_HOME ?? join(homedir(), ".local/share/simyard");
+export const defaultHome = join(homedir(), ".local/share/simyard");
+export const home = process.env.SIMYARD_HOME ?? defaultHome;
 
 const pins = parseUpstreamPins(
 	JSON.parse(

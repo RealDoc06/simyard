@@ -3,10 +3,28 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import { poolName, readPoolLeases } from "./pool.ts";
+import { defaultHome } from "./x86sim.ts";
 
 test("keeps widget-free templates in the opt-out pool", () => {
-	expect(poolName("iPhone 17 Pro", "24B8117", true)).toBe("s6ea3141");
-	expect(poolName("iPhone 17 Pro", "24B8117", false)).not.toBe("s6ea3141");
+	expect(poolName("iPhone 17 Pro", "24B8117", true, defaultHome)).toBe(
+		"s6ea3141",
+	);
+	expect(poolName("iPhone 17 Pro", "24B8117", false, defaultHome)).not.toBe(
+		"s6ea3141",
+	);
+});
+
+test("gives each SIMYARD_HOME its own pool IDs", () => {
+	const names = ["/home/a/sy/b", "/home/a/sy/c"].map((root) =>
+		poolName("iPhone 17 Pro", "24B8117", false, root),
+	);
+	expect(
+		new Set([
+			...names,
+			poolName("iPhone 17 Pro", "24B8117", false, defaultHome),
+		]).size,
+	).toBe(3);
+	expect(names.every((n) => /^s[0-9a-f]{7}$/.test(n))).toBe(true);
 });
 
 test("readPoolLeases returns only active simyard leases with live holders", async () => {
