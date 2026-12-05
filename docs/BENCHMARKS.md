@@ -494,7 +494,7 @@ The round 2 baseline for the same states was 9.7% (11.5% with widgets), 30.8% an
 What the next use costs: the screen read that thaws a phone took 1.2 s on Home and 2.2 s in Counter (0.6 to
 0.7 s on a phone that is awake), and a warm `take` of a frozen pool phone took 1.5 s (1.4 s before). When the
 host had dropped the phone's file pages meanwhile, they are read back first: 0.8 to 10.7 s for the first screen
-read, depending on how much was dropped (156 to 838 MB noted).
+read, depending on how much was dropped (156 to 838 MB noted); 3.8, 7.0 and 9.0 s in the three runs below.
 
 Thaw checks, `scripts/thaw-proof.sh PHONE MINUTES OUT` (Safari on a page that reports the wall clock, a 1 s
 timer, the uptime clock and a CSS animation's position; the phone's file pages are pushed out with
@@ -503,8 +503,8 @@ timer, the uptime clock and a CSS animation's position; the phone's file pages a
 | Frozen | CPU while frozen | SpringBoard | Uptime and animation | Wall clock | Timer | Screenshot | Tap, launch, network |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 2 min | 0 usec in 124 s | same process | went on from where they stopped (11.0 s run, 11.0 s counted) | right | 1/s, no replay | same page (SSIM 0.994) | pass |
-| 12 min | 0 usec in 726 s | same process | 12.0 s run, 12.0 s counted | right (0.5 s) | 1/s, no replay | same page | pass |
-| 30 min | 0 usec in 1805 s | same process | 16.1 s run, 16.1 s counted | right (0.6 s) | 1/s, no replay | same page | pass |
+| 12 min | 0 usec in 725 s | same process | 12.0 s run, 11.9 s counted | right | 1/s, no replay | same page (SSIM 0.989) | pass |
+| 30 min | 0 usec in 1804 s | same process | 16.1 s run, 16.0 s counted | right | 1/s, no replay | same page (SSIM 0.992) | pass |
 
 Fidelity after a thaw: an iOS 27.2 phone was frozen for 116 s with its file pages pushed out, thawed, and then
 run through `scripts/fidelity-capture.sh` and `scripts/fidelity-compare.ts` against Apple's reference. Every
@@ -516,6 +516,3 @@ Without the two fixes a long freeze failed here: with the file pages dropped and
 not answer for about 10 s after the thaw and was restarted (150 s frozen); without the frozen clock, uptime and
 every animation jump ahead by the time spent frozen. Four freeze, drop, thaw cycles 50 s apart also kept
 SpringBoard (first screen 4.8, 2.9, 0.8 and 0.8 s).
-
-The 2 minute row is `scripts/thaw-proof.sh` on the installed patch set. The 12 and 30 minute rows come from the
-same checks run by hand on the build before the last rebase and are being run again with the script.
