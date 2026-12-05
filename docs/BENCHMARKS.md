@@ -501,10 +501,13 @@ The zoom is held open until the app has drawn, so it follows the launch time abo
 | After | 553 | not recorded | 60 to 70% |
 | After, patched launcher | 358.5 | 16 to 50 | 40 to 58% |
 | After, patched launcher | 255.8 | 13 to 33 | 67 to 70% |
+| After, the live test's cold take | 179.6 | 23 to 14 | 31 to 40% |
+| After, patched launcher | 245.2 | 11 to 19 | 19% at the start |
 
-No boot gain is shown. Every "after" boot ran with the disk contended; one boot read 2.8 GB through `apfs-fuse`
-and used 1 to 3 cores for its first 150 to 260 s, which is a phone waiting for the disk, not for translation. It
-has to be measured again on a quiet host or an SSD before anyone counts on it.
+No boot gain is shown: six boots between 180 and 553 s against one of 231 s on an idle host. Every "after" boot
+ran with the disk contended; one boot read 2.8 GB through `apfs-fuse` and used 1 to 3 cores for its first 150 to
+260 s, which is a phone waiting for the disk, not for translation. It has to be measured again on a quiet host
+or an SSD before anyone counts on it.
 
 What the change does on a runtime's first use: writes a placement table from the closest shipped one when x86Sim
 ships none for the build (iOS 27.3 beta 2: 815 rows from the 27.2 table, 14 s), then, after the template's first
