@@ -31,5 +31,26 @@ poll left other watchdogs and elapsed-time behavior in place. simyard no
 longer pauses these processes, and the Device panel and recorder can use
 leased phones without needing to coordinate a thaw.
 
+## Added to x86Sim's set
+
+Patches `0020` and `0021` add four Apple daemons that x86Sim's iOS job set leaves out. Each one fixes something
+visible, so none is trimmed. All four are on demand as Apple ships them. The patches also keep them out of
+x86Sim's idle kill (jetsam `RESIDENT`), because a restart took longer than the client's wait. Cost was measured
+on one idle iOS 27.2 phone on devbox as PSS and the share of one core over 60 to 120 s
+(`~/.local/share/simyard/fidelity/gapB/cost-27.2-resident.jsonl`).
+
+| Service | Why | PSS | CPU at rest |
+| --- | --- | ---: | ---: |
+| splashboardd | SpringBoard waits 2 s for a generated launch image on every cold launch and every launch by URL. Missing, or restarted after an idle kill (2.2 to 2.3 s here), the wait ran out and the app opened behind a black card | 9.4 MiB | 0.02% |
+| spotlightknowledged.updater | Answers Settings' pipeline-completeness query: the "Optimizing Search and Siri" row. Restarted on demand, it answered after Settings had gone, so the row came late or not at all | 16.0 MiB | 0.02% |
+| spotlightknowledged | The knowledge daemon the updater's pipelines report on. Started on demand; not running at rest | 0 | 0 |
+| dasd | Runs the updater's post-install and 8 h completeness tasks. x86Sim started it only with its Mac model relay | 13.0 MiB | 0.23% |
+
+Total is about 38 MiB per phone, under 3% of the 1,405 MiB median phone PSS in
+[BENCHMARKS.md](BENCHMARKS.md). The completeness the row shows is computed by the updater's post-install task,
+which dasd runs (the first `calculatedAt` follows that run). With the default idle kill, the updater was started
+again for each Settings launch 35 s apart, and one query reached it after Settings had exited ("missing sender
+entitlement"); splashboardd missed SpringBoard's wait. A dasd-free setup was not tried.
+
 [Original service inventory](https://github.com/RealDoc06/simyard/pull/13),
 [x86Sim boot jobs](https://github.com/x86sim/x86sim/blob/v0.10.2/tools/launcher/core/src/boot/jobs.rs)

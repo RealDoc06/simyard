@@ -56,17 +56,23 @@ mkdir -p "$out"
 native status_bar override --time 9:41 --wifiBars 3 --cellularBars 4 --batteryState charged --batteryLevel 100 > /dev/null
 # The same simulated location as the reference (Apple Park), for the Maps widget.
 native location set 37.3349,-122.0090 > /dev/null
-# Wait out "Optimizing Search and Siri" in Settings, as the reference does; then leave Settings warm at Home.
+# Wait out "Optimizing Search and Siri" in Settings for up to 10 min, as the reference does (it relaunches Settings
+# every 35 s and carries on with the row if it stays); then leave Settings warm at Home. The row comes from a query
+# to spotlightknowledged that answers 5-20 s after launch here (under a second on a Mac), so look after 20 s.
 start=$SECONDS
+# A reused phone can still have Settings open on another page (General, from the last capture).
+native terminate com.apple.Preferences > /dev/null 2>&1 || true
 while :; do
     native launch com.apple.Preferences > /dev/null
     native wait app 90 > /dev/null
-    sleep 5
+    sleep 20
     screen=$(screen)
     grep -Fq '"General"' <<< "$screen" && ! grep -Fq 'Optimizing' <<< "$screen" && break
-    (( SECONDS - start < 900 )) || { echo "Settings still shows Optimizing after 15 min" >&2; exit 1; }
+    (( SECONDS - start < 600 )) || { echo "Settings still shows Optimizing after $((SECONDS - start)) s" >&2; break; }
+    native terminate com.apple.Preferences > /dev/null || true
     sleep 30
 done
+grep -Fq '"General"' <<< "$screen"
 native home > /dev/null
 native wait home 90 > /dev/null
 # Widgets, when the device has x86Sim's widgets feature on, draw some time after Home appears.
