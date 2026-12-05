@@ -248,7 +248,7 @@ async function app(
 }
 // Saves the screen of the x86Sim device named `phone` as a PNG at `path`, the way `simctl io screenshot` does:
 // without the Dynamic Island, which Apple's recordings keep. While a recording runs the island stays, so the video
-// does not lose it for a moment. Used by the screenshot command and scripts/fidelity-capture.sh.
+// does not lose it for a moment. Used by the screenshot command, gateway and scripts/fidelity-capture.sh.
 export async function screenshot(phone: string, path: string) {
 	const shot = () => run("x86sim", ["--phone", phone, "screenshot", path]);
 	if (existsSync(join(home, "recordings", `${phone}.json`))) return shot();

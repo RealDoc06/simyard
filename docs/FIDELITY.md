@@ -126,7 +126,12 @@ records the sample ranges and the graphics helper separately.
    sides; CoreSimulator asks the Bridge to suppress it around a screenshot (`set_dynamic_island_suppressed`, routine
    1050 in x86Sim's docs/protocols/BRIDGE.md). simyard's `screenshot` now does the same through x86Sim's in-device
    Bridge client (`src/bridge.ts`), waits for the next published frame, captures, and restores the island. Skipped
-   during a recording and on models without an island. Status bar SSIM went from 0.767 to 0.985.
+   during a recording and on models without an island. The gateway now calls the same capture function directly
+   with its resolved lease device. On iOS 27.2, a gateway PNG captured with its H.264 viewer connected matched
+   the shared screenshot byte for byte. Against Apple General, the raw x86Sim PNG scored 0.767 SSIM / 20.00%
+   differing pixels for the status bar. The gateway scored 0.985 / 0.73%, with the clock offset remaining.
+   Whole General went from 0.985 / 1.30% to 0.999 / 0.05%. The raw PNG, shared PNG, gateway PNG and reports are
+   in `~/.local/share/simyard/fidelity/default-27.2/gateway/`.
 2. **Home screen widgets and wallpaper. Enabled by default for new simyard pools.** x86Sim's `widgets` feature is off by
    default (`cli/libexec/arm64/features-def.json`): chronod is not started, WidgetRenderer is parked before dyld
    (`boot/mod.rs`), and a fresh device gets SpringBoard's default layout with the widgets removed

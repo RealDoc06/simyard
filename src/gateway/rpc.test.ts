@@ -1,6 +1,30 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
+import * as device from "../device.ts";
+import { Artifacts } from "./artifacts.ts";
 import { parseInput } from "./input.ts";
-import { commandRequest, snapshotResult, targetArgs } from "./rpc.ts";
+import {
+	commandRequest,
+	deviceCommand,
+	snapshotResult,
+	targetArgs,
+} from "./rpc.ts";
+
+test("gateway screenshots use the shared capture of the leased phone", async () => {
+	using capture = vi.spyOn(device, "screenshot").mockResolvedValue("");
+	const request = commandRequest.parse({
+		command: "screenshot",
+		session: "t3",
+	});
+	await expect(
+		deviceCommand(request, "s48af7e9-1", new Artifacts("/unused")),
+	).resolves.toMatchObject({
+		artifacts: [{ field: "path", artifactType: "screenshot" }],
+	});
+	expect(capture).toHaveBeenCalledExactlyOnceWith(
+		"s48af7e9-1",
+		expect.stringMatching(/^\/unused\/.+\.png$/),
+	);
+});
 
 test("preserves x86Sim refs and bounds in an interactive agent-device snapshot", () => {
 	const request = commandRequest.parse({
