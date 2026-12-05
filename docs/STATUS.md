@@ -18,6 +18,10 @@ again, simyard pauses again.
 **Apple password once more, when you are back.** The clock offset fix needs one file from Xcode, and the
 Apple sign-in has expired (password only, no code until 2027-01-03). I will ask through the private prompt.
 
+**OK to report a crash to x86Sim?** An accessibility read while Settings is suspended can kill Settings (x86Sim's
+`host/simax/simax.m` writes to a closed socket; `SO_NOSIGPIPE` would fix it). Found by the fidelity agent, not
+filed: issues on other people's repos are your call.
+
 One switch only you can flip, and two things to know:
 
 0. **Device panel: turn it on in T3 Code** (your settings, so I did not touch them). `simyard gateway` is
@@ -122,21 +126,24 @@ Doc's instruction on 2026-12-04: finish everything still open.
     launch 15 to 42 s, tap 2.5 to 3.1 s, recording 30 distinct frames per second at native size.
   - Disk: 43 GB in total; each runtime 8.3 to 8.9 GB, each phone 1.9 GB, each template 1.5 GB, translation
     cache 2.1 GB per runtime, Swift and SDK 9.3 GB.
-- **Fidelity.** Merged: PR #16 (screenshots hide the Dynamic Island, General matches Apple at SSIM 0.999),
-  PR #17 by GPT Sol (new pools have Home Screen widgets and live wallpaper on, Home matches Apple at 0.996 on
-  iOS 27.2 and 27.3 beta 2; `SIMYARD_LEAN=1` keeps the old widget-free pools; gateway screenshots hide the
-  island), PR #18 (a screenshot taken during a transition could still show the island, and one taken while
-  another command ran failed after 10 s; now 16 of 16 live shots are right). Numbers in
-  [FIDELITY.md](FIDELITY.md). Cost of the widget default: about 0.3 GB more per phone, idle CPU 9% to 11.5% of
-  one core, and a take from a stopped pool went from 95 s to about 190 s.
+- **Fidelity.** Merged on 2026-12-05: PR #16 and #18 (screenshots without the Dynamic Island, like Apple's
+  `simctl`, also during transitions), PR #17 by GPT Sol (new pools have Home Screen widgets and live wallpaper
+  on; `SIMYARD_LEAN=1` keeps the old widget-free pools; gateway screenshots hide the island), PR #19 by Claude
+  Opus (launch card and Settings row, below). Against Apple's simulator on iOS 27.2, SSIM: Home 0.996, Settings
+  rows 1.000 (was 0.809), General 0.999, settled Settings after a launch 0.999. Same on iOS 27.3 beta 2.
+  Numbers and method in [FIDELITY.md](FIDELITY.md), services in [SERVICES.md](SERVICES.md).
+  - Black launch card: x86Sim did not run `splashboardd`, which SpringBoard asks for a launch image on every
+    cold launch and every launch by URL. Added; the card now shows the app. I checked a recording myself.
+  - "Optimizing Search and Siri" row: x86Sim did not run the Spotlight knowledge updater and the task
+    scheduler (`dasd`). Added; the row shows and stays as long as Apple's (about 630 s measured on both).
+  - Cost of these services: about 38 MiB per phone, under 0.3% of one core. Cost of the widget default: about
+    0.3 GB per phone, idle CPU 9% to 11.5% of one core, take from a stopped pool 95 s to 115-190 s.
   Still different from Apple's simulator:
-  - opening an app by URL shows a black launch card (opening by bundle id shows the app's snapshot, as Apple
-    does), and the app area stays black until its first draw. Being worked on now by Claude Opus (started
-    2026-12-05 04:01, the only agent using phones).
-  - Settings lacks the "Optimizing Search and Siri" row: x86Sim leaves out the Spotlight knowledge jobs.
-    Same agent.
-  - the status bar clock sits 1 pt to the right. Needs the display mask file from Xcode, which was deleted
-    after the first download; getting it again needs your Apple password once (see "needs Doc").
+  - the launch zoom lasts 53 to 70 frames here against Apple's 13, because the app's first frame takes over a
+    second on these CPUs. That is speed, not content, and belongs to the optimization work.
+  - the status bar clock sits 1 pt to the right. Needs the display mask file from Xcode (see "needs Doc").
+  - the first cold launch on a fresh phone can still show a black card while `splashboardd` starts.
+  - seen once, not reproduced in five more recordings: the Home wallpaper black for 11 frames.
 - **Known small things.** `simyard ls` counts pool templates as devices and one `sleep` process is left per boot
   (both fixed on the unmerged optimization branch). The old widget-free pools still take about 10 GB. Real `setup xcode` and `setup toolchain` runs are still unverified.
 
