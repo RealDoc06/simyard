@@ -100,7 +100,22 @@ export function resolveToolCommand(
 	const root = override?.data ?? data;
 	const scratch = override?.cache ?? cache;
 	const bin = join(dir, "tools/launcher/target/release", toolBinaryNames[tool]);
-	const fallback = { command: appImage, args: [tool, ...args], env };
+	// AppRun has an entry for every tool but x86sim-ctl, which is started from AppRun's shell instead (the same
+	// environment, X86SIM_APP included).
+	const fallback =
+		tool === "ctl"
+			? {
+					command: appImage,
+					args: [
+						"shell",
+						"-c",
+						`exec "$X86SIM_APP/tools/launcher/target/release/${toolBinaryNames.ctl}" "$@"`,
+						toolBinaryNames.ctl,
+						...args,
+					],
+					env: { ...env, SHELL: "/bin/sh" },
+				}
+			: { command: appImage, args: [tool, ...args], env };
 	if (process.env.X86SIM_REFRESH_PAYLOAD || !existsSync(join(dir, ".complete")))
 		return fallback;
 	try {

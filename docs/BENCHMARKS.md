@@ -511,6 +511,17 @@ timer, the uptime clock and a CSS animation's position; the phone's file pages a
 | 12 min | 0 usec in 725 s | same process | 12.0 s run, 11.9 s counted | right | 1/s, no replay | same page (SSIM 0.989) | pass |
 | 30 min | 0 usec in 1804 s | same process | 16.1 s run, 16.0 s counted | right | 1/s, no replay | same page (SSIM 0.992) | pass |
 
+The table is from the first version of the patches. After the review rework (a held phone is not frozen by
+default, a freeze counts only once the kernel confirms it) the 2 minute check was run again on the final patch
+set: every check passes, 0 usec in 124 s frozen, first screen read 5.0 s.
+
+Who is frozen, checked on one phone after that rework: held and unused for 150 s under the default, still awake.
+`X86SIM_IDLE_FREEZE=30` on one command: frozen 42 s after it, 0 usec in 20 s, and the screen read that woke it
+took 1.2 s. `X86SIM_IDLE_FREEZE=0` on one command: awake 90 s later, and still awake 100 s after a release.
+Released under the default: frozen 32 s after the release, 0 usec in 30 s, and the next warm `take` took 1.5 s.
+Stopped 19 s after a release, the moment the watcher is about to freeze it: stopped cleanly, nothing left
+frozen. Twenty freezes written to the scope and taken back 20 ms later left the phone answering.
+
 Fidelity after a thaw: an iOS 27.2 phone was frozen for 116 s with its file pages pushed out, thawed, and then
 run through `scripts/fidelity-capture.sh` and `scripts/fidelity-compare.ts` against Apple's reference. Every
 still region scores what main scored in its last run (`whole` 0.9990, 0.9964 and 0.9990; the three `status-bar`

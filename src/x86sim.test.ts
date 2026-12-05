@@ -61,6 +61,14 @@ test("resolveToolCommand falls back to AppImage before payload extraction", () =
 	});
 	expect(resolved.command).toMatch(/\.AppImage$/);
 	expect(resolved.args).toEqual(["aot", "sim", "status"]);
+	// AppRun has no x86sim-ctl entry: its shell starts the payload's binary with the arguments
+	const ctl = resolveToolCommand("ctl", ["idle", "hold", "p-1"], {
+		appDir: "/nonexistent/simyard/app",
+	});
+	expect(ctl.command).toMatch(/\.AppImage$/);
+	expect(ctl.args.slice(0, 2)).toEqual(["shell", "-c"]);
+	expect(ctl.args.slice(3)).toEqual(["x86sim-ctl", "idle", "hold", "p-1"]);
+	expect(ctl.env.SHELL).toBe("/bin/sh");
 });
 
 test("parseRuntimeDir matches x86Sim naming", () => {
