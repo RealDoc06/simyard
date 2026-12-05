@@ -160,15 +160,32 @@ records the sample ranges and the graphics helper separately.
    and 0.957 for the settled recording.
 4. **Wallpaper and glass. No difference.** The low lower-half score was the icon grid sitting where Apple's second
    icon row is (no widgets). Wallpaper 0.997, search pill 0.997, dock glass 0.997 in every column.
-5. **Recording. Real difference. Open.** Apple's warm launch zooms a card showing Settings' saved snapshot and
+5. **Recording. Open.** Apple's warm launch zooms a card showing Settings' saved snapshot and
    settles in 13 frames. simyard's card is black from its first frame, then the screen stays black for about 3 s
    until Settings draws its first frame. Settings stays alive in the background (same process before and after),
-   and its snapshots exist (`Library/SplashBoard/Snapshots/com.apple.Preferences`, ASTC 4x4 in Apple's AAPL
-   container), so the likely cause is that the snapshot texture is not drawn by metal2vulkan on lavapipe. To
-   close: trace the snapshot layer's texture format through MTLSimDriver when SpringBoard draws the zoom (x86Sim
-   already decodes the wallpaper's ASTC with its `astc` kernel, docs/METAL.md). Blur: Apple's 13 frames have no
-   softened frame; simyard's slower zoom shows the home screen softening behind the card (0 to 12 frames), so no
-   blur is missing.
+   and its snapshots exist in `Library/SplashBoard/Snapshots/com.apple.Preferences`. Both saved AAPL files
+   decoded offline using the installed LZFSE and ASTC libraries. They contain legible light and dark Settings
+   screens. x86Sim's `linux/arm64jit/astc.cpp` describes the snapshot path through ImageIO's libate decoder,
+   which runs on the CPU. SpringBoard also logged a native 1206 × 2622 ASTC decode on 27.2. The archived
+   bundle-launch recording shows a populated card on the same renderer. Repeated on the new 27.2 pool phone,
+   with the same Settings process before and after each launch:
+
+   | Trigger and preparation | Frames | Minimum animation SSIM | Settled SSIM | Card |
+   |---|---:|---:|---:|---|
+   | Apple `App-prefs:` after closing Safari | 13 | | | Settings visible |
+   | simyard bundle launch from Home | 98 | 0.880 | 0.957 | Settings visible |
+   | simyard `App-prefs:` from Home | 102 | 0.755 | 0.957 | Black |
+   | simyard `App-prefs:` after closing Safari | 84 | 0.756 | 0.957 | Black |
+
+   The trigger matters on the same renderer, and matching Apple's Safari warm-up leaves the black card.
+   The card was also black when sending the URL through `x86sim openurl` (0.756 minimum SSIM) and
+   `x86sim open --after none` (0.761). Both bypass the accessibility wait. The regular `open` scored
+   0.756 in the same run. The captures and snapshot-file access log are in
+   `~/.local/share/simyard/fidelity/url-dispatch-27.2/`.
+   Trace the snapshot selected by SpringBoard and its IOSurface on the two launch routes to distinguish
+   missing snapshot selection from a missing or invalid texture upload. The recordings, reports and sampled
+   frames are in `~/.local/share/simyard/fidelity/default-27.2/launch-paths/`. Apple's 13 frames have no
+   softened frame. simyard's slower zoom shows Home softening behind the card.
 
 Also found:
 
