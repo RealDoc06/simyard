@@ -75,7 +75,7 @@ if [[ $action != revert ]]; then
         export CMAKE_ROOT="$base/tools/debian/usr/share/cmake-3.31"
     fi
     export CARGO_HOME="${SIMYARD_CARGO_HOME:-$base/tools/cargo}"
-    command -v cargo >/dev/null || { echo "Install Rust and Cargo to build the x86Sim patches." >&2; exit 1; }
+    command -v cargo >/dev/null || { echo "Install Rust with rustup to build the x86Sim patches (distribution packages are usually too old)." >&2; exit 1; }
     command -v cmake >/dev/null || { echo "Install CMake to build the x86Sim patches." >&2; exit 1; }
 
     build=$(mktemp -d "$base/tmp/patch-build.XXXXXX")
