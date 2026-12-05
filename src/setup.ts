@@ -214,7 +214,7 @@ function toolsStep(check = false) {
 
 async function mountTools() {
 	if (await toolsStep(true))
-		say("tools", "apfs-fuse and fuse-overlayfs present: skipped");
+		say("tools", "apfs-fuse, lzfse and fuse-overlayfs present: skipped");
 	else await toolsStep();
 }
 
@@ -389,7 +389,7 @@ export async function checks(): Promise<Check[]> {
 	add(
 		"tools",
 		tools,
-		tools ? "apfs-fuse, fuse-overlayfs" : "mount helpers missing",
+		tools ? "apfs-fuse, lzfse, fuse-overlayfs" : "runtime helpers missing",
 		"simyard setup",
 	);
 
