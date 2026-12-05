@@ -145,12 +145,19 @@ records the sample ranges and the graphics helper separately.
    rates them 750 MB (widgets) and 207 MB (wallpaper). simyard enables both features before the new template's
    first boot. The previous pool ID and its widget-free IconState.plist remain usable with `SIMYARD_LEAN=1`.
    Set the same variable when starting the gateway to offer those pools.
-3. **"Optimizing Search and Siri". Behaviour, not rendering. Open.** Apple's fresh simulator shows the row for at
-   least 10 to 15 min after boot (both reference runs); no simyard phone shows it, fresh or pooled. Every row below
-   it shifts, which is all of the settings `rows`, `search bar` and recording settled scores. The service that
-   posts it was not found (the string is not in Settings' bundles). To close: find which daemon drives the row
-   (likely Siri or Spotlight asset preparation) and whether x86Sim's lean job set leaves it out; or capture the
-   reference once the row is gone, if it ever goes on a runner.
+3. **"Optimizing Search and Siri". Open.** Apple's fresh simulator showed the row at the end of the 632 s
+   wait. The iOS 27.2 Preferences binary calls `SpotlightKnowledge.PipelineCompleteness.currentStatus()` and
+   chooses whether to show the row from its progress display state. The framework queries
+   `com.apple.spotlightknowledged`. The runtime registers that Mach service in
+   `com.apple.spotlightknowledged.updater.plist`, which also declares the Settings pipeline-completeness
+   post-install task. Both knowledge jobs ship in 27.2 and 27.3 beta 2. x86Sim omits them from its standard
+   jobs, and the 27.2 pool's generated launch directory confirms the omission. The standard job set includes
+   `searchd`, `corespotlightservice` and `assistantd`. The updater's background task also needs to be
+   scheduled. x86Sim's standard jobs omit the scheduler (`dasd` runs only with its Mac model relay).
+   Compare the Settings root and settled recording after both manifests confirm the row is absent.
+   Until then, keep reporting the raw scores and flag the first-boot state mismatch. The current reference
+   shifts every row below the progress card, so the existing scores are 0.809 SSIM for Settings rows
+   and 0.957 for the settled recording.
 4. **Wallpaper and glass. No difference.** The low lower-half score was the icon grid sitting where Apple's second
    icon row is (no widgets). Wallpaper 0.997, search pill 0.997, dock glass 0.997 in every column.
 5. **Recording. Real difference. Open.** Apple's warm launch zooms a card showing Settings' saved snapshot and
