@@ -115,7 +115,10 @@ Doc's instruction on 2026-12-04: finish everything still open.
   - disk (copy-on-write by default, template, cache and SDK size): a third agent, on the lab VM (`~/sy/c`).
   Each PR gets a review by another provider (GPT Sol) as it lands.
   Open on 2026-12-05 evening, nothing merged yet:
-  - PR #21 (idle): unused phones are frozen, 0 CPU. In review by GPT Sol, live on the lab.
+  - PR #21 (idle): unused phones are frozen. GPT Sol's review (live on the lab): do not merge yet. Confirmed:
+    0 CPU while frozen, first screen read after a thaw 5.5 s against 4.3 s awake. Must be fixed first: a
+    failed freeze can leave the phone frozen with a wrong clock, some actions start before the thaw is
+    confirmed, stop can race the freeze. Back with the author.
   - PR #26 (speed): install without translating the app, 217-287 s down to 10-20 s on the lab when quiet;
     launch 38 s to about 8-9 s, likely but without a clean comparison. #27 (launch wait, no measured gain) and
     #28 (take waits out a reset) on top. In review by GPT Sol. #25 is a draft: bigger translation image on a
@@ -215,6 +218,10 @@ Doc's instruction on 2026-12-04: finish everything still open.
 - 2026-12-04: widgets will be on by default (Apple's simulator shows them, and AGENTS.md forbids defaults that
   change the screen), with an explicit opt-out for lean phones. Costs about 1.1 GB per phone until made
   cheaper. Not built yet; say so if you prefer lean by default.
+- 2026-12-05: a phone an agent holds is never frozen by default, only pool phones nobody holds. Freezing stops
+  the app's time (timers, animations, downloads), which Apple's simulator does not do, so for held phones it is
+  an explicit opt-in. Held phones get their idle savings from not drawing when nobody looks. Say so if you
+  prefer 0 CPU for held idle phones over that.
 - 2026-12-05 (Doc): x86Sim and the other sources simyard builds on may be changed wherever that buys
   performance; no longer limited to a minimal patch set. Still kept as patch files, still nothing filed upstream
   without Doc's OK.
