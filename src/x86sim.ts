@@ -66,6 +66,11 @@ const env = {
 	X86SIM_PREFIX: join(scripts, "userns"),
 	// Older experimental launchers enabled overlays unless explicitly disabled.
 	X86SIM_POOL_OVERLAY: process.env.X86SIM_POOL_OVERLAY ?? "0",
+	// x86Sim translates an app ahead of time at every install: it starts a builder container, rewrites the
+	// runtime's whole translation image and gives it a new name, which every phone on that runtime then loads
+	// (about 100 s for a tiny app). Off, an app's own code is translated as it runs; Apple's frameworks stay
+	// translated. `install --translate` turns it on for one install.
+	X86SIM_APP_AOT: process.env.X86SIM_APP_AOT ?? "0",
 	TMPDIR: join(home, "tmp"),
 	XDG_CONFIG_HOME: join(home, "x86sim", "xdg-config"),
 	XDG_CACHE_HOME: join(home, "x86sim", "xdg-cache"),
@@ -152,13 +157,19 @@ const hasUserScopes =
 // GPU helper and, with copy-on-write phones, a FUSE mount): they run in their own systemd user scope, so the
 // helpers outlive the session that started them (an agent's cgroup scope is killed when the agent ends).
 // `lock` is a file the command holds with flock(1) while it runs, waiting for whoever holds it now.
+// `env` adds variables for this one command.
 export async function run(
 	tool: "x86sim" | "aot",
 	args: readonly string[],
-	options: { ownScope?: boolean; lock?: string } = {},
+	options: {
+		ownScope?: boolean;
+		lock?: string;
+		env?: Record<string, string>;
+	} = {},
 ) {
 	await mkdir(env.TMPDIR, { recursive: true });
-	const command = resolveToolCommand(tool, args);
+	const base = resolveToolCommand(tool, args);
+	const command = { ...base, env: { ...base.env, ...options.env } };
 	const direct = options.lock
 		? {
 				...command,

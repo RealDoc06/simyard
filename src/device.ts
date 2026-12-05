@@ -382,16 +382,19 @@ export const commands = {
 			),
 	),
 	install: command(
-		"Install a local .app or .ipa. Returns x86Sim's installation result.",
-		{ ...target, path: z.string().regex(/\.(app|ipa)\/?$/i) },
-		async ({ phone, path }) =>
+		"Install a local .app or .ipa. Returns x86Sim's installation result. translate also translates the app's own code ahead of time: a much slower install, for a large app that starts slowly without it.",
+		{
+			...target,
+			path: z.string().regex(/\.(app|ipa)\/?$/i),
+			translate: z.boolean().optional(),
+		},
+		async ({ phone, path, translate }) =>
 			(
-				await run("x86sim", [
-					"--phone",
-					await phoneName(phone),
-					"install",
-					resolve(path),
-				])
+				await run(
+					"x86sim",
+					["--phone", await phoneName(phone), "install", resolve(path)],
+					translate ? { env: { X86SIM_APP_AOT: "1" } } : {},
+				)
 			).trim(),
 	),
 	launch: command(
