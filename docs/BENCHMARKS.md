@@ -537,3 +537,36 @@ Without the two fixes a long freeze failed here: with the file pages dropped and
 not answer for about 10 s after the thaw and was restarted (150 s frozen); without the frozen clock, uptime and
 every animation jump ahead by the time spent frozen. Four freeze, drop, thaw cycles 50 s apart also kept
 SpringBoard (first screen 4.8, 2.9, 0.8 and 0.8 s).
+
+## A tap returns 1 s sooner (2026-12-05)
+
+devbox, iPhone 17 Pro, iOS 27.3 beta 2 (24C5049d), default phone held awake, Counter in front, patches through
+`0033` installed. A tap is `simyard tap --ref` on Counter's button and returns the settled screen that follows.
+"MCP" is the command inside one agent session, as the MCP server runs it; "CLI" is a new `bin/simyard` process
+per tap.
+
+| | Round 2 baseline | Now |
+| --- | --- | --- |
+| Tap, MCP | 2.48 s | 1.53 to 1.60 s (6 taps) |
+| Tap, CLI | 3.06 s | 2.02 to 2.05 s (5 taps) |
+| Screen read, CLI | 1.33 s | 0.51 to 0.57 s (3 reads) |
+| Inside a tap: which phones run (x86Sim status) | 1.26 s | 0.27 to 0.31 s |
+| Inside a tap: x86Sim's tap and the settled screen | 1.3 s | 1.25 to 1.54 s |
+
+Where the second went: every action first asks x86Sim which phones run, and x86Sim's status measured each
+phone's CPU over one second before answering. simyard does not read that number. `sim status --sample 0` (patch
+`0032`) answers at once; a launcher without the patch ignores the flag.
+
+What is left in a tap, and why it stays: x86Sim holds the touch for 80 ms, waits for the screen to change (up
+to 600 ms), waits for 350 ms without a change, then reads it. That wait is what makes the returned screen the
+one that follows the tap, so it was not shortened. A CLI call adds about 0.45 s of Node start.
+
+Typing after a tap on a text field, on a phone just booted: the first keyboard of a boot comes late. Measured
+on Settings' search field right after a boot: the app did not answer for 10 s after the touch, then answered
+without a focus for another 3 to 4 s. The tap returned a screen without keyboard and `type` failed with "cannot
+type: no focused text field" 3 s later; the keyboard was up 1.2 s after that. The live suite failed on this. Now
+a tap on a text field returns once a field has the focus (patch `0033`, as a tap on an app icon already waits
+for the app), and `type` waits the same way after a tap by coordinates.
+On the next fresh boot the same tap returned after 15.8 s with the keyboard up and `type` worked, and the live suite
+passed from a cold start (47 tests, 349 s). A field that takes the focus at once costs the tap one more question
+to each app on screen (not timed separately).
