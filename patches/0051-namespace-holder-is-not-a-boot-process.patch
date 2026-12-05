@@ -1,0 +1,30 @@
+Subject: [PATCH] devlife: the namespace holder is no device's boot process
+
+darling-userns.sh starts its long-lived holder from the first darling command, with that command's environment.
+When a device boot is that command the holder carries its A64_DEVICE, so erase, clone, save and upgrade
+refuse that device ("stop the device first") until the machine restarts.
+
+diff --git a/tools/launcher/core/src/devlife.rs b/tools/launcher/core/src/devlife.rs
+index 782c3c2..18e45e7 100644
+--- a/tools/launcher/core/src/devlife.rs
++++ b/tools/launcher/core/src/devlife.rs
+@@ -51,7 +51,8 @@ fn ppid_of(pid: i64) -> Option<i64> {
+ 
+ /// Pids of anything booting, running or stopping the device: a process whose environment names it in A64_DEVICE
+ /// (relative: against its cwd; a boot always has it, crate::boot), or -1 for its launchd_sim. This process and its
+-/// ancestors never count.
++/// ancestors never count, and neither does Darling's namespace holder (darling-userns.sh): it serves every device
++/// and keeps the environment of the one whose command happened to start it, long after that device stopped.
+ pub fn boot_processes(dev: &Path) -> Vec<i64> {
+     let real = realpath(dev);
+     let mut mine = std::collections::HashSet::new();
+@@ -70,6 +71,9 @@ pub fn boot_processes(dev: &Path) -> Vec<i64> {
+                 continue;
+             }
+             let Ok(env) = std::fs::read(format!("/proc/{pid}/environ")) else { continue };
++            if std::fs::read(format!("/proc/{pid}/cmdline")).is_ok_and(|c| c == b"sleep\x002147483647\x00") {
++                continue;
++            }
+             let Some(mut v) = env.split(|b| *b == 0).find_map(|e| e.strip_prefix(b"A64_DEVICE=")).map(|v| String::from_utf8_lossy(v).into_owned()) else { continue };
+             if !v.starts_with('/') {
+                 match std::fs::read_link(format!("/proc/{pid}/cwd")) {

@@ -492,6 +492,9 @@ export async function setup(args: string[]) {
 			return mountTools();
 		case "patches": {
 			await appImageStep();
+			// The patched launchers make phones copy-on-write, which is only safe on the fuse-overlayfs
+			// that `setup tools` builds: never one without the other.
+			await mountTools();
 			if (!existsSync(payloadReady)) {
 				const { file, env } = appImageCommand;
 				await mkdir(env.TMPDIR, { recursive: true });
