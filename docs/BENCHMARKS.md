@@ -538,6 +538,45 @@ not answer for about 10 s after the thaw and was restarted (150 s frozen); witho
 every animation jump ahead by the time spent frozen. Four freeze, drop, thaw cycles 50 s apart also kept
 SpringBoard (first screen 4.8, 2.9, 0.8 and 0.8 s).
 
+### A process that dies in the middle of a freeze or a thaw (2026-12-05)
+
+`scripts/idle-crash-proof.sh CASE OUT`, devbox, iPhone 17 Pro, iOS 27.3 beta 2, default phone, patches `0030`
+and `0031` as merged. x86Sim stops itself at a named step (`X86SIM_IDLE_TEST_STOP`) and the script kills it
+there with SIGKILL. "Counted" is the frozen time in the phone's clock record, which the translator takes off the
+guest's uptime; "held" is the time from the freeze to the moment `cgroup.events` said the phone runs again.
+
+| Case | What the next command found | Frozen time, counted against held | Lease |
+| --- | --- | --- | --- |
+| Watcher killed right after its freeze request (held phone, opt-in 10 s, Safari on the proof page) | The kernel finished the freeze, 0 usec and no timer tick in 45 s, no watcher alive. The screen read that thawed it took 2.3 s; a tap reloaded the page; same SpringBoard; uptime and the animation went on from where they stopped; wall clock right. | 49.33 s against 49.40 s | The holder's, then free after the release. The reset started a watcher again. |
+| `take` killed after it counted the frozen time, before the thaw (free pool phone, no watcher running) | The phone stayed frozen (0 usec in 30 s) under a lease in the dead taker's name. The next `take` freed that lease, reset the phone and handed it out in 3.7 s; screen read and a tap on Settings worked; same SpringBoard. | 36.79 s against 36.81 s | None left |
+| The same with the phone's file pages pushed out (1811 MB to 95 MB), then a `take`, a screen read and a stop of that phone at once | The stop won in 2 s. The screen read failed after 32 s with "is off", and the `take` gave up after its 300 s wait with "no free device (1 not booted)". An earlier run of the same race went the other way: the screen read thawed the phone and answered in 1 s, then the stop took it down. | 38.61 s against 38.65 s (36.66 against 36.70 in the earlier run) | None left. The next `take` booted the phone again (139 s) and its screen read worked. |
+
+With a watcher running, the dead taker's lease does not wait for the next command: in one run the watcher had
+the pool reset the phone 10 s after the kill (16.70 s counted in all).
+
+In the third row the script's tap check after the fresh boot failed in both runs, and that was the script: the
+first screen text after a cold `take` listed only Home's page control, so it found no Settings icon to tap. The
+check now waits for the icon. That version has not been run again.
+
+First frames and a countdown, against the same phone when it stayed awake (`frames`: Safari on the proof page
+with a square crossing every 2 s and a countdown driven by a 1 s timer; an 8 s recording at 30 fps started 30 s
+later, once with the phone awake and once with it frozen for those 30 s, so the recording's start is what
+thaws it):
+
+| | Stayed awake | Frozen 33 s, thawed by the recording |
+| --- | --- | --- |
+| Countdown | 578 to 535 in 43.6 s of host time | 513 to 501 in 45.8 s of host time, 33.2 s of them frozen |
+| First new frame in the recording | 0.03 s | 0.03 s |
+| New frames in the first 5 s (150 possible) | 133 | 149 |
+| Longest stall after the first frame | 0.37 s | 0.03 s |
+
+The countdown loses exactly the time the phone was frozen and nothing else, which is what the opt-in costs an
+app with a timer. A second pair of recordings gave 149 and 141 new frames and stalls of 0.07 and 0.10 s, so the
+differences between the columns are noise.
+
+A phone given back without a reset (`x86sim pool release --reset none`) was still awake 120 s later under the
+default; taken and released again through simyard, it was frozen 32 s after the release.
+
 ## A tap returns 1 s sooner (2026-12-05)
 
 devbox, iPhone 17 Pro, iOS 27.3 beta 2 (24C5049d), default phone held awake, Counter in front, patches through

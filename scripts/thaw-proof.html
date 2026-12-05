@@ -23,16 +23,23 @@
 				background: #fff;
 				animation: slide 3600s linear;
 			}
+			/* ?fast=1: the square crosses every 2 s, so every frame of a recording differs from the one before */
+			.fast #bar {
+				animation: slide 2s linear infinite;
+			}
 		</style>
 	</head>
 	<body>
 		<p id="wall">wall ?</p>
 		<p id="ticks">ticks 0</p>
+		<p id="countdown">countdown 600</p>
 		<p id="up">up ?</p>
 		<div id="bar"></div>
 		<script>
-			// Every second: the wall clock, this timer's count, the uptime clock and the animation's position,
-			// shown on the page and sent to the server's log (scripts/thaw-proof.sh reads both).
+			// Every second: the wall clock, this timer's count (and a countdown from 600 by it), the uptime clock
+			// and the animation's position, shown on the page and sent to the server's log (scripts/thaw-proof.sh
+			// and scripts/idle-crash-proof.sh read both).
+			document.body.classList.toggle("fast", location.search.includes("fast=1"));
 			const text = (id, value) => {
 				document.getElementById(id).textContent = value;
 			};
@@ -44,6 +51,7 @@
 				const anim = document.getElementById("bar").getAnimations()[0].currentTime / 1000;
 				text("wall", `wall ${Math.floor(wall)}`);
 				text("ticks", `ticks ${n}`);
+				text("countdown", `countdown ${600 - n}`);
 				text("up", `up ${Math.floor(up)}`);
 				const query = `wall=${wall.toFixed(1)}&n=${n}&up=${up.toFixed(1)}&anim=${anim.toFixed(1)}`;
 				fetch(`/tick.txt?${query}`, { cache: "no-store" }).catch(() => {});
