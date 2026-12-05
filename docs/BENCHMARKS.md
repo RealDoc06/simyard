@@ -862,4 +862,7 @@ with the translator patches of #30 installed, which this change does not need):
 - Cost: one `defaults` process in the phone per launch, 1.2 to 2.4 s of one core on the busy lab, off the path.
 - An app started by a tap on its icon is not followed by the switch-off, so the launch after that one is as
   before.
+- Open: one hand run right after a boot, with the lab at load 35 to 48, returned "Count: 0" after a tap that
+  followed `launch` at once, and no echo after typing. The same steps passed from a fresh boot at load 25 to 30
+  and three times on the booted phone. Whether the switch-off played a part is not known.
 
