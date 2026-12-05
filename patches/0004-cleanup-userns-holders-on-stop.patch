@@ -1,0 +1,44 @@
+Subject: [PATCH] boot: reap per-phone userns holders on stop and keep holders out of join_scope
+
+diff --git a/tools/launcher/core/src/boot/container.rs b/tools/launcher/core/src/boot/container.rs
+index 8b01668..c8e54f2 100644
+--- a/tools/launcher/core/src/boot/container.rs
++++ b/tools/launcher/core/src/boot/container.rs
+@@ -93,6 +93,27 @@ pub fn stop(darling: &Path, dev: &Path, st: &Path, prefix: &Path) {
+         let _ = std::fs::remove_file(init);
+         let _ = std::fs::remove_file(prefix.join(".darlingserver.sock"));
+     }
++    // End any per-phone userns namespace holder (darling-userns.sh's `sleep 2147483647`) started for this prefix,
++    // so the phone's transient systemd scope exits cleanly and releases mount references to per-device overlays.
++    let pre_name = prefix.file_name().and_then(|n| n.to_str()).unwrap_or("");
++    let phone_tag = pre_name.strip_prefix("a64prefix-").map(|n| format!("/simyard-userns/phone-{n}-"));
++    for p in Proc::all().filter(|p| p.comm() == "sleep" && p.argv().get(1).is_some_and(|a| a == "2147483647")) {
++        let mine = phone_tag.as_ref().is_some_and(|tag| p.var("X86SIM_SCRATCH").is_some_and(|s| s.contains(tag)))
++            || p.var("DPREFIX").is_some_and(|d| Path::new(&d) == prefix);
++        if mine {
++            proc::kill(p.0, libc::SIGTERM);
++        }
++    }
++    if let Some(phone) = pre_name.strip_prefix("a64prefix-") {
++        if let Some(parent) = prefix.parent() {
++            let needle = format!("phone-{phone}-");
++            for entry in std::fs::read_dir(parent.join("simyard-userns")).into_iter().flatten().flatten() {
++                if entry.file_name().to_string_lossy().starts_with(&needle) {
++                    let _ = std::fs::remove_dir_all(entry.path());
++                }
++            }
++        }
++    }
+ }
+ 
+ /// `argv` in a systemd user scope with a disk read/write cap and low IO/CPU weight (cli/lib/config.sh's limits: the
+@@ -171,7 +192,7 @@ pub fn join_scope(prefix: &Path, udid: &str) {
+     for p in Proc::all() {
+         let comm = p.comm();
+         // A shared GPU helper must outlive the scope of the phone that started it.
+-        if comm == "mtlvk" {
++        if comm == "mtlvk" || (comm == "sleep" && p.argv().get(1).is_some_and(|a| a == "2147483647")) {
+             continue;
+         }
+         let mine = (comm == "darlingserver" && p.argv().get(1).is_some_and(|a| *a == pre)) || p.env().iter().any(|kv| want.contains(kv));
+         if mine && std::fs::write(&procs, p.0.to_string()).is_err() && std::fs::metadata(&procs).is_err() {

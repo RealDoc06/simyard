@@ -1,12 +1,16 @@
 #!/bin/sh
-# Stock Darling keeps a mount namespace per build. Give each mounted runtime its
-# own holder so a newly mounted image is visible without restarting other phones.
+# Stock Darling keeps one mount namespace per build. Give each phone its own
+# holder (reaped when the phone stops so its systemd scope exits cleanly) and
+# start shared holders (such as the AOT builder's a64testprefix) in their own
+# x86sim.slice scope outside any phone's cgroup.
 set -eu
 prefix=${DPREFIX:-}
 prefix=${prefix##*/}
+base_scratch=${X86SIM_SCRATCH:-${XDG_CACHE_HOME:-$HOME/.cache}/x86sim}
 case $prefix in
     a64prefix-*)
-        device="$X86SIM_ROOT/var/device-a64-${prefix#a64prefix-}"
+        phone=${prefix#a64prefix-}
+        device="$X86SIM_ROOT/var/device-a64-$phone"
         if [ -f "$device/runtime" ]; then
             runtime=$(cat "$device/runtime")
             root="$X86SIM_ROOT/runtimes/$runtime/RuntimeRoot"
@@ -14,11 +18,31 @@ case $prefix in
                 mount=$(stat -Lc %d "$root")
                 if [ -f "$device/data.lower" ] && [ -d "$device/data" ]; then
                     dmount=$(stat -Lc %d "$device/data")
-                    export X86SIM_SCRATCH="$X86SIM_SCRATCH/simyard-userns/$runtime-$mount-$dmount"
+                    export X86SIM_SCRATCH="$base_scratch/simyard-userns/phone-$phone-$mount-$dmount"
                 else
-                    export X86SIM_SCRATCH="$X86SIM_SCRATCH/simyard-userns/$runtime-$mount"
+                    export X86SIM_SCRATCH="$base_scratch/simyard-userns/phone-$phone-$mount"
                 fi
             fi
+        fi
+        ;;
+    *)
+        if [ -n "${X86SIM_RUNTIME:-}" ] && [ -d "$X86SIM_RUNTIME" ]; then
+            rmount=$(stat -Lc %d "$X86SIM_RUNTIME")
+            export X86SIM_SCRATCH="$base_scratch/simyard-userns/shared-$rmount"
+        else
+            export X86SIM_SCRATCH="$base_scratch/simyard-userns/shared"
+        fi
+        id=$(cat "$X86SIM_ROOT/darling-prefix/.x86sim-complete" 2>/dev/null || true)
+        pidf="$X86SIM_SCRATCH/userns-$id.pid"
+        alive=0
+        if [ -n "$id" ] && [ -f "$pidf" ]; then
+            p=$(cat "$pidf" 2>/dev/null || true)
+            [ -n "$p" ] && [ -e "/proc/$p/root/opt/x86sim/.holder-$id" ] && alive=1
+        fi
+        if [ "$alive" = 0 ] && [ -S "${XDG_RUNTIME_DIR:-/nonexistent}/bus" ] && command -v systemd-run >/dev/null 2>&1; then
+            systemd-run --user --scope --quiet --collect --slice=x86sim.slice -- \
+                env -u DPREFIX -u A64_DPREFIX -u SIMULATOR_UDID -u __mldr_sockpath \
+                "$X86SIM_ROOT/darling-prefix/bin/darling" --help >/dev/null 2>&1 || true
         fi
         ;;
 esac
