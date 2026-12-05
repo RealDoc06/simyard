@@ -104,13 +104,22 @@ Doc's instruction on 2026-12-04: finish everything still open.
   - Fix 2, "the runtime disappeared": the runtime mounts and the shared GPU helper lived in the session that
     started them and died with it, leaving phones stuck in "starting". They now run in their own systemd user
     scope and survive the session. Checked with a throwaway session.
-- **Optimization: handed to Claude Fable 5.2 (high effort) on 2026-12-05**, Doc's decision after Gemini 4 Neon
-  ran out of quota. Doc's goal, verbatim: "make the simulator 100x faster (less resources on host machine) and
-  lightweight on disk". It continues from Neon's branch (`t3/simyard-round-2-optimization`: benchmark script
-  that rejects busy-host samples, `simyard ls` without templates, the leftover `sleep` per boot, input
-  readiness without a one second status call), delivers stacked PRs, and is the only agent using phones while
-  it runs. Order: idle CPU about 0 and frames on demand, many phones at once, install/launch/tap/boot speed,
-  disk, then an independent re-measure and one table in BENCHMARKS.md.
+- **Optimization: Claude Fable 5.2 (high effort) since 2026-12-05**, Doc's decision after Gemini 4 Neon ran out
+  of quota. Doc's goal, verbatim: "make the simulator 100x faster (less resources on host machine) and
+  lightweight on disk". Split three ways on Doc's request to parallelize:
+  - idle CPU (freezing unused phones), RAM and many phones, tap round trip, final re-measure: one agent on
+    devbox, the only one using devbox's phones. First result (its own, unreviewed): a frozen phone uses 0 CPU.
+  - install, launch, first frame, stopped-pool take, cold boot: a second agent, on the lab VM.
+  - disk (copy-on-write by default, template and cache size): a third agent, starts when the lab VM is ready.
+  Each PR gets a review by another provider (GPT Sol) as it lands.
+- **Lab VM `simyard-lab` (2026-12-05, Doc asked for it).** VM 122 on nodo-3, 10.10.10.122, user `doc`, devbox's
+  SSH key: 16 cores, 24 GB RAM (balloon down to 12 GB), 120 GB thin disk on `local-lvm`, Debian 13 cloud image.
+  Disposable: Doc may delete it, so nothing lives only there. A Claude Sonnet agent is setting simyard up on it
+  with the real `simyard setup` path (first run on a machine that is not devbox) with three independent homes.
+  What I did on nodo-3, all of it: downloaded `debian-13-generic-amd64.qcow2` to `/var/lib/vz/import`
+  (checksum verified, 0.4 GB, can be deleted), `qm create 122`, and once `qm destroy 122` on my own first
+  attempt (200 GB would have overbooked the thin pool; 120 GB keeps the sum of all disks under the pool size).
+  No existing guest and no `films` storage was touched. To remove: `qm stop 122 && qm destroy 122 --purge`.
   Clean baseline on `main` (iPhone 17 Pro, iOS 27.3 beta 2, quiet host), the numbers to beat:
   - CPU at rest, share of one core: leased on the home screen 9.7%, leased inside the Counter app 30.8%,
     released in the pool 20.2%.
