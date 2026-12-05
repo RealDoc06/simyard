@@ -114,6 +114,14 @@ Doc's instruction on 2026-12-04: finish everything still open.
     waits in x86Sim's tooling; the 27.3 beta 2 translation image was trained on one boot only.
   - disk (copy-on-write by default, template, cache and SDK size): a third agent, on the lab VM (`~/sy/c`).
   Each PR gets a review by another provider (GPT Sol) as it lands.
+  Open on 2026-12-05 evening, nothing merged yet:
+  - PR #21 (idle): unused phones are frozen, 0 CPU. In review by GPT Sol, live on the lab.
+  - PR #26 (speed): install without translating the app, 217-287 s down to 10-20 s on the lab when quiet;
+    launch 38 s to about 8-9 s, likely but without a clean comparison. #27 (launch wait, no measured gain) and
+    #28 (take waits out a reset) on top. In review by GPT Sol. #25 is a draft: bigger translation image on a
+    runtime's first use, benefit unproven. Launch zoom length and stopped-pool take are NOT improved yet; the
+    rest of launch time needs work in the translator itself.
+  - PR #23 and #24 (disk): drafts in progress, runtime install that unpacks while downloading, overlay fixes.
 - **Lab VM `simyard-lab` (2026-12-05, Doc asked for it).** VM 122 on nodo-3, 10.10.10.122, user `doc`, devbox's
   SSH key: 16 cores, 24 GB RAM (balloon down to 12 GB), 120 GB thin disk on `local-lvm`, Debian 13 cloud image.
   Disposable: Doc may delete it, so nothing lives only there. Set up by a Claude Sonnet agent with the real
