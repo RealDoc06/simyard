@@ -1,9 +1,11 @@
 // `simyard runtime install|rm`: a front for scripts/runtime.sh, which downloads an iOS runtime from Apple and
 // serves it from its read-only image. `resolveRuntime` is pure; `installRuntime` is also setup's runtime step.
 import { spawn } from "node:child_process";
+import { rm } from "node:fs/promises";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { listRuntimes, type Row } from "./ls.ts";
-import { home, phones } from "./x86sim.ts";
+import { cache, home, phones, poolsOn, run } from "./x86sim.ts";
 
 const script = fileURLToPath(new URL("../scripts/runtime.sh", import.meta.url));
 
@@ -52,7 +54,9 @@ export async function installRuntime(query?: string) {
 	return { row, installed: true };
 }
 
-// Removes an installed runtime (its image, overlay and folder). Refuses while a phone on it is running.
+// Removes an installed runtime and what only it can use: its image, overlay and folder, the pools of phones
+// that boot it, and the code x86Sim translated for it (cache/jc-BUILD, several GB). Refuses while a phone on
+// it is running.
 export async function removeRuntime(build: string) {
 	const running = (await phones()).filter(
 		(p) => p.build === build && p.running,
@@ -61,5 +65,15 @@ export async function removeRuntime(build: string) {
 		throw new Error(
 			`Phones still run on ${build}: ${running.map((p) => p.name).join(", ")}`,
 		);
+	for (const pool of await poolsOn(build))
+		await run("x86sim", [
+			"pool",
+			"down",
+			"--delete",
+			"--force",
+			"--pool",
+			pool,
+		]);
 	await runtimeScript("rm", build);
+	await rm(join(cache, `jc-${build}`), { recursive: true, force: true });
 }
