@@ -66,6 +66,11 @@ const env = {
 	X86SIM_PREFIX: join(scripts, "userns"),
 	// Older experimental launchers enabled overlays unless explicitly disabled.
 	X86SIM_POOL_OVERLAY: process.env.X86SIM_POOL_OVERLAY ?? "0",
+	// Which phones are frozen while nobody uses them (patches/0030: no CPU, memory kept, thawed by the next use).
+	// "free": pool phones nobody holds, 20 s after their reset. A number of seconds: also a leased phone no
+	// command, recording or viewer has used for that long, which then sleeps between actions (its apps make no
+	// progress meanwhile, unlike on Apple's simulator, so only on request). 0: none.
+	X86SIM_IDLE_FREEZE: process.env.X86SIM_IDLE_FREEZE ?? "free",
 	TMPDIR: join(home, "tmp"),
 	XDG_CONFIG_HOME: join(home, "x86sim", "xdg-config"),
 	XDG_CACHE_HOME: join(home, "x86sim", "xdg-cache"),
@@ -75,12 +80,13 @@ const env = {
 // environment (setup: the Apple sign-in at a terminal, toolchain installs, builds with a relocated toolchain).
 export const appImageCommand = { file: appImage, env } as const;
 
-type ToolName = "x86sim" | "aot" | "mcp";
+type ToolName = "x86sim" | "aot" | "mcp" | "ctl";
 
 const toolBinaryNames: Record<ToolName, string> = {
 	x86sim: "x86sim",
 	aot: "x86sim-aot",
 	mcp: "x86sim-mcp",
+	ctl: "x86sim-ctl",
 };
 
 // AppRun initializes and repairs the payload. Only bypass it when its pinned
@@ -94,7 +100,22 @@ export function resolveToolCommand(
 	const root = override?.data ?? data;
 	const scratch = override?.cache ?? cache;
 	const bin = join(dir, "tools/launcher/target/release", toolBinaryNames[tool]);
-	const fallback = { command: appImage, args: [tool, ...args], env };
+	// AppRun has an entry for every tool but x86sim-ctl, which is started from AppRun's shell instead (the same
+	// environment, X86SIM_APP included).
+	const fallback =
+		tool === "ctl"
+			? {
+					command: appImage,
+					args: [
+						"shell",
+						"-c",
+						`exec "$X86SIM_APP/tools/launcher/target/release/${toolBinaryNames.ctl}" "$@"`,
+						toolBinaryNames.ctl,
+						...args,
+					],
+					env: { ...env, SHELL: "/bin/sh" },
+				}
+			: { command: appImage, args: [tool, ...args], env };
 	if (process.env.X86SIM_REFRESH_PAYLOAD || !existsSync(join(dir, ".complete")))
 		return fallback;
 	try {
@@ -154,7 +175,7 @@ const hasUserScopes =
 // `lock` is a file the command holds with flock(1) while it runs, waiting for whoever holds it now.
 // `env` adds variables for this one command.
 export async function run(
-	tool: "x86sim" | "aot",
+	tool: Exclude<ToolName, "mcp">,
 	args: readonly string[],
 	options: {
 		ownScope?: boolean;
@@ -207,6 +228,45 @@ export async function run(
 	}
 }
 
+// Keeps `phone` running until the returned function is called, and thaws it first if it was frozen as unused
+// (X86SIM_IDLE_FREEZE above). x86Sim's own tools do this for the commands they run; this is for code that talks
+// to a phone's files or sockets itself (the Bridge queue, the gateway's input socket, the recorder's start).
+export function keepAwake(phone: string) {
+	return holdAwake(phone, resolveToolCommand("ctl", ["idle", "hold", phone]));
+}
+
+// Runs `x86sim-ctl idle hold` as given and resolves once it says the phone runs ("ready"); the returned function
+// ends the hold. Throws when it ends without saying so. A launcher without the patch has no such tool and
+// freezes nothing: then there is nothing to hold.
+export async function holdAwake(
+	phone: string,
+	tool: { command: string; args: string[]; env: NodeJS.ProcessEnv },
+) {
+	const child = spawn(tool.command, tool.args, {
+		env: tool.env,
+		stdio: ["pipe", "pipe", "pipe"],
+	});
+	let said = "";
+	child.stderr.on("data", (chunk) => {
+		said += chunk;
+	});
+	const ready = await new Promise<boolean>((resolve, reject) => {
+		child.stdout.once("data", (line) => resolve(`${line}`.includes("ready")));
+		child.once("close", () => resolve(false));
+		child.once("error", reject);
+	});
+	if (!ready) {
+		child.kill();
+		if (said.includes('unknown tool "idle"')) return () => {};
+		throw new Error(
+			`Could not wake ${phone}: ${said.trim() || "x86sim-ctl idle hold ended without an answer"}`,
+		);
+	}
+	return () => {
+		child.stdin.end();
+	};
+}
+
 // x86Sim names a runtime's folder `<platform>-<version>-<build>-<arch>`, e.g. ios-27.2-24B8117-arm64.
 export function parseRuntimeDir(dir: string) {
 	const m = /^ios-([\d.]+)-([A-Za-z0-9]+)-arm64$/.exec(dir.trim());
@@ -239,10 +299,11 @@ const Status = type({
 export type Phone = Awaited<ReturnType<typeof phones>>[number];
 
 // Every phone x86Sim knows, with the runtime build it boots and, while running, its memory and process count.
-// Samples for about a second (x86Sim measures CPU over that time).
+// `--sample 0` skips x86Sim's CPU measurement, which simyard does not read and which takes a second
+// (patches/0032; a launcher without the patch ignores the flag and takes that second).
 export async function phones() {
 	const status = Status.assert(
-		JSON.parse(await run("aot", ["sim", "status", "--json"])),
+		JSON.parse(await run("aot", ["sim", "status", "--json", "--sample", "0"])),
 	);
 	return Promise.all(
 		status.map(async (s) => {

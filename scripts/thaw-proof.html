@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta name="viewport" content="width=device-width" />
+		<title>thaw proof</title>
+		<style>
+			@keyframes slide {
+				from {
+					transform: translateX(0);
+				}
+				to {
+					transform: translateX(300px);
+				}
+			}
+			body {
+				font: 28px -apple-system, sans-serif;
+				background: #000;
+				color: #fff;
+			}
+			#bar {
+				width: 40px;
+				height: 40px;
+				background: #fff;
+				animation: slide 3600s linear;
+			}
+		</style>
+	</head>
+	<body>
+		<p id="wall">wall ?</p>
+		<p id="ticks">ticks 0</p>
+		<p id="up">up ?</p>
+		<div id="bar"></div>
+		<script>
+			// Every second: the wall clock, this timer's count, the uptime clock and the animation's position,
+			// shown on the page and sent to the server's log (scripts/thaw-proof.sh reads both).
+			const text = (id, value) => {
+				document.getElementById(id).textContent = value;
+			};
+			let n = 0;
+			setInterval(() => {
+				n++;
+				const wall = Date.now() / 1000;
+				const up = performance.now() / 1000;
+				const anim = document.getElementById("bar").getAnimations()[0].currentTime / 1000;
+				text("wall", `wall ${Math.floor(wall)}`);
+				text("ticks", `ticks ${n}`);
+				text("up", `up ${Math.floor(up)}`);
+				const query = `wall=${wall.toFixed(1)}&n=${n}&up=${up.toFixed(1)}&anim=${anim.toFixed(1)}`;
+				fetch(`/tick.txt?${query}`, { cache: "no-store" }).catch(() => {});
+			}, 1000);
+		</script>
+	</body>
+</html>

@@ -34,7 +34,9 @@ sudo loginctl enable-linger "$USER"   # phones and runtime mounts outlive the lo
 ```
 
 `setup patches` builds x86Sim's launchers and needs a current Rust from [rustup](https://rustup.rs) (Debian's is
-too old): `curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal`.
+too old): `curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal`. It also builds x86Sim's translator
+with clang and lld: `sudo apt-get install clang lld` (a versioned `clang-19 lld-19` works too), or the Swift
+toolchain from `simyard setup toolchain`.
 
 ```sh
 pnpm install
@@ -102,9 +104,20 @@ so the first default `take` after upgrading prepares a fresh template. Set `SIMY
 gateway to use pools without those two features and reuse existing templates. Start the gateway with the same setting
 used to warm its pools.
 
+A phone that is free in its pool takes no CPU. With simyard's patches (`simyard setup patches`) it is frozen 20
+seconds after its release, and the next `take` thaws it with its memory and clocks as they were. A phone you
+hold is not frozen: its apps, timers and downloads run on between your commands, as on Apple's simulator.
+
+`X86SIM_IDLE_FREEZE=<seconds>` in the environment of the CLI, the MCP server or the gateway lets a held phone
+sleep between actions too. It is frozen after that many seconds without a command, a recording or a viewer, and
+the next command wakes it, about a second slower than on a phone that is awake. Its apps make no progress while
+it sleeps, which Apple's simulator does not do to them, so this is off unless you set it. `X86SIM_IDLE_FREEZE=0`
+freezes nothing, free phones included. A phone follows the last command that named it, so use one setting for
+everything that drives it. `docs/SERVICES.md` says what a freeze changes.
+
 ### Read and interact
 
-`screen` prints accessibility text with element refs. `tap --ref @e3` or `tap --x 25 --y 90` taps in screen points. Use `type --text "Hello"`, `swipe --direction left` (or `swipe --x1 201 --y1 600 --x2 201 --y2 200`), or `scroll --direction down --amount 1`. Each action returns the settled screen: simyard re-reads it for up to 30 s while the front app is still busy. While the software keyboard is up, `scroll` and a directional `swipe` drag inside the visible part above it (x86Sim's own gestures start on the keyboard there and move nothing). Input needs Apple's simulator host components.
+`screen` prints accessibility text with element refs. `tap --ref @e3` or `tap --x 25 --y 90` taps in screen points. Use `type --text "Hello"`, `swipe --direction left` (or `swipe --x1 201 --y1 600 --x2 201 --y2 200`), or `scroll --direction down --amount 1`. Each action returns the settled screen: simyard re-reads it for up to 30 s while the front app is still busy. A tap on a text field returns once the field has the focus, which takes several seconds for the first keyboard after a boot. While the software keyboard is up, `scroll` and a directional `swipe` drag inside the visible part above it (x86Sim's own gestures start on the keyboard there and move nothing). Input needs Apple's simulator host components.
 
 ### Apps and logs
 
