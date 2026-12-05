@@ -1,12 +1,6 @@
 # Status
 
 ## Blocked / needs Doc
-**Your decision needed: who finishes the optimization.** Gemini 4 Neon ran out of Antigravity quota at 02:10
-on 2026-12-05 ("resets in 114 h", so about 2026-12-09 20:00). You asked for Neon to manage this part, so I did
-not hand it to another model. Choices: wait for the reset, raise the Antigravity limit, or let GPT Sol or
-Claude Opus continue from Neon's branch (`t3/simyard-round-2-optimization`, pushed, 4 commits, nothing lost).
-Everything else keeps going meanwhile.
-
 **Shared machine incident, 2026-12-04 23:42 to 2026-12-05 00:50.** Seven other T3 Code threads ("PQ ...", your
 other projects) ran Rust builds on devbox: about 20 GB in 30 minutes, free space from 21 GB to 0.16 GB, all
 CPUs busy. I did not touch those threads or their files. I deleted simyard's own temp files and its iOS 27.2
@@ -14,9 +8,6 @@ translation cache (3.8 GB, rebuilt on the next 27.2 boot, about 12 minutes). The
 the 8 GB floor and resumed at 00:52 with 23.8 GB free; it re-measures its baseline, because timings taken
 while the CPUs were busy are not trustworthy, and its scripts now stop at 10 GB free. If those builds start
 again, simyard pauses again.
-
-**Apple password once more, when you are back.** The clock offset fix needs one file from Xcode, and the
-Apple sign-in has expired (password only, no code until 2027-01-03). I will ask through the private prompt.
 
 **OK to report a crash to x86Sim?** An accessibility read while Settings is suspended can kill Settings (x86Sim's
 `host/simax/simax.m` writes to a closed socket; `SO_NOSIGPIPE` would fix it). Found by the fidelity agent, not
@@ -113,11 +104,13 @@ Doc's instruction on 2026-12-04: finish everything still open.
   - Fix 2, "the runtime disappeared": the runtime mounts and the shared GPU helper lived in the session that
     started them and died with it, leaving phones stuck in "starting". They now run in their own systemd user
     scope and survive the session. Checked with a throwaway session.
-- **Optimization, round 2 (Gemini 4 Neon): stopped by quota, see above.** Done on its branch, not merged, not
-  yet reviewed: a repeatable benchmark script that rejects samples taken on a busy host, `simyard ls` no longer
-  counts templates, the leftover `sleep` process per boot is ended with the phone, and actions check input
-  readiness without a one second status call. In progress when it stopped: freezing released pool phones.
-  Not started: idle CPU, memory, install speed, copy-on-write by default, cold boot.
+- **Optimization: handed to Claude Fable 5.2 (high effort) on 2026-12-05**, Doc's decision after Gemini 4 Neon
+  ran out of quota. Doc's goal, verbatim: "make the simulator 100x faster (less resources on host machine) and
+  lightweight on disk". It continues from Neon's branch (`t3/simyard-round-2-optimization`: benchmark script
+  that rejects busy-host samples, `simyard ls` without templates, the leftover `sleep` per boot, input
+  readiness without a one second status call), delivers stacked PRs, and is the only agent using phones while
+  it runs. Order: idle CPU about 0 and frames on demand, many phones at once, install/launch/tap/boot speed,
+  disk, then an independent re-measure and one table in BENCHMARKS.md.
   Clean baseline on `main` (iPhone 17 Pro, iOS 27.3 beta 2, quiet host), the numbers to beat:
   - CPU at rest, share of one core: leased on the home screen 9.7%, leased inside the Counter app 30.8%,
     released in the pool 20.2%.
@@ -141,11 +134,16 @@ Doc's instruction on 2026-12-04: finish everything still open.
   Still different from Apple's simulator:
   - the launch zoom lasts 53 to 70 frames here against Apple's 13, because the app's first frame takes over a
     second on these CPUs. That is speed, not content, and belongs to the optimization work.
-  - the status bar clock sits 1 pt to the right. Needs the display mask file from Xcode (see "needs Doc").
+  - the status bar clock sits 1 pt to the right. The files it may depend on are now on devbox (2026-12-05):
+    Xcode 27.2 was downloaded again, and the iPhone 17 Pro display mask (`4E5532ED-...pdf`, 1206 x 2622) and
+    sensor bar image (`sensor_bar_class_04.pdf`) sit inside its `XcodeSystemResources.pkg`, which x86Sim never
+    reads. Kept under `~/.local/share/simyard/apple/xcode-27.2` (146 MB, Apple's, never committed); the 2 GB
+    archive is deleted. Next: hand them to the phone through simfb and compare the clock. Waits for the
+    optimization agent, which has the phones.
   - the first cold launch on a fresh phone can still show a black card while `splashboardd` starts.
   - seen once, not reproduced in five more recordings: the Home wallpaper black for 11 frames.
 - **Known small things.** `simyard ls` counts pool templates as devices and one `sleep` process is left per boot
-  (both fixed on the unmerged optimization branch). The old widget-free pools still take about 10 GB. Real `setup xcode` and `setup toolchain` runs are still unverified.
+  (both fixed on the unmerged optimization branch). The old widget-free pools still take about 10 GB. The sign-in and Xcode download behind `setup xcode` ran for real on 2026-12-05 (through x86Sim directly); a real `setup toolchain` install is still unverified.
 
 ## Notes
 - **Disk.** Staged extraction and direct DMG mounting fit the 8 GB reserve. The largest pair
@@ -166,9 +164,11 @@ Doc's instruction on 2026-12-04: finish everything still open.
 
 - **Apple sign-in.** Automated with x86Sim's own `account login --password-file` and the code on stdin.
   The credentials go through T3 Code's private prompt, never through chat or the repo. The session is a 0600
-  file under `~/.local/share/simyard/x86sim/xdg-config`. Apple ended the first web session within two hours;
-  signing in again needs the password only (no code until 2027-01-03), so the password prompt comes once more
-  right before the Xcode download.
+  file under `~/.local/share/simyard/x86sim/xdg-config`; Apple ends web sessions within hours.
+  Since 2026-12-05, on Doc's request, the Apple ID and password are kept in `~/.local/share/simyard/apple-id`
+  (folder 0700, files 0600, outside the repo), so signing in again needs no prompt. x86Sim's own renewal wants
+  a desktop keyring, which devbox does not have. Apple may still ask for a texted code: it did on 2026-12-05
+  although the earlier sign-in said "no code until 2027-01-03". To remove: delete that folder.
 
 - **Device panel (milestone 5), studied read-only on 2026-12-04.** A fake `xcrun simctl` cannot work: T3 Code's
   local host, its SSH host probe and the `agent-device` daemon each refuse anything that is not macOS, and the
@@ -191,6 +191,9 @@ Doc's instruction on 2026-12-04: finish everything still open.
 - 2026-12-04: widgets will be on by default (Apple's simulator shows them, and AGENTS.md forbids defaults that
   change the screen), with an explicit opt-out for lean phones. Costs about 1.1 GB per phone until made
   cheaper. Not built yet; say so if you prefer lean by default.
+- 2026-12-05 (Doc): x86Sim and the other sources simyard builds on may be changed wherever that buys
+  performance; no longer limited to a minimal patch set. Still kept as patch files, still nothing filed upstream
+  without Doc's OK.
 - 2026-12-04: **thin layer over pinned x86Sim releases**, not our own runner. Evidence in
   [BENCHMARKS.md](BENCHMARKS.md): stock already shares AOT code and the GPU helper, has a pool and trims idle
   memory. What simyard adds: the runtime served straight from Apple's 8.3 GB image (stock needs 26.5 GB), a
