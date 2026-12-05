@@ -109,13 +109,20 @@ Doc's instruction on 2026-12-04: finish everything still open.
   lightweight on disk". Split three ways on Doc's request to parallelize:
   - idle CPU (freezing unused phones), RAM and many phones, tap round trip, final re-measure: one agent on
     devbox, the only one using devbox's phones. First result (its own, unreviewed): a frozen phone uses 0 CPU.
-  - install, launch, first frame, stopped-pool take, cold boot: a second agent, on the lab VM.
-  - disk (copy-on-write by default, template and cache size): a third agent, starts when the lab VM is ready.
+  - install, launch, first frame, stopped-pool take, cold boot: a second agent, on the lab VM (`~/sy/b`).
+    Its leads, unmeasured: install re-translates the whole 1.3 GB image for any app; launch is mostly fixed
+    waits in x86Sim's tooling; the 27.3 beta 2 translation image was trained on one boot only.
+  - disk (copy-on-write by default, template, cache and SDK size): a third agent, on the lab VM (`~/sy/c`).
   Each PR gets a review by another provider (GPT Sol) as it lands.
 - **Lab VM `simyard-lab` (2026-12-05, Doc asked for it).** VM 122 on nodo-3, 10.10.10.122, user `doc`, devbox's
   SSH key: 16 cores, 24 GB RAM (balloon down to 12 GB), 120 GB thin disk on `local-lvm`, Debian 13 cloud image.
-  Disposable: Doc may delete it, so nothing lives only there. A Claude Sonnet agent is setting simyard up on it
-  with the real `simyard setup` path (first run on a machine that is not devbox) with three independent homes.
+  Disposable: Doc may delete it, so nothing lives only there. Set up by a Claude Sonnet agent with the real
+  `simyard setup` path, the first run on a machine that is not devbox: three independent homes (`~/sy/base`,
+  `b`, `c`, 27 GB together), two phones at once checked (take, screen, tap, install, launch). It found seven
+  fresh-machine bugs, fixed in PR #20 (merged): missing `make`, `SIMYARD_HOME` ignored by the runtime script,
+  Rust too old in Debian, two homes sharing one screen buffer, two first boots at once timing out, the first
+  clone of a new template failing (new patch 0022), README prerequisites. sudo on the lab: apt packages and
+  `loginctl enable-linger`, nothing else. Lab times are slower than devbox's (hard disk, older cores).
   What I did on nodo-3, all of it: downloaded `debian-13-generic-amd64.qcow2` to `/var/lib/vz/import`
   (checksum verified, 0.4 GB, can be deleted), `qm create 122`, and once `qm destroy 122` on my own first
   attempt (200 GB would have overbooked the thin pool; 120 GB keeps the sum of all disks under the pool size).
