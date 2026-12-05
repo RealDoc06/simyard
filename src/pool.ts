@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -95,10 +96,24 @@ async function configureTemplate(id: string, model: string, build: string) {
 		await run("aot", ["--device", dir, "features", "set", feature, "on"]);
 }
 
-// `up` and `take` can boot phones, so they run in their own scope (see `run`).
+// One first boot of a pool template at a time for this user, across every SIMYARD_HOME. A first boot translates
+// the runtime and must reach the Home screen within x86Sim's fixed 1200 s; two at once on a 16-core host missed it.
+const firstBootLock = join(
+	process.env.XDG_RUNTIME_DIR || tmpdir(),
+	"simyard-first-boot.lock",
+);
+
+// `up` and `take` can boot phones, so they run in their own scope (see `run`). An `up` whose template has not
+// reached its Home screen yet waits for the first-boot lock.
 async function pool(name: string, ...args: string[]) {
+	const firstBoot =
+		args[0] === "up" &&
+		!existsSync(
+			join(data, "var", `device-a64-${name}-template`, ".home-reached"),
+		);
 	return run("x86sim", ["pool", ...args, "--pool", name, "--json"], {
 		ownScope: args[0] === "up" || args[0] === "take",
+		...(firstBoot && { lock: firstBootLock }),
 	});
 }
 async function status(name: string) {

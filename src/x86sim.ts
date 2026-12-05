@@ -151,13 +151,21 @@ const hasUserScopes =
 // `ownScope` is for commands that can leave helpers running after they return (booting a phone starts the shared
 // GPU helper and, with copy-on-write phones, a FUSE mount): they run in their own systemd user scope, so the
 // helpers outlive the session that started them (an agent's cgroup scope is killed when the agent ends).
+// `lock` is a file the command holds with flock(1) while it runs, waiting for whoever holds it now.
 export async function run(
 	tool: "x86sim" | "aot",
 	args: readonly string[],
-	options: { ownScope?: boolean } = {},
+	options: { ownScope?: boolean; lock?: string } = {},
 ) {
 	await mkdir(env.TMPDIR, { recursive: true });
-	const direct = resolveToolCommand(tool, args);
+	const command = resolveToolCommand(tool, args);
+	const direct = options.lock
+		? {
+				...command,
+				command: "flock",
+				args: [options.lock, command.command, ...command.args],
+			}
+		: command;
 	const resolved =
 		options.ownScope && hasUserScopes
 			? {
