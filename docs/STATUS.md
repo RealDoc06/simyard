@@ -139,8 +139,16 @@ Doc's instruction on 2026-12-04: finish everything still open.
       later, inside installd, cause unknown.
     - Not started: lower CPU for held phones, the final re-measure and the one before/after table. Many
       phones (branch `perf/park`, no PR): four phones ran at once where the baseline stopped at one.
-    - Neon agents: speed (lab) started. Devbox starts when the #21 check is done, disk when its handover is
-      in.
+    - Disk, all drafts: #23 runtime install unpacks while it downloads (peak extra disk 8.9 GB against about
+      17.9 GB, image byte-identical), #32 `runtime rm` frees the runtime's pools and translated code (14.05
+      to 2.00 GB) and no longer fails with "busy", #33 `setup status` shows whether phones are cheap clones.
+      Drafts because the live suite failed five times on the lab inside `take` (template first boot over
+      x86Sim's 1200 s, or the clone failing on a template that needed three boots); not yet shown whether
+      plain main fails the same way there. #24 parked.
+    - Disk, measured: a fresh setup is 10.48 GB; an extra phone is 1.4 GB on devbox (ext4, a full copy of the
+      template) and 116 MB with phones on an XFS volume (reflink; one phone only so far).
+    - Neon agents: speed and disk (both on the lab) started. Devbox starts when the #21 check is done.
+    - Asked Doc: phones on an XFS volume on devbox (one sudo loop mount) would save about 1.4 GB per phone.
   - PR #29 (actions, stacked on #21): a tap through MCP 1.5 to 1.6 s against 2.5 s, a screen read 0.5 s
     against 1.3 s. Not reviewed yet; waits for #21.
   - **Merged 2026-12-05: PR #26 (install without translating the app) and #28 (take waits out a reset).**
