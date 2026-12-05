@@ -14,7 +14,7 @@ first; a stop holds the same lock. A freeze or a thaw counts once the
 kernel confirms it, a freeze it does not confirm in time is taken back,
 and the time spent frozen is recorded in one write for the translator.
 ---
- tools/launcher/core/src/ax.rs                 |  10 +
+ tools/launcher/core/src/ax.rs                 |  11 +
  tools/launcher/core/src/bin/ctl.rs            |   3 +-
  tools/launcher/core/src/bin/ctl_parts/idle.rs |  12 +
  tools/launcher/core/src/bin/ctl_parts/mod.rs  |   1 +
@@ -22,29 +22,31 @@ and the time spent frozen is recorded in one write for the translator.
  tools/launcher/core/src/bin/x86sim.rs         |   5 +
  tools/launcher/core/src/boot/container.rs     |   3 +
  tools/launcher/core/src/boot/mod.rs           |   6 +-
- tools/launcher/core/src/idle.rs               | 729 ++++++++++++++++++
+ tools/launcher/core/src/idle.rs               | 740 ++++++++++++++++++
  tools/launcher/core/src/instance.rs           |  29 +-
  tools/launcher/core/src/key.rs                |   7 +
  tools/launcher/core/src/lib.rs                |   2 +
- tools/launcher/core/src/pool.rs               |  33 +
+ tools/launcher/core/src/liveness.rs           |   6 +-
+ tools/launcher/core/src/pool.rs               |  35 +
  tools/launcher/core/src/ring.rs               |  16 +-
  tools/launcher/core/src/services/jetsam.rs    |  33 +-
  tools/launcher/core/src/services/prefetch.rs  |  82 +-
- 16 files changed, 970 insertions(+), 18 deletions(-)
+ 17 files changed, 989 insertions(+), 19 deletions(-)
  create mode 100644 tools/launcher/core/src/bin/ctl_parts/idle.rs
  create mode 100644 tools/launcher/core/src/idle.rs
 
 diff --git a/tools/launcher/core/src/ax.rs b/tools/launcher/core/src/ax.rs
-index 9d12cf7..0723323 100644
+index 9d12cf7..bd7bb95 100644
 --- a/tools/launcher/core/src/ax.rs
 +++ b/tools/launcher/core/src/ax.rs
-@@ -931,6 +931,16 @@ fn s(v: &Value) -> Option<String> {
+@@ -931,6 +931,17 @@ fn s(v: &Value) -> Option<String> {
  }
  
  pub fn snapshot(inst: &Instance, opt: SnapOpts) -> Result<Snapshot> {
 +    let mut r = snapshot_settled(inst, opt.clone());
-+    // a phone this command thawed answers late at first (idle.rs): asked again, not failed
-+    while r.is_err() && crate::idle::just_thawed() {
++    // a phone thawed moments ago (by this command or the take before it) answers late at first (idle.rs): asked
++    // again, not failed
++    while r.is_err() && crate::idle::just_thawed(&inst.state_dir) {
 +        std::thread::sleep(Duration::from_secs(1));
 +        r = snapshot_settled(inst, opt.clone());
 +    }
@@ -204,10 +206,10 @@ index 66267db..88b91e2 100644
          }
 diff --git a/tools/launcher/core/src/idle.rs b/tools/launcher/core/src/idle.rs
 new file mode 100644
-index 0000000..0b107a9
+index 0000000..6861f3d
 --- /dev/null
 +++ b/tools/launcher/core/src/idle.rs
-@@ -0,0 +1,729 @@
+@@ -0,0 +1,740 @@
 +//! A phone nobody uses takes no CPU (X86SIM_IDLE_FREEZE; unset or 0: off).
 +//!
 +//! A running phone costs 10-50% of a core at its home screen (run loops, display links, daemons' timers) whether or
@@ -296,9 +298,9 @@ index 0000000..0b107a9
 +const RETRY_MAX: Duration = Duration::from_secs(960);
 +/// Reading a frozen phone's dropped file pages back holds up its thaw at most this long
 +const RESTORE_MAX: Duration = Duration::from_secs(30);
-+/// How long a phone can answer late after a thaw (measured: SpringBoard busy and helpers silent for up to 12 s when the
-+/// host had dropped its pages)
-+const SLOW_AFTER_THAW: Duration = Duration::from_secs(20);
++/// How long a phone can answer late after a thaw (measured: SpringBoard busy and helpers silent for 12 s and more
++/// when the host had dropped its pages)
++const SLOW_AFTER_THAW: Duration = Duration::from_secs(30);
 +
 +/// X86SIM_IDLE_FREEZE: which phones are frozen while nobody uses them
 +#[derive(Debug, Clone, Copy, PartialEq)]
@@ -561,6 +563,8 @@ index 0000000..0b107a9
 +        (Some(s), Some(dev)) => {
 +            restore(state_dir);
 +            set(&dev, &s, false);
++            // (for just_thawed, in whichever process asks)
++            let _ = std::fs::write(thawed_file(state_dir), "");
 +            true
 +        }
 +        _ => false,
@@ -616,20 +620,29 @@ index 0000000..0b107a9
 +            spawn_watcher(Command::new(crate::aot::bin("x86sim-ctl")), &value);
 +        }
 +    }
-+    if thaw(&inst.state_dir) {
-+        *THAWED.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
-+    }
++    thaw(&inst.state_dir);
 +    anyhow::ensure!(!frozen(&inst.state_dir), "{} is frozen and the kernel did not take the thaw (cgroup.freeze of its scope)", inst.name);
 +    Ok(Hold(Some(f)))
 +}
 +
-+/// When this process last thawed a phone by [`hold`]
-+static THAWED: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
++/// Stamped at every thaw of the phone
++fn thawed_file(state_dir: &Path) -> PathBuf {
++    state_dir.join("idle.thawed")
++}
 +
-+/// Did this process thaw a phone moments ago? Its first answers can be late; ax::snapshot asks again instead of
-+/// failing.
-+pub fn just_thawed() -> bool {
-+    THAWED.lock().unwrap_or_else(|e| e.into_inner()).is_some_and(|t| t.elapsed() < SLOW_AFTER_THAW)
++/// Was the phone thawed moments ago, by any process (a take, then the command that follows)? Its first answers can
++/// be late: ax::snapshot asks again instead of failing, and liveness.rs does not call it hung.
++pub fn just_thawed(state_dir: &Path) -> bool {
++    std::fs::metadata(thawed_file(state_dir)).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|e| e < SLOW_AFTER_THAW))
++}
++
++/// Waits until a phone that was just thawed answers again (its shell and its input), SLOW_AFTER_THAW at most: for
++/// whoever hands the phone on as ready (the pool's take). Nothing to wait for on a phone that was not frozen.
++pub fn await_answer(inst: &Instance) {
++    let mut mon = instance::Monitor::default();
++    while just_thawed(&inst.state_dir) && !healthy(&mut mon, inst) {
++        std::thread::sleep(Duration::from_millis(500));
++    }
 +}
 +
 +/// [`hold`] for the rest of this process (a command line that named its device)
@@ -1055,8 +1068,25 @@ index 6c8c538..b6f28d0 100644
  pub mod instance;
  pub mod jitconf;
  pub mod limits;
+diff --git a/tools/launcher/core/src/liveness.rs b/tools/launcher/core/src/liveness.rs
+index 28af20d..8d92fc1 100644
+--- a/tools/launcher/core/src/liveness.rs
++++ b/tools/launcher/core/src/liveness.rs
+@@ -150,7 +150,11 @@ pub fn check(inst: &Instance, boot: f64) -> Liveness {
+         record(&mut st, r, t);
+         save(&p, &st);
+     }
+-    verdict(&st, now())
++    let mut v = verdict(&st, now());
++    // a phone thawed moments ago answers late (crate::idle: its pages come back from the disk): not answering, but
++    // not hung yet
++    v.hung = v.hung && !crate::idle::just_thawed(&inst.state_dir);
++    v
+ }
+ 
+ /// Does an error read as a phone that did not answer in time (a snapshot, tap, launch or wait that timed out)?
 diff --git a/tools/launcher/core/src/pool.rs b/tools/launcher/core/src/pool.rs
-index 87ba70c..ef266fc 100644
+index 87ba70c..7d97369 100644
 --- a/tools/launcher/core/src/pool.rs
 +++ b/tools/launcher/core/src/pool.rs
 @@ -162,6 +162,27 @@ pub fn with_state<T>(pool: &str, f: impl FnOnce(&mut State) -> Result<T>) -> Res
@@ -1087,7 +1117,7 @@ index 87ba70c..ef266fc 100644
  /// The pool's lock, held (exclusive) until the file is dropped. The lock file can be removed (down --delete, holding
  /// it): a waiter that then gets the lock on the removed file sees it is no longer the one at the path and opens again,
  /// so two processes never both "hold" it.
-@@ -904,6 +925,16 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
+@@ -904,6 +925,18 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
                  watch_path: if o.paired_watch { wi.map(|s| s.path.clone()) } else { None },
              }))
          })?;
@@ -1095,6 +1125,8 @@ index 87ba70c..ef266fc 100644
 +        for id in got.iter().flat_map(|t| std::iter::once(&t.id).chain(&t.watch_id)) {
 +            if let Some(i) = instance::find(id) {
 +                crate::idle::hold(&i)?;
++                // (handed on once it answers again: a thawed phone can be late for seconds)
++                crate::idle::await_answer(&i);
 +            }
 +        }
 +        if got.is_some() {
@@ -1104,7 +1136,7 @@ index 87ba70c..ef266fc 100644
          if let (Some(mut t), Some(id)) = (got.clone(), provision) {
              let r = (|| -> Result<String> {
                  let w = ensure_watch(pool, &id, &mut |s| eprintln!("pool: {s}"))?;
-@@ -1006,6 +1037,8 @@ pub fn reset_worker(pool: &str, id: &str, mode: &str, apps_at_take: &[String], w
+@@ -1006,6 +1039,8 @@ pub fn reset_worker(pool: &str, id: &str, mode: &str, apps_at_take: &[String], w
      opt_in_ksm();
      let inst = instance::find(id).context("device vanished")?;
      let watch = with_state(pool, |st| Ok(st.members.get(id).and_then(|m| m.watch.clone())))?.and_then(|w| instance::find(&w));

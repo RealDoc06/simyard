@@ -60,9 +60,9 @@ How it stays safe:
 - Linux may drop a frozen phone's file pages when the host runs short of memory. Thawed like that, SpringBoard
   did not answer in time and iOS restarted it. The launcher notes the pages a phone had in memory when it
   freezes and reads the missing ones back before the thaw (nothing to read when nothing was dropped). A phone
-  thawed like that can still answer late for a few seconds, so the x86Sim command that thawed it asks for the
-  screen again for up to 20 s instead of failing (inside x86Sim's snapshot, patch `0030`; simyard's `screen`
-  calls it once).
+  thawed like that can still answer late (12 s and more were measured). So `take` hands a thawed phone on only
+  once its SpringBoard and its input answer, and for 30 s after a thaw a screen read that fails is asked again
+  and the phone is not called hung, whichever process did the thaw (patch `0030`).
 - x86Sim's jetsam helper counts only time the phone ran, so no daemon is killed for time spent frozen. The
   earlier attempt in this repo raced with actions and missed the clock, the pages and the lock.
 
