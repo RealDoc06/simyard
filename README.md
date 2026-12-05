@@ -23,14 +23,28 @@ straight from Apple, Apple's license terms apply to them, and they are never red
 
 Needs x86-64 Linux with FUSE (`fusermount3`); tested on Debian 13. Also Node 24 or newer and pnpm. Disk: a
 runtime takes about 8 GB plus up to about 6 GB of translation cache, its download briefly needs about twice
-its size, and installs stop rather than leave less than 9 GB free. Xcode's SDK adds about 5 GB. No sudo:
-everything goes under `SIMYARD_HOME` (default `~/.local/share/simyard`).
+its size, and installs stop rather than leave less than 9 GB free. Xcode's SDK adds about 5 GB. Past the
+system packages below, no sudo: everything goes under `SIMYARD_HOME` (default `~/.local/share/simyard`).
+
+On a fresh Debian 13, as an admin once:
+
+```sh
+sudo apt-get install fuse3 build-essential git jq curl python3 zlib1g-dev libbz2-dev ffmpeg dbus-user-session
+sudo loginctl enable-linger "$USER"   # phones and runtime mounts outlive the login session
+```
+
+`setup patches` builds x86Sim's launchers and needs a current Rust from [rustup](https://rustup.rs) (Debian's is
+too old): `curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal`.
 
 ```sh
 pnpm install
 bin/simyard setup            # x86Sim, mount helpers, the newest iOS runtime, then a status report
+bin/simyard setup patches    # simyard's x86Sim patches (launch images, services Apple's simulator runs)
 bin/simyard setup xcode      # only to build apps or use tap/type/swipe: Apple sign-in, Xcode download
 ```
+
+Several homes can share one machine (`SIMYARD_HOME=~/sy/b bin/simyard setup`), each with its own phones and
+pools. Keep their paths short: x86Sim's socket paths are limited to 103 bytes.
 
 `pnpm link` puts `simyard` on your PATH. Every step prints one line and is skipped when it is already done, so
 running `setup` again is safe and quick.
