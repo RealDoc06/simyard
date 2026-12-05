@@ -95,6 +95,12 @@ test("a hold counts only once x86Sim says the phone runs", async () => {
 	await expect(
 		holdAwake("phone", stub('console.error("frozen"); process.exit(23)')),
 	).rejects.toThrow("Could not wake phone: frozen");
+	await expect(
+		holdAwake(
+			"phone",
+			stub('console.log("not ready: frozen"); process.stdin.resume()'),
+		),
+	).rejects.toThrow("Could not wake phone");
 	await expect(holdAwake("phone", stub("process.exit(0)"))).rejects.toThrow(
 		"ended without an answer",
 	);

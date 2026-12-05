@@ -235,9 +235,10 @@ export function keepAwake(phone: string) {
 	return holdAwake(phone, resolveToolCommand("ctl", ["idle", "hold", phone]));
 }
 
-// Runs `x86sim-ctl idle hold` as given and resolves once it says the phone runs ("ready"); the returned function
-// ends the hold. Throws when it ends without saying so. A launcher without the patch has no such tool and
-// freezes nothing: then there is nothing to hold.
+// Runs `x86sim-ctl idle hold` as given and resolves once it says the phone runs (its first line is exactly
+// "ready", printed once the kernel reports the phone thawed); the returned function ends the hold. Throws when it
+// says anything else or ends without saying so. A launcher without the patch has no such tool and freezes
+// nothing: then there is nothing to hold.
 export async function holdAwake(
 	phone: string,
 	tool: { command: string; args: string[]; env: NodeJS.ProcessEnv },
@@ -251,7 +252,11 @@ export async function holdAwake(
 		said += chunk;
 	});
 	const ready = await new Promise<boolean>((resolve, reject) => {
-		child.stdout.once("data", (line) => resolve(`${line}`.includes("ready")));
+		let heard = "";
+		child.stdout.on("data", (chunk) => {
+			heard += chunk;
+			if (heard.includes("\n")) resolve(heard.split("\n", 1)[0] === "ready");
+		});
 		child.once("close", () => resolve(false));
 		child.once("error", reject);
 	});

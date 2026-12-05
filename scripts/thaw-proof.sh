@@ -62,8 +62,10 @@ read -r wall0 _ up0 anim0 <<< "$(last_tick)"
 sb0=$(springboard)
 # past the screenshot's frame request: a frozen phone whose frames are wanted is thawed
 sleep 4
-x86 ctl idle freeze "$phone" | tail -n 1
-[[ $(cat "$cg/cgroup.freeze") == 1 ]] || { echo "FAIL could not freeze"; exit 1; }
+# (the kernel's word, cgroup.events, not the request in cgroup.freeze)
+kernel_frozen() { grep -qx 'frozen 1' "$cg/cgroup.events"; }
+x86 ctl idle freeze "$phone" | tail -n 1 || { echo "FAIL the freeze command failed"; exit 1; }
+kernel_frozen || { echo "FAIL the kernel did not freeze it: $(tr '\n' ' ' < "$cg/cgroup.events")"; exit 1; }
 f0=$(frozen_ns); cpu0=$(cpu); ticks0=$(ticks); t0=$(date +%s)
 if [[ ${PARK:-0} == 1 ]]; then
     before=$(($(cat "$cg/memory.current") / 1048576))
@@ -81,7 +83,7 @@ fi
 sleep $((minutes * 30))
 bin/simyard ls > /dev/null 2>&1
 x86 aot sim status --json > /dev/null
-[[ $(cat "$cg/cgroup.freeze") == 1 ]] && ok "status commands left it frozen" || bad "a status command thawed it"
+kernel_frozen && ok "status commands left it frozen" || bad "a status command thawed it"
 sleep $((minutes * 30))
 (( $(cpu) == cpu0 )) && ok "0 usec of CPU in $(($(date +%s) - t0)) s frozen" || bad "CPU while frozen: $(($(cpu) - cpu0)) usec"
 (( $(ticks) == ticks0 )) && ok "no timer tick while frozen" || bad "$(($(ticks) - ticks0)) ticks while frozen"
@@ -103,7 +105,7 @@ n=$(($(ticks) - seen))
 [[ $(springboard) == "$sb0" ]] && ok "SpringBoard is the same process" || bad "SpringBoard restarted (pid $sb0 -> $(springboard))"
 bin/simyard screenshot --phone "$phone" --path "$out/after.png" > /dev/null 2>&1 || bad "no screenshot after the thaw"
 ssim=$(ffmpeg -hide_banner -i "$out/before.png" -i "$out/after.png" -lavfi ssim -f null - 2>&1 | sed -n 's/.*All:\([0-9.]*\).*/\1/p')
-within "${ssim:-0}" 1 0.03 && ok "screenshot shows the page it was frozen on (SSIM $ssim; the three text lines differ)" || bad "screenshot SSIM ${ssim:-none}"
+within "${ssim:-0}" 1 0.03 && ok "screenshot shows the page it was frozen on (SSIM $ssim; the text lines differ)" || bad "screenshot SSIM ${ssim:-none}"
 reloads=$(grep -c 'GET /thaw-proof.html' "$log")
 ref=$(bin/simyard screen --phone "$phone" | grep -o '@e[0-9]* button "refresh"' | cut -d ' ' -f 1)
 start=$(date +%s%N)
