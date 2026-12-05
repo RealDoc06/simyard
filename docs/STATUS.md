@@ -126,6 +126,21 @@ Doc's instruction on 2026-12-04: finish everything still open.
     reset can be paused with an app running; a video-only viewer gets a still frame if the watcher dies.
     Decision: by default only a free phone that has finished its reset is frozen. Back with the author, with
     the live proofs wanted.
+  - **2026-12-06, handover to Gemini 4 Neon.** State the Fable agents left:
+    - PR #21 at d2e8725: second-round fixes pushed, proven live by the author (watcher killed after its
+      freeze request and taker killed after the clock write: clock right to 0.1 s, no lease left; first new
+      frame after a thaw at 0.03 s, same as awake). Not shown live: a phone that does not answer after a
+      thaw, the changed-setting race, a real video viewer. Third check by GPT Sol is running, live on devbox.
+    - Merged: PR #34, a take boots one stopped phone instead of every phone of the pool (lab: 379 to 480 s
+      for one boot against 838 s for two; busy host, only the phone count is certain).
+    - Closed: PR #25 (cost 143 to 199 s on a runtime's first use, no gain shown).
+    - Found, not fixed: a boot on the lab is 255 to 270 s of near idle waiting, suspect the single-threaded
+      FUSE stack under the mounted runtime. The first install after a boot is 59 to 177 s against 10 to 23 s
+      later, inside installd, cause unknown.
+    - Not started: lower CPU for held phones, the final re-measure and the one before/after table. Many
+      phones (branch `perf/park`, no PR): four phones ran at once where the baseline stopped at one.
+    - Neon agents: speed (lab) started. Devbox starts when the #21 check is done, disk when its handover is
+      in.
   - PR #29 (actions, stacked on #21): a tap through MCP 1.5 to 1.6 s against 2.5 s, a screen read 0.5 s
     against 1.3 s. Not reviewed yet; waits for #21.
   - **Merged 2026-12-05: PR #26 (install without translating the app) and #28 (take waits out a reset).**
