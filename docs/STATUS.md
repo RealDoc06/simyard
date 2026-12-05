@@ -121,7 +121,7 @@ Doc's instruction on 2026-12-04: finish everything still open.
     cache 2.1 GB per runtime, Swift and SDK 9.3 GB.
 - **Fidelity (PR #16 merged).** Screenshots hide the Dynamic Island like Apple's `simctl`; Settings, General
   matches Apple at SSIM 0.999; method and numbers in [FIDELITY.md](FIDELITY.md). Still different from Apple's
-  simulator, next after the optimization round (one agent with phones at a time):
+  simulator, being worked on now by GPT Sol (started 2026-12-05 02:22, the only agent using phones):
   - recordings show about 3 s of black where Apple shows the app's launch snapshot;
   - the status bar clock sits 1 pt to the right;
   - Settings lacks the "Optimizing Search and Siri" row;
