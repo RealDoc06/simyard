@@ -160,32 +160,20 @@ records the sample ranges and the graphics helper separately.
    and 0.957 for the settled recording.
 4. **Wallpaper and glass. No difference.** The low lower-half score was the icon grid sitting where Apple's second
    icon row is (no widgets). Wallpaper 0.997, search pill 0.997, dock glass 0.997 in every column.
-5. **Recording. Open.** Apple's warm launch zooms a card showing Settings' saved snapshot and
-   settles in 13 frames. simyard's card is black from its first frame, then the screen stays black for about 3 s
-   until Settings draws its first frame. Settings stays alive in the background (same process before and after),
-   and its snapshots exist in `Library/SplashBoard/Snapshots/com.apple.Preferences`. Both saved AAPL files
-   decoded offline using the installed LZFSE and ASTC libraries. They contain legible light and dark Settings
-   screens. x86Sim's `linux/arm64jit/astc.cpp` describes the snapshot path through ImageIO's libate decoder,
-   which runs on the CPU. SpringBoard also logged a native 1206 × 2622 ASTC decode on 27.2. The archived
-   bundle-launch recording shows a populated card on the same renderer. Repeated on the new 27.2 pool phone,
-   with the same Settings process before and after each launch:
-
-   | Trigger and preparation | Frames | Minimum animation SSIM | Settled SSIM | Card |
-   |---|---:|---:|---:|---|
-   | Apple `App-prefs:` after closing Safari | 13 | | | Settings visible |
-   | simyard bundle launch from Home | 98 | 0.880 | 0.957 | Settings visible |
-   | simyard `App-prefs:` from Home | 102 | 0.755 | 0.957 | Black |
-   | simyard `App-prefs:` after closing Safari | 84 | 0.756 | 0.957 | Black |
-
-   The trigger matters on the same renderer, and matching Apple's Safari warm-up leaves the black card.
-   The card was also black when sending the URL through `x86sim openurl` (0.756 minimum SSIM) and
-   `x86sim open --after none` (0.761). Both bypass the accessibility wait. The regular `open` scored
-   0.756 in the same run. The captures and snapshot-file access log are in
-   `~/.local/share/simyard/fidelity/url-dispatch-27.2/`.
-   Trace the snapshot selected by SpringBoard and its IOSurface on the two launch routes to distinguish
-   missing snapshot selection from a missing or invalid texture upload. The recordings, reports and sampled
-   frames are in `~/.local/share/simyard/fidelity/default-27.2/launch-paths/`. Apple's 13 frames have no
-   softened frame. simyard's slower zoom shows Home softening behind the card.
+5. **Recording. Black card fixed (patch 0020); speed-bound difference open.** SpringBoard asks splashboardd
+   (`com.apple.splashboard.launchimage`) for a generated launch image on every launch by URL and every cold launch,
+   and waits 2 s. x86Sim's iOS job set had no splashboardd, so the request failed ("cannot get endpoint") and the
+   zoom showed a black card, then black until Settings drew. With the job added, x86Sim's idle kill reclaimed
+   splashboardd after 30 s and its restart (2.2 to 2.3 s here) still missed the 2 s wait; the patch keeps it
+   resident. Logs and recordings of each step (`trace-url`, `fix-url`, `fix2-url`, `fix3-url`) are in
+   `~/.local/share/simyard/fidelity/gapA/`. The card now shows Settings' generated launch screen (white), then
+   Settings fades in about 1.2 s later. Apple's card shows Settings' content because its
+   app draws its first frame inside the 13-frame zoom; here that takes over a second of CPU. Faster first frames
+   (translation and drawing speed) would close it, not a service change. A phone's very first cold launch can
+   still miss the wait while splashboardd starts; Apple's job is on demand too, so it is not started at boot.
+   Separately, an accessibility query while Settings is suspended can kill Settings with SIGPIPE: x86Sim's
+   `host/simax/simax.m` writes to a socket the host already closed. Setting `SO_NOSIGPIPE` there would fix it
+   upstream.
 
 Also found:
 
