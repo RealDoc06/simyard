@@ -469,3 +469,70 @@ After review (same day):
   launches. The translation rows above came from a shell loop that passed the flag itself.
 - Not verified: two phones installing at once and both succeeding (one of two timed out at 301.6 s in review), an
   app of production size, an app extension being activated.
+
+### Take from a stopped pool
+
+2026-12-05 and 06, same lab VM, home on `main`'s patch set, a pool of two stopped phones. The VM was shared, so
+every row carries the load and the disk pressure at the start.
+
+| | Take (s) | Phones booted | Load, start to end | Disk pressure |
+| --- | ---: | ---: | --- | ---: |
+| Before, `main` | 838 | 2, one after the other | not recorded to 37 | not recorded |
+| Before, `main` | stopped by hand after 1100 | 1, then waited for the second | 2 to 20 | 14% |
+| After | 379 | 1 | 17 to 36 | 51% |
+| After | 468 | 1 | 6 to 32 | 71% |
+| After, x86Sim's cache upkeep held until the take returned | 480 | 1 | 25 to 25 | 52% |
+
+What changed: `take` asked x86Sim for the whole pool (`pool up N`), and x86Sim boots every stopped phone among
+1 to N one after the other and waits for each. It now asks only as far as the first stopped free phone
+(`upTo` in `src/pool.ts`), so one phone boots. In the second "before" run the second phone never reached its
+home screen (14 minutes in "starting", nearly idle), and the take waited for it.
+
+Where the rest of a boot goes on this VM (0.5 s samples of every process of the phone, with its cgroup's
+`io.pressure`):
+
+- No fixed sleep or poll was found on the path. simyard's take has none. x86Sim's `pool up` polls the phone every
+  3 s. Its 90 s sleep before the cache upkeep and its prefetch recorder are background threads.
+- Every boot has the same shape: about 60 s at 2 to 4 cores, then 255 to 270 s at 0.4 to 1.0 core (three boots,
+  load 17 to 36), then about 120 s at 4 to 9 cores until the home screen. An earlier run on this VM at load 0.3
+  took 230 s, so the quiet stretch is not caused by the other load.
+- In the quiet stretch the phone's processes were stalled on the disk 16 to 64% of the time (`io.pressure`
+  "full"), but few of them were in disk wait at any moment (0.1 to 1.6 on average). SpringBoard's own log shows
+  it waiting 85 s for backboardd, and backboardd taking 2 to 11 s for single start-up steps while using almost
+  no CPU.
+- Holding x86Sim's cache upkeep (`x86sim-aot maintain`, which starts 90 s into the boot when the phone looks
+  idle, and was in disk wait for 3.6 minutes of one boot) until the phone was ready changed nothing: 480 s.
+- Not tested, and the best lead: the runtime is read through two stacked FUSE daemons, `apfs-fuse` under
+  `fuse-overlayfs`, and each has one thread. Every lookup and read of every process of every phone queues behind
+  those two threads, and time spent waiting for them shows up neither as CPU nor as disk wait in the phone. On
+  an idle host a lookup through the stack took 4 us (cached), 147 us (a new missing name) and 237 us (open and
+  read a small file), so the stack is not slow by itself; whether it is the queue during a boot needs a boot with
+  the two daemons sampled, or a boot on an extracted runtime on the same VM. devbox measured 52 to 190 s for the
+  same take with an extracted runtime on an SSD.
+
+### First install after a boot
+
+Same VM and home. installd logs "Reboot detected" when it starts and its own timing for every install
+(`mobile_installation.log.0`). An install is two operations, a placeholder and then the app.
+
+| First install after a boot | Total (s) | installd "Preflight/Patch" of the placeholder (s) | Load | Disk pressure |
+| --- | ---: | ---: | --- | ---: |
+| | 110 | 49.44 | 37 to 18 | about 90% |
+| | 59 | 14.54 | 18 | not recorded |
+| | 113 | 16.96 | 36 to 32 | 48% |
+| | 177 | 55.85 | 32 | 52% |
+| Fresh installd process, files cached | not timed | 10.41 | 6 | not recorded |
+| Any later install | 10 to 23 | 0.02 to 0.12 | | |
+
+- The time is in two places. In the placeholder's preflight, once per installd process, installd looks for the
+  Info.plist of every built-in app and framework of the runtime (about 285 "Info.plist missing" lines: 168
+  PrivateFrameworks, 10 Frameworks, 7 CoreServices, the rest `/Applications/*.app`) at about 0.1 core and
+  without being in disk wait. And 20 to 32 s pass between the command starting and installd receiving the
+  request.
+- Nothing was changed. Only a real install starts that scan: uninstalling an app that is not installed starts
+  a shorter one (104 lines, 32 s) and the next install still paid in full, and a bundle without an executable is
+  refused by x86Sim before installd sees it. Doing it at pool boot would need a real app installed and removed
+  on every phone, which either shows an icon for a moment or adds the same seconds to the boot.
+- Not tested: whether the scan is slow for the same reason as the boot (the FUSE stack above). 285 lookups at
+  the idle-host cost are 0.04 s, so the scan itself is not the cost; what installd waits for between them is
+  not known.
