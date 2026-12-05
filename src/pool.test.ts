@@ -2,7 +2,12 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import { readPoolLeases } from "./pool.ts";
+import { poolName, readPoolLeases } from "./pool.ts";
+
+test("keeps widget-free templates in the opt-out pool", () => {
+	expect(poolName("iPhone 17 Pro", "24B8117", true)).toBe("s6ea3141");
+	expect(poolName("iPhone 17 Pro", "24B8117", false)).not.toBe("s6ea3141");
+});
 
 test("readPoolLeases returns only active simyard leases with live holders", async () => {
 	const dir = await mkdtemp(join(tmpdir(), "simyard-pool-"));

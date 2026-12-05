@@ -53,6 +53,19 @@ test.skipIf(process.env.SIMYARD_E2E !== "1")(
 		const start = performance.now();
 		acquired = (await commands.take.run(options)).phone;
 		leased = true;
+		const device = (await run("x86sim", ["device", "path", acquired])).trim();
+		for (const feature of ["widgets", "wallpaper"]) {
+			const value = await run("aot", [
+				"--device",
+				device,
+				"features",
+				"get",
+				feature,
+			]);
+			expect(value.trim()).toBe(
+				process.env.SIMYARD_LEAN === "1" ? "off" : "on",
+			);
+		}
 		console.log("Cold take (s)", (performance.now() - start) / 1000);
 		await commands.release.run({ phone: acquired });
 		leased = false;

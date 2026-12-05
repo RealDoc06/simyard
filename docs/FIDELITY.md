@@ -36,14 +36,11 @@ scripts/fidelity-capture.sh ~/.local/share/simyard/fidelity/candidate          #
 node scripts/fidelity-compare.ts ~/.local/share/simyard/fidelity/reference ~/.local/share/simyard/fidelity/candidate
 ```
 
-A device with Apple's defaults turned back on (see "Widgets" below), for the second column:
+To capture the widget-free pool for comparison:
 
 ```sh
-x86sim device create --model "iPhone 17 Pro" --ios 27.2 fid-full
-x86sim-aot --device var/device-a64-fid-full features set widgets on
-x86sim-aot --device var/device-a64-fid-full features set wallpaper on
-x86sim-aot --device var/device-a64-fid-full sim start
-scripts/fidelity-capture.sh ~/.local/share/simyard/fidelity/full fid-full
+SIMYARD_LEAN=1 scripts/fidelity-capture.sh ~/.local/share/simyard/fidelity/lean
+node scripts/fidelity-compare.ts ~/.local/share/simyard/fidelity/reference ~/.local/share/simyard/fidelity/lean
 ```
 
 Images stay under `~/.local/share/simyard/fidelity/`, never in the repo.
@@ -54,7 +51,7 @@ Reference: run [47430480134](https://github.com/RealDoc06/simyard/actions/runs/4
 widgets drew after 12 s and the "Optimizing Search and Siri" row was still there after 632 s.
 
 Columns: **before** is the capture made before this work (pool phone, island in screenshots, old capture script);
-**pool** is a pool phone with this work (simyard's default output today); **full** is a fresh phone with x86Sim's
+**pool** is a widget-free pool phone with Island suppression; **full** is a fresh phone with x86Sim's
 `widgets` and `wallpaper` features on. SSIM / share of differing pixels, pass at 0.99 / 1%.
 
 | Image | Region | before | pool | full |
@@ -89,6 +86,39 @@ Recording (`open-settings.mp4`, Settings warm, opened by `App-prefs:`):
 The "before" recording used `launch` instead of `App-prefs:`, so it is not the same scenario; it is listed because it
 is what the old capture produced.
 
+## Pool verification (2026-12-05, devbox, CPU drawing)
+
+The new iOS 27.2 template and its clone both had `widgets` and `wallpaper` enabled. Maps loaded during the
+capture's widget wait. The widget-free opt-out and the new default were captured on the same host and scored
+against the same Apple reference. Values are SSIM / share of differing pixels.
+
+| Region | Widget-free pool | New default pool | New default result |
+|---|---|---|---|
+| Home whole | 0.9643 / 12.86% | 0.9964 / 0.36% | Pass |
+| Home widgets | 0.9773 / 10.83% | 0.9952 / 0.77% | Pass |
+| Home icons | 0.8685 / 46.07% | 0.9980 / 0.77% | Pass |
+| Home wallpaper | 0.9970 / 0.44% | 0.9970 / 0.03% | Pass |
+| Home status bar | 0.9894 / 0.72% | 0.9894 / 0.72% | Clock offset |
+| Settings rows | 0.8091 / 18.55% | 0.8091 / 18.55% | Progress row absent |
+| General whole | 0.9990 / 0.05% | 0.9990 / 0.05% | Pass |
+| General status bar | 0.9848 / 0.73% | 0.9848 / 0.73% | Clock offset |
+
+The new default's URL-launch recording still shows the black card. The comparison found 219 frames of motion
+against Apple's 13, with a minimum SSIM of 0.755. The reference video ended before the candidate's settled
+interval, so this run has no settled score. The capture and report are in
+`~/.local/share/simyard/fidelity/default-27.2/`.
+
+The iOS 27.3 beta 2 pool also rendered both widgets and live wallpaper. Against the 27.2 Apple reference,
+Home scored 0.9964 SSIM / 0.33% differing pixels, widgets 0.9952 / 0.77%, icons 0.9980 / 0.65%, and
+General 0.9990 / 0.05%. The clock and Settings rows had the same scores as the new 27.2 pool. The black
+card recurred by eye and in the URL-launch report. Minimum SSIM was 0.755 across a 481-frame interval,
+including the wait for Settings to draw. The reference ended before the candidate's settled interval.
+The beta captures and report are in `~/.local/share/simyard/fidelity/default-27.3/`.
+
+The new default added 303 MiB of median phone-process PSS and 2.5 percentage points of one core in the
+sequential idle samples. [BENCHMARKS.md](BENCHMARKS.md#idle-cost-of-home-screen-widgets-and-live-wallpaper)
+records the sample ranges and the graphics helper separately.
+
 ## The differences and their causes
 
 1. **Dynamic Island in screenshots. Capture method. Fixed.** Apple's `simctl io screenshot` leaves the island out,
@@ -97,7 +127,7 @@ is what the old capture produced.
    1050 in x86Sim's docs/protocols/BRIDGE.md). simyard's `screenshot` now does the same through x86Sim's in-device
    Bridge client (`src/bridge.ts`), waits for the next published frame, captures, and restores the island. Skipped
    during a recording and on models without an island. Status bar SSIM went from 0.767 to 0.985.
-2. **Home screen widgets. An x86Sim default. Fixed on request, costs memory.** x86Sim's `widgets` feature is off by
+2. **Home screen widgets and wallpaper. Enabled by default for new simyard pools.** x86Sim's `widgets` feature is off by
    default (`cli/libexec/arm64/features-def.json`): chronod is not started, WidgetRenderer is parked before dyld
    (`boot/mod.rs`), and a fresh device gets SpringBoard's default layout with the widgets removed
    (`boot/prep.rs`, which also strips widgets from IconState.plist and DesiredIconState.plist at every boot).
@@ -105,10 +135,11 @@ is what the old capture produced.
    widgets 0.995, icons 0.998. x86Sim's `wallpaper` feature (PosterBoard) is also off by default; SpringBoard then
    shows the poster's saved snapshot, which matches Apple on Home (0.997 either way), but x86Sim notes StandBy's
    blurred backdrop needs it.
-   **Cost, measured at rest beside a pool phone (6 samples over 2 min): 1.88 GB PSS and 90 processes with both on,
+   **Earlier cost at rest beside a pool phone (6 samples over 2 min): 1.88 GB PSS and 90 processes with both on,
    0.80 GB and 53 processes without; idle CPU about 9% for both, with occasional widget refresh spikes.** x86Sim
-   rates them 750 MB (widgets) and 207 MB (wallpaper). Turning them on for pool phones is a pool change: set both
-   features on the template before its first boot (an existing template keeps its widget-free IconState.plist).
+   rates them 750 MB (widgets) and 207 MB (wallpaper). simyard enables both features before the new template's
+   first boot. The previous pool ID and its widget-free IconState.plist remain usable with `SIMYARD_LEAN=1`.
+   Set the same variable when starting the gateway to offer those pools.
 3. **"Optimizing Search and Siri". Behaviour, not rendering. Open.** Apple's fresh simulator shows the row for at
    least 10 to 15 min after boot (both reference runs); no simyard phone shows it, fresh or pooled. Every row below
    it shifts, which is all of the settings `rows`, `search bar` and recording settled scores. The service that
