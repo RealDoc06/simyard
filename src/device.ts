@@ -253,7 +253,7 @@ export async function screenshot(phone: string, path: string) {
 	const shot = () => run("x86sim", ["--phone", phone, "screenshot", path]);
 	if (existsSync(join(home, "recordings", `${phone}.json`))) return shot();
 	const device = (await run("x86sim", ["device", "path", phone])).trim();
-	return withoutIsland(device, shot);
+	return withoutIsland(device, path, shot);
 }
 export const commands = {
 	build: command(
