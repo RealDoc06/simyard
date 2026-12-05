@@ -66,12 +66,6 @@ const env = {
 	X86SIM_PREFIX: join(scripts, "userns"),
 	// Older experimental launchers enabled overlays unless explicitly disabled.
 	X86SIM_POOL_OVERLAY: process.env.X86SIM_POOL_OVERLAY ?? "0",
-	// x86Sim translates an app ahead of time at every install: it starts a builder container, rewrites the
-	// runtime's whole translation image and gives it a new name, which every phone on that runtime then loads.
-	// Measured with a tiny app (docs/BENCHMARKS.md): installs of 45 to 281 s against 10 to 62 s without, and the
-	// launch that follows is slower, not faster. Off, an app's own code is translated as it runs; Apple's
-	// frameworks stay translated. `install --translate` turns it on for one install.
-	X86SIM_APP_AOT: process.env.X86SIM_APP_AOT ?? "0",
 	TMPDIR: join(home, "tmp"),
 	XDG_CONFIG_HOME: join(home, "x86sim", "xdg-config"),
 	XDG_CACHE_HOME: join(home, "x86sim", "xdg-cache"),

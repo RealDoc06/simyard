@@ -1,6 +1,8 @@
 // Times what an agent waits for, through the same `bin/simyard` an agent would call:
 //   node scripts/bench-speed.ts OUT_DIR --app PATH.app --bundle ID [--runs 3] [--steps install,launch,frames,take]
-// install  reinstalls the app over itself
+//     [--translate]
+// install  reinstalls the app over itself, then times two cold launches of it (launch1, launch2) and the three
+//          together (total): an install is only as fast as the launch it leaves behind
 // launch   terminates the app, then times `launch` until it returns the app's settled screen
 // frames   records a cold launch at 30 fps and counts the frames from the first change to the settled app
 //          (Apple's simulator: 13 for the launch zoom)
@@ -85,7 +87,7 @@ const { values, positionals } = parseArgs({
 const [outArg] = positionals;
 if (!outArg || !values.app || !values.bundle)
 	throw new Error(
-		"usage: bench-speed.ts OUT_DIR --app PATH.app --bundle ID [--runs N] [--steps install,launch,frames,take]",
+		"usage: bench-speed.ts OUT_DIR --app PATH.app --bundle ID [--runs N] [--steps install,launch,frames,take] [--translate]",
 	);
 const out = resolve(outArg);
 const { app, bundle } = values;
@@ -132,25 +134,42 @@ const ensurePhone = async () => {
 		});
 };
 await ensurePhone();
-const quit = () => simyard("terminate", "--bundle", bundle).catch(() => "");
+// `terminate` itself answers when the app was not running; anything else it throws must stop the run, or the
+// next launch would be timed against an app that is still up.
+const quit = () => simyard("terminate", "--bundle", bundle);
+// Times one launch from a terminated app until `launch` returns the app's settled screen.
+const coldLaunch = async (step: string, run: number) => {
+	await quit();
+	await delay(3000);
+	await sample(step, run, async () => {
+		const screen = await simyard("launch", "--bundle", bundle);
+		if (!screen.includes(bundle))
+			throw new Error(`launch returned another app:\n${screen}`);
+		return undefined;
+	});
+};
 
 for (const step of values.steps.split(","))
 	for (let run = 1; run <= runs; run++) {
-		if (step === "install")
+		if (step === "install") {
+			const before = samples.length;
 			await sample(step, run, async () => {
-				await simyard("install", "--path", app);
+				await simyard(
+					"install",
+					"--path",
+					app,
+					...(values.translate ? ["--translate"] : []),
+				);
 				return undefined;
 			});
-		else if (step === "launch") {
-			await quit();
-			await delay(3000);
-			await sample(step, run, async () => {
-				const screen = await simyard("launch", "--bundle", bundle);
-				if (!screen.includes(bundle))
-					throw new Error(`launch returned another app:\n${screen}`);
-				return undefined;
-			});
-		} else if (step === "frames") {
+			await coldLaunch("launch1", run);
+			await coldLaunch("launch2", run);
+			const parts = samples.slice(before);
+			await sample("total", run, async () =>
+				parts.reduce((sum, s) => sum + s.value, 0),
+			);
+		} else if (step === "launch") await coldLaunch(step, run);
+		else if (step === "frames") {
 			await quit();
 			await delay(3000);
 			const video = join(out, `launch-${run}.mp4`);
