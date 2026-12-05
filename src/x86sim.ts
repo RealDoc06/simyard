@@ -9,6 +9,7 @@ import {
 	realpathSync,
 } from "node:fs";
 import { mkdir, readdir, readFile } from "node:fs/promises";
+import { createConnection } from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -261,6 +262,45 @@ export async function phones() {
 			};
 		}),
 	);
+}
+
+// Fast 1 ms input health check via host/indigohid's Unix socket (`ping\n` -> `pong hid=1\n`),
+// avoiding `x86sim-aot sim status --json`'s 1 s CPU sample on every tap/type/swipe/scroll.
+// Returns "ready" when SimulatorHID is registered, undefined when the caller should fall back to `phones()`.
+export function probeInputSocket(sockPath: string, timeoutMs = 500) {
+	return new Promise<"ready" | undefined>((resolve) => {
+		let settled = false;
+		const done = (value: "ready" | undefined) => {
+			if (settled) return;
+			settled = true;
+			socket.destroy();
+			resolve(value);
+		};
+		const socket = createConnection(sockPath);
+		let buf = "";
+		socket.setTimeout(timeoutMs, () => done(undefined));
+		socket.on("error", () => done(undefined));
+		socket.on("connect", () => socket.write("ping\n"));
+		socket.on("data", (chunk) => {
+			buf += chunk.toString("utf8");
+			const nl = buf.indexOf("\n");
+			if (nl >= 0) {
+				done(buf.slice(0, nl).trim() === "pong hid=1" ? "ready" : undefined);
+			}
+		});
+		socket.on("end", () =>
+			done(buf.trim() === "pong hid=1" ? "ready" : undefined),
+		);
+	});
+}
+
+export async function inputReady(phone: string): Promise<boolean> {
+	const sock = join(data, "var", `device-a64-${phone}`, "data", "simhid.sock");
+	if (existsSync(sock) && (await probeInputSocket(sock)) === "ready")
+		return true;
+	const input = (await phones()).find((p) => p.name === phone)?.input;
+	if (input && input !== "ready") throw new Error(`${phone}: ${input}`);
+	return true;
 }
 
 // The recorder runs after AppRun has selected and exported the matching release payload.

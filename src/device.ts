@@ -8,7 +8,15 @@ import { withoutIsland } from "./bridge.ts";
 import { build } from "./build.ts";
 import { listRuntimes, pick } from "./ls.ts";
 import { phoneName, release, take } from "./pool.ts";
-import { agentAction, deviceUrl, home, phones, record, run } from "./x86sim.ts";
+import {
+	agentAction,
+	deviceUrl,
+	home,
+	inputReady,
+	phones,
+	record,
+	run,
+} from "./x86sim.ts";
 
 const phone = z
 	.string()
@@ -57,10 +65,7 @@ async function action(
 	args: Record<string, unknown>,
 ) {
 	const selected = await phoneName(phone);
-	if (name !== "open_url") {
-		const input = (await phones()).find((p) => p.name === selected)?.input;
-		if (input && input !== "ready") throw new Error(`${selected}: ${input}`);
-	}
+	if (name !== "open_url") await inputReady(selected);
 	return settle(
 		selected,
 		screenText(

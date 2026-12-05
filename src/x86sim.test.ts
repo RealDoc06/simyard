@@ -1,8 +1,13 @@
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import { parseRuntimeDir, resolveToolCommand } from "./x86sim.ts";
+import {
+	parseRuntimeDir,
+	probeInputSocket,
+	resolveToolCommand,
+} from "./x86sim.ts";
 
 test("direct commands require AppRun's active userns payload", async () => {
 	const dir = await mkdtemp(join(tmpdir(), "simyard-x86sim-"));
@@ -62,4 +67,24 @@ test("parseRuntimeDir matches x86Sim naming", () => {
 		build: "24B8117",
 	});
 	expect(parseRuntimeDir("tvos-27.2-24K150-arm64")).toBeUndefined();
+});
+
+test("probeInputSocket detects ready SimulatorHID without sim status sampling", async () => {
+	const dir = await mkdtemp(join(tmpdir(), "simyard-hid-"));
+	const sock = join(dir, "simhid.sock");
+	let reply = "pong hid=1\n";
+	const server = createServer((conn) => {
+		conn.once("data", (data) => {
+			if (data.toString().trim() === "ping") conn.write(reply);
+		});
+	});
+	try {
+		await new Promise<void>((r) => server.listen(sock, r));
+		expect(await probeInputSocket(sock)).toBe("ready");
+		reply = "pong hid=0\n";
+		expect(await probeInputSocket(sock)).toBeUndefined();
+	} finally {
+		await new Promise<void>((r) => server.close(() => r()));
+		await rm(dir, { recursive: true, force: true });
+	}
 });
