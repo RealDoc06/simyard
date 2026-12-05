@@ -119,13 +119,14 @@ Doc's instruction on 2026-12-04: finish everything still open.
     0 CPU while frozen, first screen read after a thaw 5.5 s against 4.3 s awake. Must be fixed first: a
     failed freeze can leave the phone frozen with a wrong clock, some actions start before the thaw is
     confirmed, stop can race the freeze. Back with the author.
-  - PR #26 (speed): install without translating the app. GPT Sol's review (live on the lab): the win is
-    real, install plus two launches 72 to 111 s in total against 319 to 672 s before, and apps use no more CPU
-    or memory. Merge after fixes: old translated code must be cleaned up on release so a changed build can
-    never run stale code, and an install that Apple finishes after our timeout must not be reported as failed.
-    #28 (take waits out a reset): merge after two small fixes. #27 dropped (no gain, one hole). #25 stays a
-    draft. Back with the author, which then makes the translator itself buildable and goes after launch
-    time and the launch zoom (still 200 to 400 frames on the busy lab against Apple's 13).
+  - **Merged 2026-12-05: PR #26 (install without translating the app) and #28 (take waits out a reset).**
+    GPT Sol reviewed them live on the lab: install plus two launches 72 to 111 s in total against 319 to 672 s
+    before, and apps use no more CPU or memory. Its findings were fixed first: a plain install now removes the
+    app's old translated code (proved with a changed build of the same size and time stamp), and an install
+    Apple finishes after x86Sim's timeout is detected instead of reported as failed. Not yet re-measured on
+    devbox. Unverified: two phones installing at once, a production-sized app. #27 closed (no gain), #25
+    stays a draft. The speed agent now makes the translator itself buildable and goes after launch time and
+    the launch zoom (200 to 400 frames on the busy lab against Apple's 13).
   - PR #23 and #24 (disk): drafts in progress, runtime install that unpacks while downloading, overlay fixes.
 - **Lab VM `simyard-lab` (2026-12-05, Doc asked for it).** VM 122 on nodo-3, 10.10.10.122, user `doc`, devbox's
   SSH key: 16 cores, 24 GB RAM (balloon down to 12 GB), 120 GB thin disk on `local-lvm`, Debian 13 cloud image.
