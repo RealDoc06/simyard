@@ -136,6 +136,19 @@ Doc's instruction on 2026-12-04: finish everything still open.
     devbox. Unverified: two phones installing at once, a production-sized app. #27 closed (no gain), #25
     stays a draft. The speed agent now makes the translator itself buildable and goes after launch time and
     the launch zoom (200 to 400 frames on the busy lab against Apple's 13).
+  - PR #30 (launch, in review by GPT Sol on the lab): the translator is built from source with two patches
+    (dyld's image lookup runs natively; an x86Sim shortcut matches again on 27.3 beta 2). Author's numbers,
+    not yet paired: app CPU per cold Counter launch 6.8 to 7.3 s against 7.5 to 8.4 s. Cost: clang, lld and
+    ninja, about 8 more minutes of setup, one rebuild of the translation image (311 s on the lab).
+  - PR #31 (draft, on #30): app accessibility is switched off again after a launch settles, so the next app
+    draws its first frame before loading about 140 accessibility bundles. Launch animation 101 to 215 frames
+    against 161 to 283 on the busy lab; `launch` itself is no faster. Decision: accepted in principle (a
+    stock simulator also has it off until a client asks), merged only after 20 launch-then-tap runs and a
+    before/after recording on a quiet devbox. One hand run failed under load 35 to 48, cause unknown.
+  - **Limit found: the launch animation will not reach Apple's 13 frames on this hardware.** After the
+    patches an app start is 3.4 to 3.9 CPU-seconds with a flat profile (no function above 4%).
+  - Speed agent, part 3 (lab home `~/sy/base`): the slow first install after a boot (95 and 214 s), the
+    230 idle seconds in a take from a stopped pool, PR #25's review items, one x86Sim launch flake.
   - PR #23 and #24 (disk): drafts in progress, runtime install that unpacks while downloading, overlay fixes.
 - **Lab VM `simyard-lab` (2026-12-05, Doc asked for it).** VM 122 on nodo-3, 10.10.10.122, user `doc`, devbox's
   SSH key: 16 cores, 24 GB RAM (balloon down to 12 GB), 120 GB thin disk on `local-lvm`, Debian 13 cloud image.
