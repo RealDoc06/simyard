@@ -5,9 +5,10 @@
 // frames   records a cold launch at 30 fps and counts the frames from the first change to the settled app
 //          (Apple's simulator: 13 for the launch zoom)
 // take     stops the leased phone, then times `take` from the stopped pool (a boot)
-// Every sample is one JSON line in OUT_DIR/speed.jsonl with the host's 1-minute load before it, so samples taken
-// on a busy host can be told apart. A median/min/max table per step goes to stdout. Needs one phone taken, or none
-// (it takes one).
+// Every sample is one JSON line in OUT_DIR/speed.jsonl with the host's 1-minute load and disk pressure (the share
+// of the last 10 s some task waited for I/O) before it, so samples taken on a busy host can be told apart. A
+// median/min/max table per step goes to stdout. Needs one phone taken, or none (it takes one). `--translate` makes
+// `install` ask for x86Sim's install-time translation.
 import { execFile, execFileSync } from "node:child_process";
 import { appendFile, mkdir, readFile } from "node:fs/promises";
 import { availableParallelism } from "node:os";
@@ -22,6 +23,12 @@ const simyard = async (...args: string[]) =>
 	(await promisify(execFile)(cli, args, { maxBuffer: 64 << 20 })).stdout;
 const load = async () =>
 	Number((await readFile("/proc/loadavg", "utf8")).split(" ")[0]);
+const ioWait = async () =>
+	Number(
+		/some avg10=([\d.]+)/.exec(
+			await readFile("/proc/pressure/io", "utf8").catch(() => ""),
+		)?.[1] ?? Number.NaN,
+	);
 
 // Grey frames of a recording at a quarter of its size, as scripts/fidelity-compare.ts scores animations.
 function greyFrames(path: string) {
@@ -72,6 +79,7 @@ const { values, positionals } = parseArgs({
 		bundle: { type: "string" },
 		runs: { type: "string", default: "3" },
 		steps: { type: "string", default: "install,launch,frames" },
+		translate: { type: "boolean", default: false },
 	},
 });
 const [outArg] = positionals;
@@ -84,7 +92,13 @@ const { app, bundle } = values;
 const runs = Number(values.runs);
 await mkdir(out, { recursive: true });
 
-type Sample = { step: string; run: number; value: number; load1: number };
+type Sample = {
+	step: string;
+	run: number;
+	value: number;
+	load1: number;
+	io: number;
+};
 const samples: Sample[] = [];
 // Records one sample: `measure` returns the value itself, or nothing to use its wall time in seconds.
 async function sample(
@@ -92,10 +106,10 @@ async function sample(
 	run: number,
 	measure: () => Promise<number | undefined>,
 ) {
-	const load1 = await load();
+	const [load1, io] = [await load(), await ioWait()];
 	const start = performance.now();
 	const value = (await measure()) ?? (performance.now() - start) / 1000;
-	const row = { step, run, value: Math.round(value * 100) / 100, load1 };
+	const row = { step, run, value: Math.round(value * 100) / 100, load1, io };
 	samples.push(row);
 	await appendFile(
 		join(out, "speed.jsonl"),
@@ -165,7 +179,7 @@ const median = (v: number[]) => {
 	return s[Math.floor(s.length / 2)] ?? Number.NaN;
 };
 console.log(`host: ${availableParallelism()} CPUs, phone ${phone}`);
-console.log("step      n  median     min     max  load1");
+console.log("step      n  median     min     max  load1  io%");
 for (const step of new Set(samples.map((s) => s.step))) {
 	const rows = samples.filter((s) => s.step === step);
 	const v = rows.map((s) => s.value);
