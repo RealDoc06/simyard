@@ -197,6 +197,9 @@ for (const step of new Set(samples.map((s) => s.step))) {
 			median(rows.map((s) => s.load1))
 				.toFixed(1)
 				.padStart(6),
+			median(rows.map((s) => s.io))
+				.toFixed(0)
+				.padStart(4),
 		].join(" "),
 	);
 }
