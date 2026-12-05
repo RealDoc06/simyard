@@ -522,6 +522,11 @@ Released under the default: frozen 32 s after the release, 0 usec in 30 s, and t
 Stopped 19 s after a release, the moment the watcher is about to freeze it: stopped cleanly, nothing left
 frozen. Twenty freezes written to the scope and taken back 20 ms later left the phone answering.
 
+A free phone taken again after the host dropped its pages (frozen, then every file page the kernel gives up
+pushed out with `memory.reclaim`, three rounds on one boot): the `take` took 6.3, 4.4 and 2.0 s, because it now
+waits until the thawed phone's SpringBoard and input answer, and the first screen read after it worked each time
+(9.3, 2.2 and 1.1 s; 0.6 to 0.9 s for the second).
+
 Fidelity after a thaw: an iOS 27.2 phone was frozen for 116 s with its file pages pushed out, thawed, and then
 run through `scripts/fidelity-capture.sh` and `scripts/fidelity-compare.ts` against Apple's reference. Every
 still region scores what main scored in its last run (`whole` 0.9990, 0.9964 and 0.9990; the three `status-bar`
