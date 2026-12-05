@@ -238,6 +238,9 @@ Doc's instruction on 2026-12-04: finish everything still open.
   The MCP server does not depend on either. Doc decides when milestone 5 starts; (a) is the default.
 
 ## Decisions
+- 2026-12-06 (Doc): the optimization work moves from Claude Fable 5.2 to Gemini 4 Neon while Doc has access
+  to it; if Neon hits its limits it goes back to Fable. The three Fable agents were asked to push everything
+  and write a handover; Neon agents continue from that. Reviews stay with GPT Sol.
 - 2026-12-04: build on x86Sim's pieces (GPL-3.0-or-later). Full fidelity, newest iOS incl. betas, 30 fps target.
 - 2026-12-04: one package, no workspace, until a second package exists. Node runs the TypeScript directly (no
   build step). Biome for lint and format, Vitest for tests, ArkType at the boundaries.
