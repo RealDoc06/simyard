@@ -424,21 +424,9 @@ export async function mountRuntime(version: string, build: string) {
 		"RuntimeRoot/System/Library/CoreServices/SystemVersion.plist",
 	);
 	if (existsSync(root)) return;
-	const generic = join(scripts, "runtime.sh");
-	if (home !== join(homedir(), ".local/share/simyard"))
-		throw new Error(`Mount ${build} in ${home} before taking a phone.`);
-	if (existsSync(generic))
-		await promisify(execFile)(generic, ["mount", build], { env });
-	else if (build === "24B8117")
-		await promisify(execFile)(
-			join(scripts, "prepare-baseline-runtime.sh"),
-			["mount"],
-			{ env },
-		);
-	else
-		throw new Error(
-			`Runtime ${build} needs scripts/runtime.sh mount ${build}.`,
-		);
+	await promisify(execFile)(join(scripts, "runtime.sh"), ["mount", build], {
+		env: { ...env, SIMYARD_HOME: home },
+	});
 	if (!existsSync(root))
 		throw new Error(`Runtime ${build} is still unavailable after mount`);
 }

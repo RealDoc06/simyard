@@ -9,7 +9,7 @@ fail() { echo "runtime: $*" >&2; exit 1; }
 action=$1 build=$2
 case $action in install|mount|unmount|rm) ;; *) usage ;; esac
 
-base=$HOME/.local/share/simyard
+base=${SIMYARD_HOME:-$HOME/.local/share/simyard}
 x86sim=$base/x86sim
 scripts=$(dirname "$(realpath "$0")")
 x86sim_version=$(jq -er '.x86sim.release | ltrimstr("v")' "$scripts/../upstream.json")
