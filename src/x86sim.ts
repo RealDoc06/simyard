@@ -30,7 +30,7 @@ const pins = parseUpstreamPins(
 const version = pins.x86sim.release.replace(/^v/, "");
 const appImage = join(home, "x86sim", `x86sim-${version}-x86_64.AppImage`);
 export const data = join(home, "x86sim", "data");
-const cache = join(home, "x86sim", "cache");
+export const cache = join(home, "x86sim", "cache");
 const appDir = join(data, "app", version);
 export const payloadReady = join(appDir, ".complete");
 export const patchScript = fileURLToPath(
@@ -80,12 +80,13 @@ const env = {
 // environment (setup: the Apple sign-in at a terminal, toolchain installs, builds with a relocated toolchain).
 export const appImageCommand = { file: appImage, env } as const;
 
-type ToolName = "x86sim" | "aot" | "mcp";
+type ToolName = "x86sim" | "aot" | "mcp" | "ctl";
 
 const toolBinaryNames: Record<ToolName, string> = {
 	x86sim: "x86sim",
 	aot: "x86sim-aot",
 	mcp: "x86sim-mcp",
+	ctl: "x86sim-ctl",
 };
 
 // AppRun initializes and repairs the payload. Only bypass it when its pinned
@@ -99,7 +100,21 @@ export function resolveToolCommand(
 	const root = override?.data ?? data;
 	const scratch = override?.cache ?? cache;
 	const bin = join(dir, "tools/launcher/target/release", toolBinaryNames[tool]);
-	const fallback = { command: appImage, args: [tool, ...args], env };
+	// The AppImage has no entry for x86sim-ctl: it runs from the AppImage's shell, which sets X86SIM_APP.
+	const fallback =
+		tool === "ctl"
+			? {
+					command: appImage,
+					args: [
+						"shell",
+						"-c",
+						'exec "$X86SIM_APP/tools/launcher/target/release/x86sim-ctl" "$@"',
+						"x86sim-ctl",
+						...args,
+					],
+					env: { ...env, SHELL: "/bin/sh" },
+				}
+			: { command: appImage, args: [tool, ...args], env };
 	if (process.env.X86SIM_REFRESH_PAYLOAD || !existsSync(join(dir, ".complete")))
 		return fallback;
 	try {
@@ -146,8 +161,8 @@ export function resolveToolCommand(
 	}
 }
 
-// Runs one of the AppImage's tools and returns its stdout. `tool` is "x86sim" (devices, apps, screen) or "aot"
-// (x86sim-aot: start, stop and status of phones). Throws with x86Sim's stderr when the command fails.
+// Runs one of the AppImage's tools and returns its stdout. `tool` is "x86sim" (devices, apps, screen), "aot"
+// (x86sim-aot: start, stop and status of phones, the translation image) or "ctl" (x86sim-ctl: the placement table). Throws with x86Sim's stderr when the command fails.
 // True when a systemd user manager can be asked for a scope (a login session or a service with a user bus).
 const hasUserScopes =
 	existsSync(join(process.env.XDG_RUNTIME_DIR ?? "/nonexistent", "bus")) &&
@@ -159,7 +174,7 @@ const hasUserScopes =
 // `lock` is a file the command holds with flock(1) while it runs, waiting for whoever holds it now.
 // `env` adds variables for this one command.
 export async function run(
-	tool: "x86sim" | "aot",
+	tool: "x86sim" | "aot" | "ctl",
 	args: readonly string[],
 	options: {
 		ownScope?: boolean;

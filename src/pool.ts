@@ -9,6 +9,11 @@ import { promisify } from "node:util";
 import { z } from "zod";
 import { compareVersions } from "./catalogue.ts";
 import {
+	ensurePlacement,
+	imageRefreshed,
+	refreshImage,
+} from "./translation.ts";
+import {
 	checkPoolPath,
 	data,
 	defaultHome,
@@ -17,6 +22,7 @@ import {
 	installedRuntimes,
 	mountRuntime,
 	overlayPatchesInstalled,
+	phones,
 	poolNames,
 	run,
 } from "./x86sim.ts";
@@ -78,9 +84,11 @@ export function poolName(
 
 // x86Sim strips widgets when booting a phone with widgets disabled. Enable
 // the features before the first boot so clones inherit the layout and profile.
+const templateDir = (id: string) =>
+	join(data, "var", `device-a64-${id}-template`);
 async function configureTemplate(id: string, model: string, build: string) {
 	const name = `${id}-template`;
-	const dir = join(data, "var", `device-a64-${name}`);
+	const dir = templateDir(id);
 	if (existsSync(join(dir, ".home-reached"))) return;
 	if (!existsSync(join(dir, "runtime")))
 		await run("x86sim", [
@@ -107,10 +115,7 @@ const firstBootLock = join(
 // reached its Home screen yet waits for the first-boot lock.
 async function pool(name: string, ...args: string[]) {
 	const firstBoot =
-		args[0] === "up" &&
-		!existsSync(
-			join(data, "var", `device-a64-${name}-template`, ".home-reached"),
-		);
+		args[0] === "up" && !existsSync(join(templateDir(name), ".home-reached"));
 	return run("x86sim", ["pool", ...args, "--pool", name, "--json"], {
 		ownScope: args[0] === "up" || args[0] === "take",
 		...(firstBoot && { lock: firstBootLock }),
@@ -280,16 +285,20 @@ async function acquire(options: Options) {
 		// its reported room before growing the pool or preparing a template.
 		if (!state.room_for && leased === state.members.length)
 			throw noRoom(model, state);
-		if (!leanHome) await configureTemplate(id, model, rt.build);
-		await pool(
-			id,
-			"up",
-			String(Math.max(leased + 1, state.members.length)),
-			"--model",
-			model,
-			"--os",
-			rt.build,
+		// The runtime's translation is prepared while none of its phones run (translation.ts): the placement
+		// table before the template's first boot, the image once the template has booted, before any clone does.
+		const quiet = !(await phones()).some(
+			(p) => p.build === rt.build && p.running,
 		);
+		if (quiet) await ensurePlacement(rt);
+		if (!leanHome) await configureTemplate(id, model, rt.build);
+		const up = (count: number) =>
+			pool(id, "up", String(count), "--model", model, "--os", rt.build);
+		if (quiet && !imageRefreshed(rt.build)) {
+			await up(0);
+			await refreshImage(rt.build, templateDir(id));
+		}
+		await up(Math.max(leased + 1, state.members.length));
 		const after = await status(id);
 		if (!after.free && !after.room_for) throw noRoom(model, after);
 	}
