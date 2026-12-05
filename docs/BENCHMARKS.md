@@ -469,3 +469,42 @@ After review (same day):
   launches. The translation rows above came from a shell loop that passed the flag itself.
 - Not verified: two phones installing at once and both succeeding (one of two timed out at 301.6 s in review), an
   app of production size, an app extension being activated.
+
+### Launch: dyld's image lookups in the translator (patches 0044, 0045)
+
+Same lab VM, iPhone 17 Pro, iOS 27.3 beta 2, cold launches of `examples/Counter` (terminate, 6 s, `simyard launch`),
+five each. "App CPU" is the app process's user plus system time 20 s after the launch started (`/proc/PID/stat`):
+on this shared VM it holds still where wall time does not.
+
+| Translator | Process exists (s) | `launch` returned (s) | App CPU (s) | Load | Disk pressure |
+| --- | --- | --- | --- | ---: | ---: |
+| Before (x86Sim's source, built here by `apply-patches.sh`) | 1.40 to 1.56 | 6.84 to 7.48 | 7.47 to 8.39, mean 7.95 | 3 to 4 | 0 to 7% |
+| Patches 0044 and 0045, no ThinLTO | 1.47 to 1.97 | 6.42 to 7.31 | 6.82 to 7.17, mean 7.02 | 14 to 23 | 43 to 62% |
+| Patches 0044 and 0045, ThinLTO | 1.48 to 2.60 | 6.55 to 7.99, one 10.81 | 6.82 to 7.27, mean 6.99 | 11 to 18 | 42 to 53% |
+
+The "before" row is the only quiet one, so the wall times flatter it. The CPU went down by 12%.
+
+Where it came from, in x86Sim's own profiler (share of the app's CPU in a launch, call stacks included):
+
+| | Before | After |
+| --- | ---: | ---: |
+| `dyld4::APIs::findImageMappedAt` | 14.8% | 1.9% |
+| `mach_o::UnsafeHeader::forEachLoadCommand` | 17.9% | 2.7% |
+| `-[NSBundle loadAndReturnError:]` (the accessibility bundles) | 29.8% | 18.1% |
+
+- 0044: `findImageMappedAt` (behind `dladdr`, `class_getImageName`, `NSBundle bundleForClass:`) walks every loaded
+  image and asks each whether it holds the address; each answer walks that image's load commands through two
+  blocks. An app has about 1300 images. The walk now runs natively and hands the guest only the images whose
+  segments can hold the address.
+- 0045: x86Sim already replaces the install-name lookup in `JustInTimeLoader::matchesPath`, but iOS 27.3 beta 2
+  changed the call sequence there, so it logged "call not found; not patched" in every process. The patch adds
+  the new sequence (one match in that `dyld_sim`); the log line is gone.
+- Cost: the translator is built from source (clang, lld for ThinLTO, ninja; about 8 minutes at two jobs on top of
+  the launcher build), and the first use rebuilds the whole translation image because translated code changed:
+  311 s on the lab (1148 chunks, 16 busy cores).
+- The launch animation did not get near Apple's 13 frames: 161, 255, 240 and 283 frames (load 16 to 20) from
+  first change to settled app. What is left is spread thin: with accessibility loading taken out (next section)
+  an app start is 3.4 to 3.9 CPU seconds with no function above 4% and 13 to 18% in the translator itself.
+- Seen once in about 45 launches: x86Sim reported "died within 1.5 s of its launch" for an app that was alive (same
+  pid still running minutes later). Its 3 s watch reads `/proc`; not fixed here.
+
