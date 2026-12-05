@@ -23,25 +23,40 @@ processes when the host admin enables it. simyard needs no KSM privileges.
 
 ## Frozen while unused
 
-No service is removed to save idle CPU. A phone nobody uses is frozen whole instead (patch `0030`, the cgroup
-freezer on the phone's scope): every guest process and the phone's host helpers stop together, memory and open
-apps are kept, and the next use thaws it. To the phone it is as if the Mac had slept. Numbers and the 2, 12 and
-30 minute thaw checks are in `docs/BENCHMARKS.md`.
+No service is removed to save idle CPU. A phone that is free in its pool is frozen whole instead (patch `0030`,
+the cgroup freezer on the phone's scope): every guest process and the phone's host helpers stop together, memory
+is kept, and the next `take` thaws it. To the phone it is as if the Mac had slept. Numbers and the 2, 12 and 30
+minute thaw checks are in `docs/BENCHMARKS.md`.
 
-- A pool phone nobody holds is frozen 20 s after its reset. A leased phone is frozen after
-  `X86SIM_IDLE_FREEZE` seconds (simyard sets 120) without a command, a recording or a viewer. A phone booted
-  with `0` is never frozen. One watcher serves every phone and keeps the seconds it was started with, so another
-  number of seconds takes effect once no phone runs.
-- Every x86Sim command, MCP call, recording, live viewer and the pool's reset holds a shared lock on the phone
-  while it runs and thaws it first. The watcher freezes only while it holds that lock exclusively, so a phone
-  is never frozen under a command. Status commands (`simyard ls`) neither thaw a phone nor count as use.
+Who is frozen (`X86SIM_IDLE_FREEZE`):
+
+- `free`, simyard's default: only a pool phone nobody holds (released, or its lease ran out), 20 s after its
+  reset. No app of anyone's runs on such a phone and nobody watches it.
+- A phone someone holds is never frozen by default. Its apps, timers, downloads and notifications run on between
+  commands as on Apple's simulator, and its idle CPU is what it was before these patches.
+- A number of seconds is the opt-in "the phone sleeps between actions": a held phone is frozen as well, after
+  that long without a command, a recording or a viewer. This changes how apps behave (see below), so it is never
+  on unless the user sets it.
+- `0` freezes nothing. The setting is kept per phone and follows the last command that named the phone, so `0`
+  on any command reaches a phone that is already running; the one watcher reads each phone's setting every
+  second.
+
+How it stays safe:
+
+- Every x86Sim command, MCP call, recording, live viewer, the pool's reset and a stop hold a shared lock on the
+  phone while they run, and thaw it first. The watcher freezes only while it holds that lock exclusively and
+  looks at the phone again under it, so a phone is never frozen under a command or during its shutdown. Status
+  commands (`simyard ls`) neither thaw a phone nor count as use.
+- A command gets the phone only once the kernel confirmed the thaw; simyard's own holds (viewer input, recorder
+  start, the island request) wait for x86Sim's `ready` and fail otherwise. A freeze the kernel does not confirm
+  within 5 s is taken back and tried again later, 30 s to 16 minutes apart, also across a restart of the phone.
 - A phone that is busy (over half a core in the last 10 s) is left running until it has gone unused for 5 times
-  its freeze time (10 minutes with simyard's 120 s, never less than 5 minutes), and a phone that is not healthy
-  is never frozen.
+  its freeze time (never less than 5 minutes), and a phone that is not healthy is never frozen.
 - Uptime stands still while frozen (patch `0031`, in the translator): `mach_absolute_time` and every timer
   deadline built on it leave out the frozen time, as they do on a Mac that slept. Without this a thawed phone
   found every animation and uptime timer minutes late. The wall clock and `mach_continuous_time` keep counting.
-  The launcher freezes nothing under a translator without this clock.
+  The frozen time is recorded in one write, and a freeze whose record is missing is noticed and counted from
+  then on. The launcher freezes nothing under a translator without this clock.
 - Linux may drop a frozen phone's file pages when the host runs short of memory. Thawed like that, SpringBoard
   did not answer in time and iOS restarted it. The launcher notes the pages a phone had in memory when it
   freezes and reads the missing ones back before the thaw (nothing to read when nothing was dropped). A phone
@@ -49,13 +64,16 @@ apps are kept, and the next use thaws it. To the phone it is as if the Mac had s
   screen again for up to 20 s instead of failing (inside x86Sim's snapshot, patch `0030`; simyard's `screen`
   calls it once).
 - x86Sim's jetsam helper counts only time the phone ran, so no daemon is killed for time spent frozen. The
-  earlier attempt in this repo raced with actions and missed all three points above.
+  earlier attempt in this repo raced with actions and missed the clock, the pages and the lock.
 
-What a freeze changes, and what it does not: nothing is drawn or recorded while a phone is frozen, because a
-recording or a viewer keeps it awake, so no capture spans a freeze. The wall clock is right after the thaw.
-Timers pick up where they stopped; repeating timers do not replay missed ticks. An app that works by itself
-between commands (a long download, a poll loop) makes no progress while frozen, and a network request left open
-for minutes can be closed by its server. Set `X86SIM_IDLE_FREEZE=0` for such a run.
+What a freeze changes for a held phone (the opt-in only): nothing is drawn or recorded while it is frozen,
+because a recording or a viewer keeps it awake, so no capture spans a freeze. The wall clock is right after the
+thaw. Timers pick up where they stopped; repeating timers do not replay missed ticks. An app that works by
+itself between commands (a download, a poll loop, a countdown, a scheduled notification) makes no progress while
+frozen and is late by the time frozen afterwards. Checked after 2, 12 and 30 minutes frozen: clocks, a 1 s
+timer, a CSS animation, a tap, an app launch and a new network request. Not checked: a network request that is
+open across the freeze (its server can close it), a notification that came due while frozen, and watchdogs
+other than SpringBoard's. A free pool phone runs no app and has been reset, so none of this reaches it.
 
 ## Added to x86Sim's set
 

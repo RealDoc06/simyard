@@ -476,16 +476,21 @@ After review (same day):
 ## Phones nobody uses: frozen, no CPU (2026-12-05)
 
 devbox, iPhone 17 Pro, iOS 27.3 beta 2 (24C5049d), default phone (widgets and live wallpaper on), patches `0030`
-and `0031` installed with `simyard setup patches`, `X86SIM_IDLE_FREEZE=120` (simyard's default). CPU is the
-phone's whole scope (`cpu.stat` of `x86sim-<pid>.scope`: every guest process and the phone's host helpers) as a
-share of one core, in 30 s windows. "Awake" is the same phone held awake with `x86sim-ctl idle hold`, so before
-and after come from one boot. How it works and what a freeze changes: `docs/SERVICES.md`.
+and `0031` installed with `simyard setup patches`. CPU is the phone's whole scope (`cpu.stat` of
+`x86sim-<pid>.scope`: every guest process and the phone's host helpers) as a share of one core, in 30 s windows.
+"Awake" is the same phone held awake with `x86sim-ctl idle hold`, so before and after come from one boot. How it
+works and what a freeze changes: `docs/SERVICES.md`.
+
+By default only a phone that is free in its pool is frozen. A phone someone holds stays awake, so by default its
+idle CPU is the "Awake" column; the two "sleeps between actions" rows need `X86SIM_IDLE_FREEZE=120` set by the
+user, because a sleeping phone's apps make no progress.
 
 | State | Awake | Left alone |
 | --- | --- | --- |
-| Leased, on Home | 9.1% to 9.8% in quiet windows, 29% over 180 s with a widget refresh | 0.000% from the freeze on (120 to 150 s after the last use) |
-| Leased, inside the Counter app | 18% to 27%, 26% over 180 s | 0.000% from the freeze on |
-| Released to the pool | 20.2% (round 2 baseline, lean phone) | 0.000% from 30 to 60 s after the release |
+| Released to the pool (default) | 20.2% (round 2 baseline, lean phone) | 0.000% from 30 to 60 s after the release |
+| Leased, on Home (default) | 9.1% to 9.8% in quiet windows, 29% over 180 s with a widget refresh | the same: not frozen |
+| Leased, on Home, sleeps between actions (opt-in, 120 s) | as above | 0.000% from the freeze on (120 to 150 s after the last use) |
+| Leased, inside the Counter app, sleeps between actions (opt-in, 120 s) | 18% to 27%, 26% over 180 s | 0.000% from the freeze on |
 | Shared GPU helper, per phone | 0% to 2% | 0.006% to 0.010% |
 | Idle watcher, one for all phones | 0.063% (phone held awake, 120 s) | 0.061% (only a frozen phone, 120 s) |
 

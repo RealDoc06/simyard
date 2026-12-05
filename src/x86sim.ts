@@ -66,10 +66,11 @@ const env = {
 	X86SIM_PREFIX: join(scripts, "userns"),
 	// Older experimental launchers enabled overlays unless explicitly disabled.
 	X86SIM_POOL_OVERLAY: process.env.X86SIM_POOL_OVERLAY ?? "0",
-	// A leased phone no command, recording or viewer has used for this many seconds is frozen (patches/0030: no
-	// CPU, memory kept) until the next one thaws it; a pool phone nobody holds after 20 s. 0 keeps every phone
-	// running.
-	X86SIM_IDLE_FREEZE: process.env.X86SIM_IDLE_FREEZE ?? "120",
+	// Which phones are frozen while nobody uses them (patches/0030: no CPU, memory kept, thawed by the next use).
+	// "free": pool phones nobody holds, 20 s after their reset. A number of seconds: also a leased phone no
+	// command, recording or viewer has used for that long, which then sleeps between actions (its apps make no
+	// progress meanwhile, unlike on Apple's simulator, so only on request). 0: none.
+	X86SIM_IDLE_FREEZE: process.env.X86SIM_IDLE_FREEZE ?? "free",
 	TMPDIR: join(home, "tmp"),
 	XDG_CONFIG_HOME: join(home, "x86sim", "xdg-config"),
 	XDG_CACHE_HOME: join(home, "x86sim", "xdg-cache"),
@@ -214,20 +215,38 @@ export async function run(
 
 // Keeps `phone` running until the returned function is called, and thaws it first if it was frozen as unused
 // (X86SIM_IDLE_FREEZE above). x86Sim's own tools do this for the commands they run; this is for code that talks
-// to a phone's files or sockets itself (the Bridge queue, the gateway's input socket). A launcher without the
-// patch freezes nothing and has no such tool: it exits at once and this does nothing.
-export async function keepAwake(phone: string) {
-	const tool = resolveToolCommand("ctl", ["idle", "hold", phone]);
+// to a phone's files or sockets itself (the Bridge queue, the gateway's input socket, the recorder's start).
+export function keepAwake(phone: string) {
+	return holdAwake(phone, resolveToolCommand("ctl", ["idle", "hold", phone]));
+}
+
+// Runs `x86sim-ctl idle hold` as given and resolves once it says the phone runs ("ready"); the returned function
+// ends the hold. Throws when it ends without saying so. A launcher without the patch has no such tool and
+// freezes nothing: then there is nothing to hold.
+export async function holdAwake(
+	phone: string,
+	tool: { command: string; args: string[]; env: NodeJS.ProcessEnv },
+) {
 	const child = spawn(tool.command, tool.args, {
 		env: tool.env,
-		stdio: ["pipe", "pipe", "ignore"],
+		stdio: ["pipe", "pipe", "pipe"],
 	});
-	// "ready" once the phone runs; an exit instead means a launcher without the idle tool.
-	await new Promise<void>((resolve) => {
-		child.stdout.once("data", () => resolve());
-		child.once("close", () => resolve());
-		child.once("error", () => resolve());
+	let said = "";
+	child.stderr.on("data", (chunk) => {
+		said += chunk;
 	});
+	const ready = await new Promise<boolean>((resolve, reject) => {
+		child.stdout.once("data", (line) => resolve(`${line}`.includes("ready")));
+		child.once("close", () => resolve(false));
+		child.once("error", reject);
+	});
+	if (!ready) {
+		child.kill();
+		if (said.includes('unknown tool "idle"')) return () => {};
+		throw new Error(
+			`Could not wake ${phone}: ${said.trim() || "x86sim-ctl idle hold ended without an answer"}`,
+		);
+	}
 	return () => {
 		child.stdin.end();
 	};

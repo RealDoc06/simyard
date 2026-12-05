@@ -1,24 +1,36 @@
 Subject: [PATCH] idle: a phone nobody uses is frozen and takes no CPU
  (X86SIM_IDLE_FREEZE)
 
+X86SIM_IDLE_FREEZE=free freezes a pool's phones that nobody holds, 20 s
+after their last use, with the cgroup freezer on the phone's scope. A
+number of seconds also freezes any other phone that no command has named
+for that long: such a phone sleeps between actions and its apps make no
+progress meanwhile, so that is only for whoever asks for it. Unset or 0:
+nothing is frozen. The setting is kept per phone and follows the last
+command that named the phone with it in its environment.
+
+Every command holds the phone's lock while it runs and thaws the phone
+first; a stop holds the same lock. A freeze or a thaw counts once the
+kernel confirms it, a freeze it does not confirm in time is taken back,
+and the time spent frozen is recorded in one write for the translator.
 ---
  tools/launcher/core/src/ax.rs                 |  10 +
  tools/launcher/core/src/bin/ctl.rs            |   3 +-
- tools/launcher/core/src/bin/ctl_parts/idle.rs |  15 +
+ tools/launcher/core/src/bin/ctl_parts/idle.rs |  12 +
  tools/launcher/core/src/bin/ctl_parts/mod.rs  |   1 +
- tools/launcher/core/src/bin/mcp.rs            |  14 +
- tools/launcher/core/src/bin/x86sim.rs         |   2 +
- tools/launcher/core/src/boot/container.rs     |   4 +
- tools/launcher/core/src/boot/mod.rs           |   5 +-
- tools/launcher/core/src/idle.rs               | 595 ++++++++++++++++++
+ tools/launcher/core/src/bin/mcp.rs            |  17 +-
+ tools/launcher/core/src/bin/x86sim.rs         |   5 +
+ tools/launcher/core/src/boot/container.rs     |   3 +
+ tools/launcher/core/src/boot/mod.rs           |   6 +-
+ tools/launcher/core/src/idle.rs               | 729 ++++++++++++++++++
  tools/launcher/core/src/instance.rs           |  29 +-
  tools/launcher/core/src/key.rs                |   7 +
  tools/launcher/core/src/lib.rs                |   2 +
- tools/launcher/core/src/pool.rs               |  31 +
+ tools/launcher/core/src/pool.rs               |  33 +
  tools/launcher/core/src/ring.rs               |  16 +-
  tools/launcher/core/src/services/jetsam.rs    |  33 +-
- tools/launcher/core/src/services/prefetch.rs  |  82 ++-
- 16 files changed, 832 insertions(+), 17 deletions(-)
+ tools/launcher/core/src/services/prefetch.rs  |  82 +-
+ 16 files changed, 970 insertions(+), 18 deletions(-)
  create mode 100644 tools/launcher/core/src/bin/ctl_parts/idle.rs
  create mode 100644 tools/launcher/core/src/idle.rs
 
@@ -65,21 +77,18 @@ index 3185972..d63684e 100644
          "simdevice" => simdevice::main(a),
 diff --git a/tools/launcher/core/src/bin/ctl_parts/idle.rs b/tools/launcher/core/src/bin/ctl_parts/idle.rs
 new file mode 100644
-index 0000000..44a20c9
+index 0000000..ab1474c
 --- /dev/null
 +++ b/tools/launcher/core/src/bin/ctl_parts/idle.rs
-@@ -0,0 +1,15 @@
+@@ -0,0 +1,12 @@
 +//! x86sim-ctl idle: unused phones are frozen (core idle.rs; X86SIM_IDLE_FREEZE)
 +use anyhow::{Context, Result};
 +use x86sim_core::{idle, instance};
 +
-+/// `x86sim-ctl idle watch` (started by a boot), `x86sim-ctl idle status|thaw|freeze|hold DEVICE`
++/// `x86sim-ctl idle watch` (started by a boot or a command that turns freezing on), `x86sim-ctl idle status|thaw|freeze|hold DEVICE`
 +pub fn main(a: Vec<String>) -> Result<i32> {
 +    match (a.first().map(String::as_str), a.get(1)) {
-+        (Some("watch"), None) => {
-+            let after = idle::after(&std::env::var("X86SIM_IDLE_FREEZE").unwrap_or_default()).context("X86SIM_IDLE_FREEZE is not set: nothing to watch")?;
-+            idle::watch(after)
-+        }
++        (Some("watch"), None) => idle::watch(),
 +        (Some(what), Some(dev)) => idle::cli(what, &instance::pick(dev).with_context(|| format!("no device {dev}"))?),
 +        _ => Err(x86sim_core::exit::fail(2, "usage: x86sim-ctl idle watch | status|thaw|freeze|hold DEVICE".to_string())),
 +    }
@@ -97,7 +106,7 @@ index 0f6861e..b272aa9 100644
  pub mod limits;
  pub mod mdnsresponder;
 diff --git a/tools/launcher/core/src/bin/mcp.rs b/tools/launcher/core/src/bin/mcp.rs
-index 298091e..1eb977e 100644
+index 298091e..cfbcfe7 100644
 --- a/tools/launcher/core/src/bin/mcp.rs
 +++ b/tools/launcher/core/src/bin/mcp.rs
 @@ -263,6 +263,18 @@ fn phone_of(a: &Value, cfg: &aot::Config) -> anyhow::Result<instance::Instance>
@@ -105,57 +114,62 @@ index 298091e..1eb977e 100644
  }
  
 +/// The phone a call is about (as `phone_of`, without the configured default) is in use while the call runs
-+fn awake(a: &Value) -> Option<x86sim_core::idle::Hold> {
++fn awake(a: &Value) -> anyhow::Result<Option<x86sim_core::idle::Hold>> {
 +    let inst = match a["phone"].as_str().or(a["device"].as_str()) {
 +        Some(k) => instance::find(k),
 +        None => {
 +            let running: Vec<_> = instance::summaries_unprobed(0).into_iter().filter(|s| s.state != "off").collect();
 +            (running.len() == 1).then(|| instance::find(&running[0].id)).flatten()
 +        }
-+    }?;
-+    Some(x86sim_core::idle::hold(&inst))
++    };
++    inst.map(|i| x86sim_core::idle::hold(&i)).transpose()
 +}
 +
  /// What a tool answers: JSON (shown as text too), text for an agent to read (with optional structured content), or an
  /// image
  enum Answer {
-@@ -865,6 +877,8 @@ fn main() {
+@@ -865,7 +877,10 @@ fn main() {
                          turns.lock().unwrap().entry(key).or_default().clone()
                      });
                      let guard = turn.as_ref().map(|m| m.lock().unwrap_or_else(|e| e.into_inner()));
+-                    let r = if flag.load(Ordering::Relaxed) { json!({"content": [{"type": "text", "text": "cancelled"}], "isError": true}) } else { call_result(&name, &args) };
 +                    // the phone is in use while the call runs: not frozen (core idle.rs), thawed if it was
-+                    let _awake = turn.as_ref().and_then(|_| awake(&args));
-                     let r = if flag.load(Ordering::Relaxed) { json!({"content": [{"type": "text", "text": "cancelled"}], "isError": true}) } else { call_result(&name, &args) };
++                    // (a phone the kernel would not thaw answers nothing: the call says so instead of running)
++                    let awake = turn.as_ref().map(|_| awake(&args)).transpose();
++                    let r = if let Err(e) = &awake { json!({"content": [{"type": "text", "text": format!("{e:#}")}], "isError": true}) } else if flag.load(Ordering::Relaxed) { json!({"content": [{"type": "text", "text": "cancelled"}], "isError": true}) } else { call_result(&name, &args) };
                      drop(guard);
                      done.store(true, Ordering::Relaxed);
+                     inflight.lock().unwrap().remove(&id.to_string());
 diff --git a/tools/launcher/core/src/bin/x86sim.rs b/tools/launcher/core/src/bin/x86sim.rs
-index 690b92f..177e219 100644
+index 690b92f..34a7b5f 100644
 --- a/tools/launcher/core/src/bin/x86sim.rs
 +++ b/tools/launcher/core/src/bin/x86sim.rs
-@@ -88,6 +88,8 @@ fn pick(key: &str) -> Option<instance::Instance> {
+@@ -88,6 +88,11 @@ fn pick(key: &str) -> Option<instance::Instance> {
  /// The commands that follow act on `i`; its frame ring too unless the caller chose one (io screenshot / recordVideo
  /// read another phone's)
  fn use_device(i: &instance::Instance, keep_ring: bool) {
 +    // in use while this command runs: not frozen (core idle.rs), thawed if it was
-+    x86sim_core::idle::hold_for_process(i);
++    if let Err(e) = x86sim_core::idle::hold_for_process(i) {
++        eprintln!("x86sim: {e:#}");
++        std::process::exit(1);
++    }
      std::env::set_var("X86SIM_DEVICE", &i.dir);
      if !keep_ring {
          std::env::set_var("SIMFB_RING_LINUX", &i.ring);
 diff --git a/tools/launcher/core/src/boot/container.rs b/tools/launcher/core/src/boot/container.rs
-index 8b01668..ca003be 100644
+index 8b01668..49557b2 100644
 --- a/tools/launcher/core/src/boot/container.rs
 +++ b/tools/launcher/core/src/boot/container.rs
-@@ -56,6 +56,9 @@ fn leftovers(prefix: &Path) -> Vec<u32> {
+@@ -56,6 +56,8 @@ fn leftovers(prefix: &Path) -> Vec<u32> {
  
  /// Stops the phone's container (its launchers, earlier boots of this device, darling shutdown, the leftovers)
  pub fn stop(darling: &Path, dev: &Path, st: &Path, prefix: &Path) {
-+    // a frozen phone (crate::idle) answers no shutdown
-+    crate::idle::thaw_to_stop(st);
-+    crate::idle::forget_scope(st);
++    // a frozen phone (crate::idle) answers no shutdown, and none is frozen while it is stopped
++    let _stopping = crate::idle::hold_to_stop(dev, st);
      let pids = launchers(darling, dev, st, prefix);
      if !pids.is_empty() {
          pids.iter().for_each(|p| proc::kill(*p, libc::SIGKILL));
-@@ -188,6 +191,7 @@ pub fn inner() -> anyhow::Result<i32> {
+@@ -188,6 +190,7 @@ pub fn inner() -> anyhow::Result<i32> {
      use std::os::unix::process::CommandExt;
      let var = |k: &str| std::env::var(k).unwrap_or_default();
      let me = std::env::current_exe()?;
@@ -164,21 +178,22 @@ index 8b01668..ca003be 100644
      if !hot.is_empty() {
          let _ = proc::spawn_detached(Command::new(&me).arg("prefetch").arg("apply").args(hot.split_whitespace()).stdout(Stdio::null()).stderr(Stdio::null()), false, false);
 diff --git a/tools/launcher/core/src/boot/mod.rs b/tools/launcher/core/src/boot/mod.rs
-index 66267db..bcdad9d 100644
+index 66267db..88b91e2 100644
 --- a/tools/launcher/core/src/boot/mod.rs
 +++ b/tools/launcher/core/src/boot/mod.rs
-@@ -430,7 +430,10 @@ impl Boot {
+@@ -430,7 +430,11 @@ impl Boot {
              });
          }
          let hot = if prefetch { hot.iter().map(|p| p.to_string_lossy()).collect::<Vec<_>>().join(" ") } else { String::new() };
-+        crate::idle::reset_clock(&dev, crate::idle::after(&self.cfg.var("X86SIM_IDLE_FREEZE")).is_some());
++        crate::idle::reset_clock(&dev);
++        crate::idle::note_policy(&st, &self.cfg.var("X86SIM_IDLE_FREEZE"));
          self.start_container(&st, &prefix, &cmdfile, &hot)?;
 +        // unused phones are frozen (crate::idle): one watcher for the install
 +        crate::idle::spawn_watcher(self.cfg.cmd(exe()), &self.cfg.var("X86SIM_IDLE_FREEZE"));
          let mut watches = vec![];
          if let (true, Some(bin)) = (self.metal() && self.cfg.var("A64_MTLVK_WATCH") != "0", mtlvk_bin.filter(|b| is_exec(b))) {
              if let Some(sock) = self.cfg.env.get("X86SIM_MTLVK_SOCKET").cloned() {
-@@ -818,7 +821,7 @@ impl Boot {
+@@ -818,7 +822,7 @@ impl Boot {
          c.env_clear().envs(&self.cfg.env).stdin(Stdio::null()).stdout(log.try_clone()?).stderr(log);
          let t = timeout.to_string();
          for (k, v) in
@@ -189,18 +204,24 @@ index 66267db..bcdad9d 100644
          }
 diff --git a/tools/launcher/core/src/idle.rs b/tools/launcher/core/src/idle.rs
 new file mode 100644
-index 0000000..c5c6d2c
+index 0000000..0b107a9
 --- /dev/null
 +++ b/tools/launcher/core/src/idle.rs
-@@ -0,0 +1,595 @@
-+//! A phone nobody uses takes no CPU (X86SIM_IDLE_FREEZE=<seconds>; unset or 0: off).
+@@ -0,0 +1,729 @@
++//! A phone nobody uses takes no CPU (X86SIM_IDLE_FREEZE; unset or 0: off).
 +//!
 +//! A running phone costs 10-50% of a core at its home screen (run loops, display links, daemons' timers) whether or
-+//! not anyone looks at it. With the setting on, a phone that no command has named for that many seconds is frozen
-+//! with its scope's cgroup freezer (container::scope: every guest process, its darlingserver and its host services
-+//! live there; the shared GPU helper does not), and thawed by the next command that names it. Frozen, it uses no CPU
-+//! at all and keeps its memory, so it is back within milliseconds, in the state it was left in. A pool's phone that
-+//! nobody holds (free, or its lease ran out) is frozen after FREE_AFTER already: no one waits for it.
++//! not anyone looks at it. A phone the setting covers is frozen with its scope's cgroup freezer (container::scope:
++//! every guest process, its darlingserver and its host services live there; the shared GPU helper does not) and thawed
++//! by the next command that names it. Frozen, it uses no CPU at all and keeps its memory, so it is back within
++//! milliseconds, in the state it was left in. Whom the setting covers ([`Policy`]):
++//!   - `free`: a pool's phones that nobody holds (free, or the lease ran out), FREE_AFTER after their last use. No
++//!     one's app runs on those, and no one waits for them.
++//!   - seconds: those, and every other phone that no command has named for that long. Such a phone sleeps between
++//!     actions: its apps make no progress meanwhile (a download, a timer, a notification), which Apple's simulator
++//!     does not do to them. Only for whoever asks for it.
++//! Each phone runs under the setting of its boot, or of the last command that named it with the setting in its
++//! environment (`<state>/idle.policy`): X86SIM_IDLE_FREEZE=0 on any command turns freezing off for that phone.
 +//!
 +//! The seconds are a trade: the phone's daemons and widgets catch up on the time they missed when it thaws (measured
 +//! on an 8-core Ryzen 1700, iPhone 17 Pro with widgets: about 60 CPU-seconds within 20 s of the thaw, as much as
@@ -238,9 +259,12 @@ index 0000000..c5c6d2c
 +//! it thaws (RESTORE_MAX at most; nothing is read when nothing was dropped).
 +//!
 +//! The watcher (`x86sim-ctl idle watch`) is one process for every phone of this install, in a scope of its own
-+//! (x86sim-idle-<install>), started by the first boot that has the setting and gone when no phone runs. It keeps
-+//! the seconds it was started with: a later boot with other seconds changes nothing until no phone runs. A boot
-+//! with the setting off is different: its phone gets no clock file and is never frozen.
++//! (x86sim-idle-<install>), started by a boot or a command that turns freezing on for a phone and gone when no
++//! phone runs. It reads each phone's setting at every tick.
++//!
++//! Freezing, stopping and using a phone all go through its lock, and the clock's record is written in one piece: a
++//! freeze the kernel does not confirm in time is taken back, a stop waits for a freeze in progress and is never
++//! frozen under, and a command gets the phone only once the kernel took the thaw.
 +use crate::boot::proc::{self, Proc};
 +use crate::instance::{self, Instance};
 +use std::collections::HashMap;
@@ -259,21 +283,71 @@ index 0000000..c5c6d2c
 +const BUSY_MIN: Duration = Duration::from_secs(300);
 +/// A pool's phone that nobody holds is frozen after this long (when the setting is not shorter)
 +const FREE_AFTER: Duration = Duration::from_secs(20);
++/// The kernel has this long to confirm a freeze or a thaw (a process deep in a system call on a busy host is frozen
++/// only when it comes back)
++const CONFIRM: Duration = Duration::from_secs(5);
 +/// The watcher's tick
 +const TICK: Duration = Duration::from_secs(1);
 +/// CPU is measured over at least this long
 +const CPU_WINDOW: Duration = Duration::from_secs(10);
-+/// A phone that was not healthy is asked again after this long
++/// A phone that was not healthy, or could not be frozen, is asked again after this long (a freeze that failed: twice
++/// as long after each further one, RETRY_MAX at most)
 +const RETRY: Duration = Duration::from_secs(30);
++const RETRY_MAX: Duration = Duration::from_secs(960);
 +/// Reading a frozen phone's dropped file pages back holds up its thaw at most this long
 +const RESTORE_MAX: Duration = Duration::from_secs(30);
 +/// How long a phone can answer late after a thaw (measured: SpringBoard busy and helpers silent for up to 12 s when the
 +/// host had dropped its pages)
 +const SLOW_AFTER_THAW: Duration = Duration::from_secs(20);
 +
-+/// X86SIM_IDLE_FREEZE: seconds without use after which a phone is frozen (None: never)
-+pub fn after(value: &str) -> Option<Duration> {
-+    value.trim().parse::<f64>().ok().filter(|s| s.is_finite() && *s > 0.0).map(Duration::from_secs_f64)
++/// X86SIM_IDLE_FREEZE: which phones are frozen while nobody uses them
++#[derive(Debug, Clone, Copy, PartialEq)]
++pub enum Policy {
++    /// none (unset, 0, anything else)
++    Off,
++    /// `free`: a pool's phones that nobody holds
++    Free,
++    /// seconds: those, and any other phone no command has named for that long
++    After(Duration),
++}
++
++pub fn policy(value: &str) -> Policy {
++    match value.trim() {
++        "free" => Policy::Free,
++        v => v.parse::<f64>().ok().filter(|s| s.is_finite() && *s > 0.0).map_or(Policy::Off, |s| Policy::After(Duration::from_secs_f64(s))),
++    }
++}
++
++impl Policy {
++    /// The time without use after which a phone is frozen (None: never). `free`: a pool's phone that nobody holds.
++    fn after(self, free: bool) -> Option<Duration> {
++        match (self, free) {
++            (Policy::Off, _) | (Policy::Free, false) => None,
++            (Policy::Free, true) => Some(FREE_AFTER),
++            (Policy::After(d), true) => Some(d.min(FREE_AFTER)),
++            (Policy::After(d), false) => Some(d),
++        }
++    }
++}
++
++/// The setting a running phone is under, as its boot or the last command that named it had it
++fn policy_file(state_dir: &Path) -> PathBuf {
++    state_dir.join("idle.policy")
++}
++
++fn policy_of(state_dir: &Path) -> Policy {
++    policy(&std::fs::read_to_string(policy_file(state_dir)).unwrap_or_default())
++}
++
++/// Records the setting for a phone (a boot; a command that has it in its environment). True when that turned
++/// freezing on for a phone that had it off: a watcher may have to be started.
++pub fn note_policy(state_dir: &Path, value: &str) -> bool {
++    let (old, new) = (std::fs::read_to_string(policy_file(state_dir)).unwrap_or_default(), value.trim());
++    if old.trim() == new {
++        return false;
++    }
++    let _ = std::fs::write(policy_file(state_dir), new);
++    policy(&old) == Policy::Off && policy(new) != Policy::Off
 +}
 +
 +fn now() -> f64 {
@@ -295,14 +369,8 @@ index 0000000..c5c6d2c
 +    dev.join(".idle.clock")
 +}
 +
-+/// A boot starts its phone's clock at 0, before any of its processes runs (they map the file). A boot that asked
-+/// for no freezing (`freeze` false: X86SIM_IDLE_FREEZE=0) leaves its phone without the file, and a phone without it
-+/// is never frozen, whatever the watcher that other boots started was told.
-+pub fn reset_clock(dev: &Path, freeze: bool) {
-+    if !freeze {
-+        let _ = std::fs::remove_file(clock_file(dev));
-+        return;
-+    }
++/// A boot starts its phone's clock at 0, before any of its processes runs (they map the file)
++pub fn reset_clock(dev: &Path) {
 +    // (in place: never a shorter file under a process that still maps it)
 +    if let Ok(f) = File::options().create(true).truncate(false).write(true).open(clock_file(dev)) {
 +        let _ = f.write_all_at(&[0u8; 16], 0);
@@ -346,9 +414,17 @@ index 0000000..c5c6d2c
 +
 +fn clock_step(f: &File, freeze: bool) {
 +    let (frozen, since) = clock_after(word(f, 0), word(f, 8), freeze, mono_ns());
-+    // (the first word alone is what the phone's processes read: one aligned store)
-+    let _ = f.write_all_at(&frozen.to_ne_bytes(), 0);
-+    let _ = f.write_all_at(&since.to_ne_bytes(), 8);
++    clock_write(f, frozen, since);
++}
++
++/// One write for both words: a writer killed here leaves the old record or the new one, never half of each (a
++/// thaw's time counted, its freeze still open, would be counted again). The first word, which the phone's
++/// processes read, changes only while they are frozen.
++fn clock_write(f: &File, frozen: u64, since: u64) {
++    let mut record = [0u8; 16];
++    record[..8].copy_from_slice(&frozen.to_ne_bytes());
++    record[8..].copy_from_slice(&since.to_ne_bytes());
++    let _ = f.write_all_at(&record, 0);
 +}
 +
 +/// Is this cgroup a phone's own scope (x86sim.slice/x86sim-<pid>.scope)? Nothing else is ever frozen.
@@ -367,7 +443,7 @@ index 0000000..c5c6d2c
 +}
 +
 +/// A stopped phone has no scope
-+pub fn forget_scope(state_dir: &Path) {
++fn forget_scope(state_dir: &Path) {
 +    let _ = std::fs::remove_file(scope_file(state_dir));
 +}
 +
@@ -387,20 +463,35 @@ index 0000000..c5c6d2c
 +    scope(state_dir).is_some_and(|s| frozen_scope(&s))
 +}
 +
-+/// Freezes or thaws a phone's scope and waits (up to 5 s) until the kernel says every process followed. The phone's
++/// Freezes or thaws a phone's scope and waits (CONFIRM) until the kernel says every process followed. The phone's
 +/// clock (clock_file) follows: the freeze begins once every process stands still and ends before any runs again, so
-+/// the guest's absolute time never steps back.
++/// the guest's absolute time never steps back. False: the phone runs (a freeze that was refused, or not confirmed in
++/// time and taken back) or, for a thaw the kernel refused, is still frozen.
 +fn set(dev: &Path, scope: &Path, freeze: bool) -> bool {
 +    let clock = clock(dev);
-+    if let (Some(c), false) = (&clock, freeze) {
-+        clock_step(c, false);
-+    }
 +    // (under a translator that keeps no such clock, or without the phone's clock file, a freeze would show up as a
 +    // jump of the guest's uptime)
 +    if freeze && (clock.is_none() || !crate::key::keeps_frozen_clock()) {
 +        return false;
 +    }
-+    if std::fs::write(scope.join("cgroup.freeze"), if freeze { "1" } else { "0" }).is_err() {
++    if let (Some(c), true) = (&clock, freeze) {
++        let frozen_now = std::fs::read_to_string(scope.join("cgroup.events")).is_ok_and(|e| e.lines().any(|l| l == "frozen 1"));
++        if frozen_now && frozen_scope(scope) {
++            // frozen already: at most its record is missing
++            clock_step(c, true);
++            return true;
++        }
++        // It runs, so a freeze the record still has open was ended by someone else (a write to cgroup.freeze that
++        // was not ours). Its time ran for the guest and stays uncounted: this freeze begins when it does.
++        if !frozen_now && word(c, 8) != 0 {
++            clock_write(c, word(c, 0), 0);
++        }
++    }
++    if let (Some(c), false) = (&clock, freeze) {
++        clock_step(c, false);
++    }
++    let request = scope.join("cgroup.freeze");
++    if std::fs::write(&request, if freeze { "1" } else { "0" }).is_err() {
 +        // a thaw the kernel refused: the phone is still frozen, from now on as far as its clock goes
 +        if let (Some(c), false) = (&clock, freeze) {
 +            clock_step(c, true);
@@ -409,7 +500,7 @@ index 0000000..c5c6d2c
 +    }
 +    let want = if freeze { "frozen 1" } else { "frozen 0" };
 +    let t0 = Instant::now();
-+    while t0.elapsed() < Duration::from_secs(5) {
++    while t0.elapsed() < CONFIRM {
 +        if std::fs::read_to_string(scope.join("cgroup.events")).is_ok_and(|e| e.lines().any(|l| l == want)) {
 +            if let (Some(c), true) = (&clock, freeze) {
 +                clock_step(c, true);
@@ -418,7 +509,33 @@ index 0000000..c5c6d2c
 +        }
 +        std::thread::sleep(Duration::from_millis(5));
 +    }
++    // a freeze the kernel did not finish in time is taken back: left alone it would complete later, with no one to
++    // tell the clock when
++    if freeze {
++        let _ = std::fs::write(&request, "0");
++    }
 +    false
++}
++
++/// A confirmed freeze the clock does not know of begins now for it: whoever froze the phone was killed between the
++/// kernel's confirmation and the record (the time before now stays uncounted). Not while someone holds the phone's
++/// lock: a freeze in progress records its own.
++fn account(dev: &Path, scope: &Path) {
++    let unknown = |f: &File| word(f, 8) == 0;
++    if !File::open(clock_file(dev)).is_ok_and(|f| unknown(&f)) || !std::fs::read_to_string(scope.join("cgroup.events")).is_ok_and(|e| e.lines().any(|l| l == "frozen 1")) {
++        return;
++    }
++    let Some(_lock) = lock_now(dev) else { return };
++    if let Some(c) = clock(dev).filter(unknown) {
++        clock_step(&c, true);
++    }
++}
++
++/// The phone's lock, exclusively: None at once while a command, a stop or another freeze holds it
++fn lock_now(dev: &Path) -> Option<File> {
++    let f = File::options().create(true).append(true).open(lock_file(dev)).ok()?;
++    // SAFETY: an open descriptor
++    (unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0).then_some(f)
 +}
 +
 +/// The file pages the phone's processes had in memory when it was frozen (prefetch.rs's hot file)
@@ -450,11 +567,20 @@ index 0000000..c5c6d2c
 +    }
 +}
 +
-+/// [`thaw`] for a phone that is being stopped: nothing is read back
-+pub fn thaw_to_stop(state_dir: &Path) {
-+    if let (Some(s), Some(dev)) = (scope(state_dir).filter(|s| frozen_scope(s)), device_of(state_dir)) {
-+        set(&dev, &s, false);
++/// A stop's use of the phone, kept until it is down: the lock, shared as a command's (the watcher freezes nothing
++/// meanwhile, and a freeze in progress is waited for). A frozen phone answers no shutdown, so it is thawed, with
++/// nothing read back; and a stopped phone has no scope.
++pub fn hold_to_stop(dev: &Path, state_dir: &Path) -> Option<File> {
++    let f = File::options().create(true).append(true).open(lock_file(dev)).ok();
++    if let Some(f) = &f {
++        // SAFETY: an open descriptor; waits only while the watcher freezes the phone
++        unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_SH) };
 +    }
++    if let Some(s) = scope(state_dir).filter(|s| frozen_scope(s)) {
++        set(dev, &s, false);
++    }
++    forget_scope(state_dir);
++    f
 +}
 +
 +/// A command's use of a phone: while it lives the phone is not frozen
@@ -474,19 +600,27 @@ index 0000000..c5c6d2c
 +    unsafe { libc::futimens(f.as_raw_fd(), std::ptr::null()) };
 +}
 +
-+/// Marks the phone as in use until the result is dropped, and thaws it if it was frozen. Costs two small file reads
-+/// on a phone that is awake; a device that never booted is left alone.
-+pub fn hold(inst: &Instance) -> Hold {
-+    let Ok(f) = File::options().create(true).append(true).open(lock_file(&inst.dir)) else { return Hold(None) };
++/// Marks the phone as in use until the result is dropped, and thaws it if it was frozen: an error when the kernel
++/// did not take the thaw (the phone would answer nothing). A command that has X86SIM_IDLE_FREEZE in its environment
++/// puts the phone under that setting. Costs a few small file reads on a phone that is awake; a device that never
++/// booted is left alone.
++pub fn hold(inst: &Instance) -> anyhow::Result<Hold> {
++    let Ok(f) = File::options().create(true).append(true).open(lock_file(&inst.dir)) else { return Ok(Hold(None)) };
 +    // SAFETY: an open descriptor; waits only while the watcher freezes the phone (milliseconds)
 +    if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_SH) } != 0 {
-+        return Hold(None);
++        return Ok(Hold(None));
 +    }
 +    touch(&f);
++    if let (Ok(value), true) = (std::env::var("X86SIM_IDLE_FREEZE"), scope(&inst.state_dir).is_some()) {
++        if note_policy(&inst.state_dir, &value) {
++            spawn_watcher(Command::new(crate::aot::bin("x86sim-ctl")), &value);
++        }
++    }
 +    if thaw(&inst.state_dir) {
 +        *THAWED.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
 +    }
-+    Hold(Some(f))
++    anyhow::ensure!(!frozen(&inst.state_dir), "{} is frozen and the kernel did not take the thaw (cgroup.freeze of its scope)", inst.name);
++    Ok(Hold(Some(f)))
 +}
 +
 +/// When this process last thawed a phone by [`hold`]
@@ -499,7 +633,7 @@ index 0000000..c5c6d2c
 +}
 +
 +/// [`hold`] for the rest of this process (a command line that named its device)
-+pub fn hold_for_process(inst: &Instance) {
++pub fn hold_for_process(inst: &Instance) -> anyhow::Result<()> {
 +    static HELD: std::sync::Mutex<Vec<Hold>> = std::sync::Mutex::new(Vec::new());
 +    extern "C" fn release() {
 +        if let Ok(mut h) = HELD.try_lock() {
@@ -511,7 +645,8 @@ index 0000000..c5c6d2c
 +        // SAFETY: a plain function, run at exit (also std::process::exit), which stamps the end of the use
 +        unsafe { libc::atexit(release) };
 +    }
-+    held.push(hold(inst));
++    held.push(hold(inst)?);
++    Ok(())
 +}
 +
 +/// Does a reader want the phone's frames now (a recording, a viewer)? The ring header's `want` word (ring.rs
@@ -540,8 +675,10 @@ index 0000000..c5c6d2c
 +    scope: PathBuf,
 +    /// CPU samples (when, usage_usec): the oldest is at least CPU_WINDOW old once two are kept
 +    cpu: Vec<(Instant, u64)>,
-+    /// not healthy at the last look: no new look before this
++    /// not healthy at the last look, or not frozen when tried: no new look before this
 +    retry: Option<Instant>,
++    /// freezes that failed in a row
++    failed: u32,
 +    /// when it came out of its last freeze or boot, as far as the watcher saw (unix seconds)
 +    awake_since: f64,
 +}
@@ -568,20 +705,27 @@ index 0000000..c5c6d2c
 +    crate::liveness::check(inst, boot).responsive == Some(true) && crate::health::input(inst).ready()
 +}
 +
-+/// One look at one phone: frozen now?
-+fn tick(mon: &mut instance::Monitor, inst: &Instance, scope: &Path, seen: &mut Seen, after: Duration, say: &dyn Fn(&str)) {
++/// One look at one phone: frozen now? `after`: the time without use after which it is (its setting; None: never).
++fn tick(mon: &mut instance::Monitor, inst: &Instance, scope: &Path, seen: &mut Seen, after: Option<Duration>, say: &dyn Fn(&str)) {
 +    if seen.scope != scope {
-+        *seen = Seen { scope: scope.to_path_buf(), awake_since: now(), ..Default::default() };
++        // a new boot. The freezes that failed before it still count: a host too slow to freeze this phone is not
++        // asked again right after every restart of it
++        *seen = Seen { scope: scope.to_path_buf(), awake_since: now(), failed: seen.failed, retry: seen.retry, ..Default::default() };
 +    }
 +    if frozen_scope(scope) {
 +        seen.cpu.clear();
 +        seen.awake_since = now();
++        account(&inst.dir, scope);
 +        // a reader that only maps the ring (a viewer) cannot thaw the phone itself: asking for frames does
 +        if wanted(inst) && thaw(&inst.state_dir) {
 +            say(&format!("{}: thawed for a frame reader", inst.id));
 +        }
 +        return;
 +    }
++    let Some(after) = after else {
++        seen.cpu.clear();
++        return;
++    };
 +    let idle_s = |seen: &Seen| now() - last_use(inst).max(seen.awake_since);
 +    let idle = idle_s(seen);
 +    if idle < after.as_secs_f64() {
@@ -592,7 +736,7 @@ index 0000000..c5c6d2c
 +    if seen.retry.is_some_and(|t| Instant::now() < t) {
 +        return;
 +    }
-+    // booted with X86SIM_IDLE_FREEZE=0, or by a launcher that kept no clock for it (its uptime would jump)
++    // booted by a launcher that kept no clock for it: its uptime would jump
 +    if !clock_file(&inst.dir).exists() {
 +        return;
 +    }
@@ -600,14 +744,9 @@ index 0000000..c5c6d2c
 +    if pct > QUIET_PCT && idle < (after.as_secs_f64() * BUSY_MAX).max(BUSY_MIN.as_secs_f64()) {
 +        return;
 +    }
-+    // the lock, exclusively: fails at once while a command holds the phone (a long one, a viewer: in use whatever
-+    // the stamp says, and not worth a probe)
-+    let lock = || {
-+        let f = File::options().create(true).append(true).open(lock_file(&inst.dir)).ok()?;
-+        // SAFETY: an open descriptor
-+        (unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0).then_some(f)
-+    };
-+    if lock().is_none() {
++    // (the lock fails at once while a command holds the phone: a long one, a viewer; in use whatever the stamp says,
++    // and not worth a probe)
++    if lock_now(&inst.dir).is_none() {
 +        seen.cpu.clear();
 +        return;
 +    }
@@ -616,9 +755,12 @@ index 0000000..c5c6d2c
 +        seen.retry = Some(Instant::now() + RETRY);
 +        return;
 +    }
-+    // Held until the phone is frozen: a command that comes meanwhile waits on it (milliseconds), then thaws.
-+    let Some(f) = lock().filter(|_| idle_s(seen) >= after.as_secs_f64()) else { return };
++    // Held until the phone is frozen: a command that comes meanwhile waits on it (milliseconds), then thaws. Under
++    // the lock the phone is looked at again: still unused, and still this boot (a stop holds the lock until the
++    // phone is down, and takes its scope's note away first).
++    let Some(f) = lock_now(&inst.dir).filter(|_| idle_s(seen) >= after.as_secs_f64() && self::scope(&inst.state_dir).as_deref() == Some(scope)) else { return };
 +    if set(&inst.dir, scope, true) {
++        seen.failed = 0;
 +        say(&format!("{}: frozen after {idle:.0} s without use ({pct:.0}% CPU)", inst.id));
 +        // (the lock goes first: a command that comes now thaws at once)
 +        drop(f);
@@ -626,20 +768,22 @@ index 0000000..c5c6d2c
 +            say(&format!("{}: {mb} MB of file pages noted", inst.id));
 +        }
 +    } else {
-+        set(&inst.dir, scope, false);
-+        seen.retry = Some(Instant::now() + RETRY);
-+        say(&format!("{}: could not be frozen", inst.id));
++        // (taken back by `set`: the phone runs. A host too busy to freeze it now is not asked every half minute.)
++        let wait = (RETRY * 2u32.pow(seen.failed.min(5))).min(RETRY_MAX);
++        seen.failed += 1;
++        seen.retry = Some(Instant::now() + wait);
++        say(&format!("{}: could not be frozen, next try in {} s", inst.id, wait.as_secs()));
 +    }
 +}
 +
 +/// `x86sim-ctl idle watch`: freezes this install's unused phones until none runs any more
-+pub fn watch(after: Duration) -> anyhow::Result<i32> {
++pub fn watch() -> anyhow::Result<i32> {
 +    let say = |s: &str| println!("{} idle: {s}", crate::services::hms());
 +    if !crate::key::keeps_frozen_clock() {
 +        say("the installed libarm64jit keeps no frozen clock (a thawed phone's uptime would jump): no phone is frozen");
 +        return Ok(0);
 +    }
-+    say(&format!("watching: phones unused for {:.0} s are frozen", after.as_secs_f64()));
++    say("watching: unused phones are frozen, each as its X86SIM_IDLE_FREEZE says");
 +    let mut mon = instance::Monitor::default();
 +    let mut seen: HashMap<String, Seen> = HashMap::new();
 +    let (mut insts, mut listed, mut empty) = (instance::list(), Instant::now(), 0u32);
@@ -650,12 +794,10 @@ index 0000000..c5c6d2c
 +        let mut running = 0;
 +        let unheld = crate::pool::unheld();
 +        for inst in &insts {
-+            let Some(scope) = scope(&inst.state_dir) else {
-+                seen.remove(&inst.id);
-+                continue;
-+            };
++            // (a stopped phone's entry stays: `tick` starts it over at the next boot, but for its failed freezes)
++            let Some(scope) = scope(&inst.state_dir) else { continue };
 +            running += 1;
-+            let after = if unheld.contains(&inst.id) { after.min(FREE_AFTER) } else { after };
++            let after = policy_of(&inst.state_dir).after(unheld.contains(&inst.id));
 +            tick(&mut mon, inst, &scope, seen.entry(inst.id.clone()).or_default(), after, &say);
 +        }
 +        empty = if running == 0 { empty + 1 } else { 0 };
@@ -668,9 +810,9 @@ index 0000000..c5c6d2c
 +}
 +
 +/// Starts the watcher unless this install's is running (its scope's unit name is taken then, and systemd-run fails).
-+/// `cmd`: `x86sim-ctl` with the boot's configuration in its environment.
++/// `cmd`: `x86sim-ctl` with the boot's configuration in its environment. `value`: the setting that asks for it.
 +pub fn spawn_watcher(cmd: Command, value: &str) {
-+    if after(value).is_none() || !crate::sim::user_systemd() {
++    if policy(value) == Policy::Off || !crate::sim::user_systemd() {
 +        return;
 +    }
 +    use std::hash::{Hash, Hasher};
@@ -689,7 +831,8 @@ index 0000000..c5c6d2c
 +    for k in ["DPREFIX", "A64_DPREFIX", "__mldr_sockpath", "SIMULATOR_UDID"] {
 +        c.env_remove(k);
 +    }
-+    c.env("X86SIM_IDLE_FREEZE", value);
++    // (each phone's own setting counts: the watcher's commands put no phone under another)
++    c.env_remove("X86SIM_IDLE_FREEZE");
 +    let log = File::options().create(true).append(true).open(crate::aot::repo_root().join("var/idle-watch.log"));
 +    match log.and_then(|l| Ok((l.try_clone()?, l))) {
 +        Ok((out, err)) => c.stdin(Stdio::null()).stdout(out).stderr(err),
@@ -708,20 +851,19 @@ index 0000000..c5c6d2c
 +                Some(_) => "awake",
 +            };
 +            let frozen = File::open(clock_file(&inst.dir)).map(|f| word(&f, 0)).unwrap_or(0);
-+            println!("{state}, last used {:.0} s ago, frozen for {:.0} s this boot", now() - last_use(inst), frozen as f64 / 1e9);
++            let policy = match policy_of(&inst.state_dir) {
++                Policy::Off => "never frozen".to_string(),
++                Policy::Free => "frozen while free in its pool".to_string(),
++                Policy::After(d) => format!("frozen after {:.0} s without use", d.as_secs_f64()),
++            };
++            println!("{state}, last used {:.0} s ago, frozen for {:.0} s this boot, {policy}", now() - last_use(inst), frozen as f64 / 1e9);
 +        }
 +        "thaw" => println!("{}", if thaw(&inst.state_dir) { "thawed" } else { "was not frozen" }),
-+        // for tests: at once, unless a command holds the phone
++        // at once, whatever the phone's setting, unless a command holds it (tests; a script that wants it asleep)
 +        "freeze" => {
 +            let s = scope(&inst.state_dir).ok_or_else(|| anyhow::anyhow!("{} is not running", inst.name))?;
-+            let f = File::options().create(true).append(true).open(lock_file(&inst.dir))?;
-+            // SAFETY: an open descriptor
-+            anyhow::ensure!(unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0, "{} is in use", inst.name);
-+            if !set(&inst.dir, &s, true) {
-+                // (also a freeze the kernel took but did not confirm in time: taken back)
-+                set(&inst.dir, &s, false);
-+                anyhow::bail!("{} could not be frozen", inst.name);
-+            }
++            let f = lock_now(&inst.dir).ok_or_else(|| anyhow::anyhow!("{} is in use", inst.name))?;
++            anyhow::ensure!(set(&inst.dir, &s, true), "{} could not be frozen (not confirmed within {} s and taken back, or no frozen clock)", inst.name, CONFIRM.as_secs());
 +            drop(f);
 +            println!("frozen, {} MB of file pages noted", note_pages(&inst.state_dir, &s).unwrap_or(0));
 +        }
@@ -729,8 +871,7 @@ index 0000000..c5c6d2c
 +        // this command's stdin closes; "ready" once it is
 +        "hold" => {
 +            use std::io::{Read, Write};
-+            let _h = hold(inst);
-+            anyhow::ensure!(!frozen(&inst.state_dir), "{} could not be thawed", inst.name);
++            let _h = hold(inst)?;
 +            println!("ready");
 +            std::io::stdout().flush()?;
 +            let _ = std::io::stdin().read_to_end(&mut Vec::new());
@@ -756,10 +897,18 @@ index 0000000..c5c6d2c
 +
 +    #[test]
 +    fn the_setting() {
-+        assert_eq!(after("60"), Some(Duration::from_secs(60)));
-+        assert_eq!(after("0"), None);
-+        assert_eq!(after(""), None);
-+        assert_eq!(after("off"), None);
++        assert_eq!(policy("60"), Policy::After(Duration::from_secs(60)));
++        assert_eq!(policy(" free\n"), Policy::Free);
++        for off in ["0", "", "off", "-5"] {
++            assert_eq!(policy(off), Policy::Off, "{off:?}");
++        }
++        // a leased phone is frozen only when seconds were asked for; a free one sooner
++        assert_eq!(Policy::Free.after(false), None);
++        assert_eq!(Policy::Free.after(true), Some(FREE_AFTER));
++        assert_eq!(Policy::After(Duration::from_secs(120)).after(false), Some(Duration::from_secs(120)));
++        assert_eq!(Policy::After(Duration::from_secs(120)).after(true), Some(FREE_AFTER));
++        assert_eq!(Policy::After(Duration::from_secs(5)).after(true), Some(Duration::from_secs(5)));
++        assert_eq!(Policy::Off.after(true), None);
 +    }
 +
 +    /// Frozen time counts from the freeze to the thaw, once
@@ -907,7 +1056,7 @@ index 6c8c538..b6f28d0 100644
  pub mod jitconf;
  pub mod limits;
 diff --git a/tools/launcher/core/src/pool.rs b/tools/launcher/core/src/pool.rs
-index 87ba70c..815b772 100644
+index 87ba70c..ef266fc 100644
 --- a/tools/launcher/core/src/pool.rs
 +++ b/tools/launcher/core/src/pool.rs
 @@ -162,6 +162,27 @@ pub fn with_state<T>(pool: &str, f: impl FnOnce(&mut State) -> Result<T>) -> Res
@@ -938,13 +1087,15 @@ index 87ba70c..815b772 100644
  /// The pool's lock, held (exclusive) until the file is dropped. The lock file can be removed (down --delete, holding
  /// it): a waiter that then gets the lock on the removed file sees it is no longer the one at the path and opens again,
  /// so two processes never both "hold" it.
-@@ -904,6 +925,14 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
+@@ -904,6 +925,16 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
                  watch_path: if o.paired_watch { wi.map(|s| s.path.clone()) } else { None },
              }))
          })?;
 +        // a free phone that was frozen (crate::idle) runs again, and its time without use starts over
 +        for id in got.iter().flat_map(|t| std::iter::once(&t.id).chain(&t.watch_id)) {
-+            drop(instance::find(id).map(|i| crate::idle::hold(&i)));
++            if let Some(i) = instance::find(id) {
++                crate::idle::hold(&i)?;
++            }
 +        }
 +        if got.is_some() {
 +            // the watcher may have ended since the phones booted
@@ -953,12 +1104,12 @@ index 87ba70c..815b772 100644
          if let (Some(mut t), Some(id)) = (got.clone(), provision) {
              let r = (|| -> Result<String> {
                  let w = ensure_watch(pool, &id, &mut |s| eprintln!("pool: {s}"))?;
-@@ -1006,6 +1035,8 @@ pub fn reset_worker(pool: &str, id: &str, mode: &str, apps_at_take: &[String], w
+@@ -1006,6 +1037,8 @@ pub fn reset_worker(pool: &str, id: &str, mode: &str, apps_at_take: &[String], w
      opt_in_ksm();
      let inst = instance::find(id).context("device vanished")?;
      let watch = with_state(pool, |st| Ok(st.members.get(id).and_then(|m| m.watch.clone())))?.and_then(|w| instance::find(&w));
 +    // in use until the reset is done: not frozen (crate::idle), thawed if it was
-+    let _awake = (crate::idle::hold(&inst), watch.as_ref().map(crate::idle::hold));
++    let _awake = (crate::idle::hold(&inst)?, watch.as_ref().map(crate::idle::hold).transpose()?);
      let say = |s: &str| println!("[{}] {id}: {s}", now());
      // a phone whose SpringBoard stopped answering is restarted whatever the mode: uninstalling and Home need it
      let hung = instance::summaries(0).into_iter().any(|s| s.id == id && s.hung);

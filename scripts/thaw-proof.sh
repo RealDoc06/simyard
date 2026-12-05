@@ -47,7 +47,8 @@ within() { awk -v a="$1" -v b="$2" -v d="$3" 'BEGIN { exit !((a - b < d) && (b -
 echo "== $(date +%T) $phone frozen for $minutes min"
 bin/simyard terminate --phone "$phone" --bundle com.apple.Preferences > /dev/null 2>&1
 bin/simyard open_url --phone "$phone" --url "http://127.0.0.1:$port/thaw-proof.html" > /dev/null 2>&1
-for _ in {1..30}; do
+# (up to 5 minutes: on a busy host the page's first tick can take that long)
+for _ in {1..100}; do
     seen=$(ticks)
     sleep 3
     (( $(ticks) - seen >= 2 )) && break

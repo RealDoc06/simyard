@@ -539,16 +539,20 @@ export async function serveGateway() {
 		}
 		ws.handleUpgrade(req, socket, head, (client) => {
 			lease.inputs.add(client);
-			// Touches go straight to the phone's socket: it stays awake while a viewer can send them.
+			// Touches go straight to the phone's socket: it is awake before the first one is passed on, and stays
+			// awake while a viewer can send them.
 			const sleep = keepAwake(lease.phone);
 			client.on("error", () => client.terminate());
 			client.once("close", () => {
 				lease.inputs.delete(client);
-				void sleep.then((release) => release());
+				void sleep.then(
+					(release) => release(),
+					() => {},
+				);
 			});
-			void connectInput(client, lease.display).catch(() =>
-				client.close(1011, "Simulator input unavailable"),
-			);
+			void sleep
+				.then(() => connectInput(client, lease.display))
+				.catch(() => client.close(1011, "Simulator input unavailable"));
 		});
 	});
 

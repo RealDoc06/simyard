@@ -79,14 +79,16 @@ if [[ $action != check ]]; then
 fi
 
 # libarm64jit.so the way upstream's linux/arm64jit/install.sh builds it (clang, ThinLTO), into $build/jit.
-# clang comes from the system or from the Swift toolchain simyard setup installs; ninja and Boost's headers
-# are unpacked from their Debian packages into the build directory when the system has none.
+# clang comes from the system, from the Swift toolchain simyard setup installs, or from Debian's clang-NN packages
+# (the newest; they keep the plain names in /usr/lib/llvm-NN/bin), in that order; ninja and Boost's headers are
+# unpacked from their Debian packages into the build directory when the system has none.
 build_jit() {
     local toolchain debs=$build/debs wanted=() boost=()
-    for toolchain in "$base"/x86sim/dev/toolchains/swift-*/usr/bin; do
+    for toolchain in "$base"/x86sim/dev/toolchains/swift-*/usr/bin $(printf '%s\n' /usr/lib/llvm-*/bin | sort -t- -k2 -n -r); do
         if ! command -v clang++ >/dev/null && [[ -x $toolchain/clang++ ]]; then PATH="$toolchain:$PATH"; fi
     done
-    command -v clang++ >/dev/null || { echo "Install clang (or run simyard setup toolchain) to build the translator patch." >&2; exit 1; }
+    command -v clang++ >/dev/null || { echo "Install clang and lld (or run simyard setup toolchain) to build the translator patch." >&2; exit 1; }
+    command -v ld.lld >/dev/null || echo "No ld.lld next to clang: the translator is built without ThinLTO and runs slower. Install lld." >&2
     command -v ninja >/dev/null || wanted+=(ninja-build)
     if [[ ! -f /usr/include/boost/version.hpp ]]; then
         wanted+=("$(apt-cache depends libboost-dev | awk '$1 == "Depends:" { print $2; exit }')")
