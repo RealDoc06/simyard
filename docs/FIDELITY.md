@@ -198,6 +198,7 @@ Also found:
   mask resource is absent. Extract the mask from the user's Xcode package, supply it through simfb, and compare the
   clock again to establish whether that query controls the inset. The 3 px shift was applied only to the diagnostic
   crop.
-- **Icon rims.** Icons differ only at their glass rims (icons 0.998, 1.09% of pixels by more than 4 levels).
+- **Icon rims.** The fresh default pool passed the icon region at 0.998 SSIM / 0.77% of pixels differing on 27.2
+  and 0.998 / 0.65% on 27.3 beta 2. The archived standalone capture scored 0.998 / 1.09%.
 - **Launch speed.** Settings opened by URL takes 3 to 4 s to draw on devbox against 0.4 s on the runner; the frames
   in between are what item 5 is about.
