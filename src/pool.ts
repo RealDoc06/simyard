@@ -16,7 +16,6 @@ import {
 	home,
 	installedRuntimes,
 	mountRuntime,
-	overlayPatchesInstalled,
 	poolNames,
 	run,
 } from "./x86sim.ts";
@@ -248,11 +247,6 @@ export async function take(options: Options) {
 }
 async function acquire(options: Options) {
 	const { model, runtime, phone } = Selector.parse(options);
-	if (
-		process.env.X86SIM_POOL_OVERLAY === "1" &&
-		!(await overlayPatchesInstalled())
-	)
-		throw new Error("Copy-on-write pools need simyard setup patches first.");
 	const runtimes = (await installedRuntimes()).sort(
 		(a, b) =>
 			compareVersions(b.version, a.version) ||

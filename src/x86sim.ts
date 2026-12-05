@@ -37,6 +37,8 @@ export const patchScript = fileURLToPath(
 	new URL("../scripts/apply-patches.sh", import.meta.url),
 );
 
+// Whether the launchers built by `simyard setup patches` match this checkout's patches. Among other things they
+// make pool phones copy-on-write (X86SIM_POOL_OVERLAY=0 turns that off); stock launchers copy each phone in full.
 export function overlayPatchesInstalled() {
 	return promisify(execFile)(patchScript, ["status"]).then(
 		() => true,
@@ -65,8 +67,6 @@ const env = {
 	X86SIM_APPLESIM: join(data, "applesim"),
 	X86SIM_DARLING_MODE: "userns",
 	X86SIM_PREFIX: join(scripts, "userns"),
-	// Older experimental launchers enabled overlays unless explicitly disabled.
-	X86SIM_POOL_OVERLAY: process.env.X86SIM_POOL_OVERLAY ?? "0",
 	TMPDIR: join(home, "tmp"),
 	XDG_CONFIG_HOME: join(home, "x86sim", "xdg-config"),
 	XDG_CACHE_HOME: join(home, "x86sim", "xdg-cache"),
