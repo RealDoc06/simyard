@@ -17,6 +17,7 @@ import {
 	phones,
 	record,
 	run,
+	runInBackground,
 } from "./x86sim.ts";
 
 const phone = z
@@ -233,12 +234,36 @@ async function waitForApp(
 		`Timed out waiting for ${bundle} to ${foreground ? "enter" : "leave"} the foreground`,
 	);
 }
+// An app's first screen read turns the phone's ApplicationAccessibilityEnabled setting on (x86Sim's reader does,
+// for the labels) and it stays on, so every app launched afterwards loads about 140 accessibility bundles before
+// its first frame: twice the CPU of a launch without, and a longer launch animation (docs/BENCHMARKS.md). Called
+// when a launch has settled, this turns the setting off again without the change notification: apps that are
+// running keep what they loaded, and the next app starts the way the first one after a boot does, loading the
+// bundles at its first screen read. Not waited for: it takes a second or two and nothing depends on it.
+const accessibilityOffForNextLaunch = (phone: string) =>
+	runInBackground([
+		"--phone",
+		phone,
+		"spawn",
+		"defaults",
+		"write",
+		"com.apple.Accessibility",
+		"ApplicationAccessibilityEnabled",
+		"-bool",
+		"false",
+	]);
+
 async function app(
 	phone: string | undefined,
 	bundle_id: string,
 	launch: boolean,
 ) {
 	const selected = await phoneName(phone);
+	const settled = async (first?: string) => {
+		const screen = await waitForApp(selected, bundle_id, launch, first);
+		if (launch) accessibilityOffForNextLaunch(selected);
+		return screen;
+	};
 	try {
 		const first = screenText(
 			await agentAction(launch ? "app_launch" : "app_terminate", {
@@ -247,7 +272,7 @@ async function app(
 				after: "full",
 			}),
 		);
-		return waitForApp(selected, bundle_id, launch, first);
+		return settled(first);
 	} catch (error) {
 		if (!(error instanceof Error)) throw error;
 		// Terminating an app that is not running already has the result asked for.
@@ -285,7 +310,7 @@ async function app(
 				after: "full",
 			}),
 		);
-		return waitForApp(selected, bundle_id, true, first);
+		return settled(first);
 	}
 }
 // Saves the screen of the x86Sim device named `phone` as a PNG at `path`, the way `simctl io screenshot` does:

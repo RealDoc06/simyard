@@ -273,6 +273,15 @@ export async function holdAwake(
 	};
 }
 
+// Starts an x86sim command and does not wait for it or read its result. For work that only prepares a later
+// command and may be lost: the caller, a CLI process included, can end before it does.
+export function runInBackground(args: readonly string[]) {
+	const { command, args: argv, env } = resolveToolCommand("x86sim", args);
+	spawn(command, argv, { env, detached: true, stdio: "ignore" })
+		.on("error", () => {})
+		.unref();
+}
+
 // x86Sim names a runtime's folder `<platform>-<version>-<build>-<arch>`, e.g. ios-27.2-24B8117-arm64.
 export function parseRuntimeDir(dir: string) {
 	const m = /^ios-([\d.]+)-([A-Za-z0-9]+)-arm64$/.exec(dir.trim());
