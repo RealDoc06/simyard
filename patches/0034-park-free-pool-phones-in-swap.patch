@@ -15,18 +15,18 @@ A pool prices a phone by what it needs and the host cannot drop (private and ker
 instead of its PSS, which counted the runtime's file pages every phone shares and swung from 2.3 to 4.1 GB for the
 same phone. X86SIM_IDLE_PARK=0 turns parking off.
 ---
- tools/launcher/core/src/idle.rs |  97 +++++++++++++++--
+ tools/launcher/core/src/idle.rs | 104 ++++++++++++++++---
  tools/launcher/core/src/lib.rs  |   2 +
  tools/launcher/core/src/park.rs | 177 ++++++++++++++++++++++++++++++++
  tools/launcher/core/src/pool.rs |  47 ++++++---
- 4 files changed, 299 insertions(+), 24 deletions(-)
+ 4 files changed, 301 insertions(+), 29 deletions(-)
  create mode 100644 tools/launcher/core/src/park.rs
 
 diff --git a/tools/launcher/core/src/idle.rs b/tools/launcher/core/src/idle.rs
-index 6861f3d..9cbaa81 100644
+index 25f1e68..2f45f90 100644
 --- a/tools/launcher/core/src/idle.rs
 +++ b/tools/launcher/core/src/idle.rs
-@@ -40,7 +40,10 @@
+@@ -42,7 +42,10 @@
  //! armed before the freeze still fire by the host's clock, early by the guest's (CF and libdispatch re-arm);
  //! jetsam.rs shifts its own idle clocks by the gap.
  //!
@@ -38,7 +38,7 @@ index 6861f3d..9cbaa81 100644
  //! (the AOT image, the runtime's libraries) when the host runs short. Thawed like that, every process faults them
  //! back in at random through the runtime's FUSE mounts: SpringBoard did not answer for 10 s and was killed and
  //! started again (2026-12-05: 150 s frozen with its file pages dropped; with them read back first it lived through
-@@ -86,6 +89,10 @@ const RETRY: Duration = Duration::from_secs(30);
+@@ -95,6 +98,10 @@ const RETRY: Duration = Duration::from_secs(30);
  const RETRY_MAX: Duration = Duration::from_secs(960);
  /// Reading a frozen phone's dropped file pages back holds up its thaw at most this long
  const RESTORE_MAX: Duration = Duration::from_secs(30);
@@ -49,7 +49,7 @@ index 6861f3d..9cbaa81 100644
  /// How long a phone can answer late after a thaw (measured: SpringBoard busy and helpers silent for 12 s and more
  /// when the host had dropped its pages)
  const SLOW_AFTER_THAW: Duration = Duration::from_secs(30);
-@@ -248,6 +255,52 @@ fn frozen_scope(scope: &Path) -> bool {
+@@ -267,6 +274,52 @@ fn frozen_scope(scope: &Path) -> bool {
      std::fs::read_to_string(scope.join("cgroup.freeze")).is_ok_and(|s| s.trim() == "1")
  }
  
@@ -62,7 +62,7 @@ index 6861f3d..9cbaa81 100644
 +/// The scopes of the frozen pool phones nobody holds, the longest frozen first, each with its lock held (so none
 +/// that a command is about to use). These are the phones that are parked without being asked (park.rs).
 +fn frozen_phones() -> Vec<(PathBuf, File)> {
-+    let free = crate::pool::unheld();
++    let free = crate::pool::unheld().free;
 +    let mut v: Vec<(Duration, PathBuf, File)> = instance::list()
 +        .into_iter()
 +        .filter(|i| free.contains(&i.id))
@@ -102,7 +102,7 @@ index 6861f3d..9cbaa81 100644
  /// Is the phone frozen now?
  pub fn frozen(state_dir: &Path) -> bool {
      scope(state_dir).is_some_and(|s| frozen_scope(&s))
-@@ -345,10 +398,18 @@ fn restore(state_dir: &Path) -> u64 {
+@@ -406,10 +459,18 @@ fn restore(state_dir: &Path) -> u64 {
      crate::services::prefetch::read_missing(&hot_file(state_dir).to_string_lossy(), RESTORE_MAX).unwrap_or(0) >> 20
  }
  
@@ -120,9 +120,9 @@ index 6861f3d..9cbaa81 100644
 +            }
 +            crate::park::unpark(&s);
              restore(state_dir);
-             set(&dev, &s, false);
+             unfreeze(&dev, &s);
              // (for just_thawed, in whichever process asks)
-@@ -398,7 +459,7 @@ fn touch(f: &File) {
+@@ -459,7 +520,7 @@ fn touch(f: &File) {
  /// booted is left alone.
  pub fn hold(inst: &Instance) -> anyhow::Result<Hold> {
      let Ok(f) = File::options().create(true).append(true).open(lock_file(&inst.dir)) else { return Ok(Hold(None)) };
@@ -131,7 +131,7 @@ index 6861f3d..9cbaa81 100644
      if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_SH) } != 0 {
          return Ok(Hold(None));
      }
-@@ -482,6 +543,8 @@ struct Seen {
+@@ -566,6 +627,8 @@ struct Seen {
      failed: u32,
      /// when it came out of its last freeze or boot, as far as the watcher saw (unix seconds)
      awake_since: f64,
@@ -140,25 +140,27 @@ index 6861f3d..9cbaa81 100644
  }
  
  impl Seen {
-@@ -507,7 +570,8 @@ fn healthy(mon: &mut instance::Monitor, inst: &Instance) -> bool {
+@@ -591,8 +654,8 @@ fn healthy(mon: &mut instance::Monitor, inst: &Instance) -> bool {
  }
  
- /// One look at one phone: frozen now? `after`: the time without use after which it is (its setting; None: never).
--fn tick(mon: &mut instance::Monitor, inst: &Instance, scope: &Path, seen: &mut Seen, after: Option<Duration>, say: &dyn Fn(&str)) {
-+/// `free`: a pool's phone that nobody holds.
-+fn tick(mon: &mut instance::Monitor, inst: &Instance, scope: &Path, seen: &mut Seen, after: Option<Duration>, free: bool, say: &dyn Fn(&str)) {
+ /// One look at one phone: frozen now? `after`: the time without use after which it is (its setting and its place in
+-/// its pool, read now; None: never).
+-fn tick(mon: &mut instance::Monitor, inst: &Instance, scope: &Path, seen: &mut Seen, after: &dyn Fn() -> Option<Duration>, say: &dyn Fn(&str)) {
++/// its pool, read now; None: never). `free`: a pool's phone that is free and reset, read now.
++fn tick(mon: &mut instance::Monitor, inst: &Instance, scope: &Path, seen: &mut Seen, after: &dyn Fn() -> Option<Duration>, free: &dyn Fn() -> bool, say: &dyn Fn(&str)) {
      if seen.scope != scope {
          // a new boot. The freezes that failed before it still count: a host too slow to freeze this phone is not
          // asked again right after every restart of it
-@@ -520,9 +584,18 @@ fn tick(mon: &mut instance::Monitor, inst: &Instance, scope: &Path, seen: &mut S
+@@ -605,9 +668,19 @@ fn tick(mon: &mut instance::Monitor, inst: &Instance, scope: &Path, seen: &mut S
          // a reader that only maps the ring (a viewer) cannot thaw the phone itself: asking for frames does
          if wanted(inst) && thaw(&inst.state_dir) {
              say(&format!("{}: thawed for a frame reader", inst.id));
-+        } else if free && !seen.parked && frozen_for(&inst.dir) >= PARK_AFTER {
-+            // (a pool's phone nobody holds: see park.rs for why a leased one keeps its memory.) Once a freeze, under
-+            // the lock: a command that comes meanwhile waits for the move, then reads it back
++        } else if !seen.parked && frozen_for(&inst.dir) >= PARK_AFTER && free() {
++            // (a pool's free phone: see park.rs for why a leased one keeps its memory.) Once a freeze, under the
++            // lock, where its place in its pool is read again: a command that comes meanwhile waits for the move,
++            // then reads it back
 +            seen.parked = true;
-+            let moved = lock_now(&inst.dir).filter(|_| self::scope(&inst.state_dir).as_deref() == Some(scope)).map_or(0, |_f| crate::park::park(scope));
++            let moved = lock_now(&inst.dir).filter(|_| self::scope(&inst.state_dir).as_deref() == Some(scope) && free()).map_or(0, |_f| crate::park::park(scope));
 +            if moved > 0 {
 +                say(&format!("{}: parked, {} MB moved to swap", inst.id, moved >> 20));
 +            }
@@ -166,22 +168,28 @@ index 6861f3d..9cbaa81 100644
          return;
      }
 +    seen.parked = false;
-     let Some(after) = after else {
+     let rule = after;
+     let Some(after) = rule() else {
          seen.cpu.clear();
-         return;
-@@ -598,8 +671,9 @@ pub fn watch() -> anyhow::Result<i32> {
+@@ -691,13 +764,11 @@ pub fn watch() -> anyhow::Result<i32> {
              // (a stopped phone's entry stays: `tick` starts it over at the next boot, but for its failed freezes)
              let Some(scope) = scope(&inst.state_dir) else { continue };
              running += 1;
--            let after = policy_of(&inst.state_dir).after(unheld.contains(&inst.id));
--            tick(&mut mon, inst, &scope, seen.entry(inst.id.clone()).or_default(), after, &say);
-+            let free = unheld.contains(&inst.id);
-+            let after = policy_of(&inst.state_dir).after(free);
-+            tick(&mut mon, inst, &scope, seen.entry(inst.id.clone()).or_default(), after, free, &say);
+-            // (the pools as read above for the look every second; read again before a freeze)
++            // (the pools as read above for the look every second; read again before a freeze or a move to swap)
+             let first = std::cell::Cell::new(true);
+-            let after = || {
+-                let free = if first.replace(false) { pools.free.contains(&inst.id) } else { crate::pool::unheld().free.contains(&inst.id) };
+-                policy_of(&inst.state_dir).after(free)
+-            };
+-            tick(&mut mon, inst, &scope, seen.entry(inst.id.clone()).or_default(), &after, &say);
++            let free = || if first.replace(false) { pools.free.contains(&inst.id) } else { crate::pool::unheld().free.contains(&inst.id) };
++            let after = || policy_of(&inst.state_dir).after(free());
++            tick(&mut mon, inst, &scope, seen.entry(inst.id.clone()).or_default(), &after, &free, &say);
          }
          empty = if running == 0 { empty + 1 } else { 0 };
          if empty > 60 {
-@@ -657,7 +731,8 @@ pub fn cli(what: &str, inst: &Instance) -> anyhow::Result<i32> {
+@@ -755,7 +826,8 @@ pub fn cli(what: &str, inst: &Instance) -> anyhow::Result<i32> {
                  Policy::Free => "frozen while free in its pool".to_string(),
                  Policy::After(d) => format!("frozen after {:.0} s without use", d.as_secs_f64()),
              };
@@ -191,7 +199,7 @@ index 6861f3d..9cbaa81 100644
          }
          "thaw" => println!("{}", if thaw(&inst.state_dir) { "thawed" } else { "was not frozen" }),
          // at once, whatever the phone's setting, unless a command holds it (tests; a script that wants it asleep)
-@@ -668,6 +743,12 @@ pub fn cli(what: &str, inst: &Instance) -> anyhow::Result<i32> {
+@@ -766,6 +838,12 @@ pub fn cli(what: &str, inst: &Instance) -> anyhow::Result<i32> {
              drop(f);
              println!("frozen, {} MB of file pages noted", note_pages(&inst.state_dir, &s).unwrap_or(0));
          }
@@ -204,7 +212,7 @@ index 6861f3d..9cbaa81 100644
          // for other programs (a viewer, a script driving the phone's sockets itself): the phone stays awake until
          // this command's stdin closes; "ready" once it is
          "hold" => {
-@@ -677,7 +758,7 @@ pub fn cli(what: &str, inst: &Instance) -> anyhow::Result<i32> {
+@@ -775,7 +853,7 @@ pub fn cli(what: &str, inst: &Instance) -> anyhow::Result<i32> {
              std::io::stdout().flush()?;
              let _ = std::io::stdin().read_to_end(&mut Vec::new());
          }
@@ -410,10 +418,10 @@ index 0000000..fc4388d
 +    read
 +}
 diff --git a/tools/launcher/core/src/pool.rs b/tools/launcher/core/src/pool.rs
-index 7d97369..6398b3e 100644
+index a9c5646..7b40094 100644
 --- a/tools/launcher/core/src/pool.rs
 +++ b/tools/launcher/core/src/pool.rs
-@@ -93,6 +93,9 @@ pub struct State {
+@@ -97,6 +97,9 @@ pub struct State {
      pub model: String,
      /// measured memory of one booted phone (MB), 0 = not yet (a member with a watch: both)
      pub cost_mb: f64,
@@ -423,7 +431,7 @@ index 7d97369..6398b3e 100644
      /// the model of the members' paired watches ("" = members have none)
      #[serde(default)]
      pub watch_model: String,
-@@ -425,7 +428,9 @@ fn reap(st: &mut State) {
+@@ -452,7 +455,9 @@ fn reap(st: &mut State) {
      }
  }
  
@@ -434,7 +442,7 @@ index 7d97369..6398b3e 100644
  fn measure(st: &State, lv: &BTreeMap<String, instance::Summary>) -> f64 {
      let v: Vec<f64> = st
          .members
-@@ -433,7 +438,10 @@ fn measure(st: &State, lv: &BTreeMap<String, instance::Summary>) -> f64 {
+@@ -460,7 +465,10 @@ fn measure(st: &State, lv: &BTreeMap<String, instance::Summary>) -> f64 {
          .filter_map(|id| lv.get(id))
          .filter(|s| s.state == "running" && s.home)
          .map(|s| {
@@ -446,7 +454,7 @@ index 7d97369..6398b3e 100644
              let w = st.members.get(&s.id).and_then(|m| m.watch.as_ref()).and_then(|w| lv.get(w)).filter(|w| w.state == "running").map(one).unwrap_or(0.0);
              one(s) + w
          })
-@@ -441,6 +449,17 @@ fn measure(st: &State, lv: &BTreeMap<String, instance::Summary>) -> f64 {
+@@ -468,6 +476,17 @@ fn measure(st: &State, lv: &BTreeMap<String, instance::Summary>) -> f64 {
      if v.is_empty() { 0.0 } else { v.iter().sum::<f64>() / v.len() as f64 }
  }
  
@@ -464,7 +472,7 @@ index 7d97369..6398b3e 100644
  pub fn mem_available_mb() -> f64 {
      std::fs::read_to_string("/proc/meminfo")
          .unwrap_or_default()
-@@ -766,19 +785,20 @@ pub fn up(pool: &str, n: usize, o: &UpOpts, log: &mut dyn FnMut(&str)) -> Result
+@@ -793,19 +812,20 @@ pub fn up(pool: &str, n: usize, o: &UpOpts, log: &mut dyn FnMut(&str)) -> Result
              continue;
          }
          let cost = with_state(pool, |st| {
@@ -490,7 +498,7 @@ index 7d97369..6398b3e 100644
          if avail - cost < reserve && !o.force {
              log(&format!(
                  "stopping at {} of {n} devices: {avail:.0} MB available, one more needs ~{cost:.0} MB and {reserve:.0} MB stay free (--reserve-mb / --force){}",
-@@ -805,10 +825,7 @@ pub fn up(pool: &str, n: usize, o: &UpOpts, log: &mut dyn FnMut(&str)) -> Result
+@@ -832,10 +852,7 @@ pub fn up(pool: &str, n: usize, o: &UpOpts, log: &mut dyn FnMut(&str)) -> Result
      // measure now that they are up
      let lv = live();
      with_state(pool, |st| {
@@ -502,7 +510,7 @@ index 7d97369..6398b3e 100644
          Ok(())
      })?;
      Ok(up)
-@@ -1185,10 +1202,7 @@ pub fn status(pool: &str) -> Result<PoolStatus> {
+@@ -1248,10 +1265,7 @@ pub fn status(pool: &str) -> Result<PoolStatus> {
      let st = with_state(pool, |st| {
          reap(st);
          recycle_hung(st, &lv);
@@ -514,7 +522,7 @@ index 7d97369..6398b3e 100644
          Ok(st.clone())
      })?;
      let t = now() as i64;
-@@ -1227,7 +1241,8 @@ pub fn status(pool: &str) -> Result<PoolStatus> {
+@@ -1290,7 +1304,8 @@ pub fn status(pool: &str) -> Result<PoolStatus> {
      let avail = mem_available_mb();
      let lim = crate::limits::status().ok();
      let (floor, slots) = lim.as_ref().map(crate::limits::headroom).unwrap_or((0.0, None));

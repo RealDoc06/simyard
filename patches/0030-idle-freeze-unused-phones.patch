@@ -22,16 +22,16 @@ and the time spent frozen is recorded in one write for the translator.
  tools/launcher/core/src/bin/x86sim.rs         |   5 +
  tools/launcher/core/src/boot/container.rs     |   3 +
  tools/launcher/core/src/boot/mod.rs           |   6 +-
- tools/launcher/core/src/idle.rs               | 740 ++++++++++++++++++
- tools/launcher/core/src/instance.rs           |  29 +-
+ tools/launcher/core/src/idle.rs               | 849 ++++++++++++++++++
+ tools/launcher/core/src/instance.rs           |  36 +-
  tools/launcher/core/src/key.rs                |   7 +
  tools/launcher/core/src/lib.rs                |   2 +
  tools/launcher/core/src/liveness.rs           |   6 +-
- tools/launcher/core/src/pool.rs               |  35 +
+ tools/launcher/core/src/pool.rs               | 116 ++-
  tools/launcher/core/src/ring.rs               |  16 +-
  tools/launcher/core/src/services/jetsam.rs    |  33 +-
  tools/launcher/core/src/services/prefetch.rs  |  82 +-
- 17 files changed, 989 insertions(+), 19 deletions(-)
+ 17 files changed, 1176 insertions(+), 29 deletions(-)
  create mode 100644 tools/launcher/core/src/bin/ctl_parts/idle.rs
  create mode 100644 tools/launcher/core/src/idle.rs
 
@@ -206,10 +206,10 @@ index 66267db..88b91e2 100644
          }
 diff --git a/tools/launcher/core/src/idle.rs b/tools/launcher/core/src/idle.rs
 new file mode 100644
-index 0000000..6861f3d
+index 0000000..25f1e68
 --- /dev/null
 +++ b/tools/launcher/core/src/idle.rs
-@@ -0,0 +1,740 @@
+@@ -0,0 +1,849 @@
 +//! A phone nobody uses takes no CPU (X86SIM_IDLE_FREEZE; unset or 0: off).
 +//!
 +//! A running phone costs 10-50% of a core at its home screen (run loops, display links, daemons' timers) whether or
@@ -217,8 +217,10 @@ index 0000000..6861f3d
 +//! every guest process, its darlingserver and its host services live there; the shared GPU helper does not) and thawed
 +//! by the next command that names it. Frozen, it uses no CPU at all and keeps its memory, so it is back within
 +//! milliseconds, in the state it was left in. Whom the setting covers ([`Policy`]):
-+//!   - `free`: a pool's phones that nobody holds (free, or the lease ran out), FREE_AFTER after their last use. No
-+//!     one's app runs on those, and no one waits for them.
++//!   - `free`: a pool's phones that are free and have finished their reset (pool::unheld), FREE_AFTER after their
++//!     last use. No one's app runs on those, and no one waits for them. A phone whose lease ran out or whose holder
++//!     is gone is reset by the pool first (the watcher has it do so at once), and one given back without a reset
++//!     (release mode none, a reset that failed) counts as held: what its last holder left may still run.
 +//!   - seconds: those, and every other phone that no command has named for that long. Such a phone sleeps between
 +//!     actions: its apps make no progress meanwhile (a download, a timer, a notification), which Apple's simulator
 +//!     does not do to them. Only for whoever asks for it.
@@ -266,7 +268,14 @@ index 0000000..6861f3d
 +//!
 +//! Freezing, stopping and using a phone all go through its lock, and the clock's record is written in one piece: a
 +//! freeze the kernel does not confirm in time is taken back, a stop waits for a freeze in progress and is never
-+//! frozen under, and a command gets the phone only once the kernel took the thaw.
++//! frozen under, and a command gets the phone only once the kernel says it runs (cgroup.events, not the request in
++//! cgroup.freeze). Under the lock the watcher reads the phone's setting and its place in its pool again before it
++//! freezes, so a command or a take that came while it probed the phone wins.
++//!
++//! Whoever dies in the middle leaves nothing wrong ([`freeze`], [`unfreeze`]): a freeze is open in the clock's
++//! record from before the request until the kernel says the phone runs again, so the next thaw counts whatever a
++//! dead watcher or a dead command left uncounted, and the pool's take keeps its lease under its own pid until it
++//! hands on a phone that answers.
 +use crate::boot::proc::{self, Proc};
 +use crate::instance::{self, Instance};
 +use std::collections::HashMap;
@@ -283,7 +292,7 @@ index 0000000..6861f3d
 +const BUSY_MAX: f64 = 5.0;
 +/// ... and after at least this long
 +const BUSY_MIN: Duration = Duration::from_secs(300);
-+/// A pool's phone that nobody holds is frozen after this long (when the setting is not shorter)
++/// A pool's phone that is free and reset is frozen after this long (when the setting is not shorter)
 +const FREE_AFTER: Duration = Duration::from_secs(20);
 +/// The kernel has this long to confirm a freeze or a thaw (a process deep in a system call on a busy host is frozen
 +/// only when it comes back)
@@ -307,7 +316,7 @@ index 0000000..6861f3d
 +pub enum Policy {
 +    /// none (unset, 0, anything else)
 +    Off,
-+    /// `free`: a pool's phones that nobody holds
++    /// `free`: a pool's phones that are free and reset
 +    Free,
 +    /// seconds: those, and any other phone no command has named for that long
 +    After(Duration),
@@ -321,7 +330,7 @@ index 0000000..6861f3d
 +}
 +
 +impl Policy {
-+    /// The time without use after which a phone is frozen (None: never). `free`: a pool's phone that nobody holds.
++    /// The time without use after which a phone is frozen (None: never). `free`: a pool's phone that is free and reset.
 +    fn after(self, free: bool) -> Option<Duration> {
 +        match (self, free) {
 +            (Policy::Off, _) | (Policy::Free, false) => None,
@@ -404,24 +413,34 @@ index 0000000..6861f3d
 +    if f.read_exact_at(&mut b, at).is_ok() { u64::from_ne_bytes(b) } else { 0 }
 +}
 +
-+/// The freeze that begins or ends at `now` (monotonic ns), in the clock's two words (frozen so far, frozen since):
-+/// what they become
-+fn clock_after(frozen: u64, since: u64, freeze: bool, now: u64) -> (u64, u64) {
-+    match (freeze, since) {
-+        (true, 0) => (frozen, now.max(1)),
-+        (false, s) if s != 0 => (frozen + now.saturating_sub(s), 0),
-+        _ => (frozen, since),
++/// A step of a freeze or a thaw, as the clock's record sees it
++#[derive(Clone, Copy)]
++enum Step {
++    /// a freeze is asked for, or confirmed by the kernel: it begins now
++    Begin,
++    /// a thaw is about to be asked for: the time frozen so far is counted and the freeze stays open, from now
++    Count,
++    /// the kernel says the phone runs: no freeze is open
++    End,
++}
++
++/// What the clock's two words (frozen so far, frozen since) become by a step at `now` (monotonic ns)
++fn clock_after(frozen: u64, since: u64, step: Step, now: u64) -> (u64, u64) {
++    match step {
++        Step::Begin => (frozen, now.max(1)),
++        // (a freeze nobody recorded the beginning of counts from here)
++        Step::Count => (frozen + if since == 0 { 0 } else { now.saturating_sub(since) }, now.max(1)),
++        Step::End => (frozen, 0),
 +    }
 +}
 +
-+fn clock_step(f: &File, freeze: bool) {
-+    let (frozen, since) = clock_after(word(f, 0), word(f, 8), freeze, mono_ns());
++fn clock_step(f: &File, step: Step) {
++    let (frozen, since) = clock_after(word(f, 0), word(f, 8), step, mono_ns());
 +    clock_write(f, frozen, since);
 +}
 +
-+/// One write for both words: a writer killed here leaves the old record or the new one, never half of each (a
-+/// thaw's time counted, its freeze still open, would be counted again). The first word, which the phone's
-+/// processes read, changes only while they are frozen.
++/// One write for both words: a writer killed here leaves the old record or the new one, never half of each. The
++/// first word, which the phone's processes read, changes only while they are frozen.
 +fn clock_write(f: &File, frozen: u64, since: u64) {
 +    let mut record = [0u8; 16];
 +    record[..8].copy_from_slice(&frozen.to_ne_bytes());
@@ -465,71 +484,113 @@ index 0000000..6861f3d
 +    scope(state_dir).is_some_and(|s| frozen_scope(&s))
 +}
 +
-+/// Freezes or thaws a phone's scope and waits (CONFIRM) until the kernel says every process followed. The phone's
-+/// clock (clock_file) follows: the freeze begins once every process stands still and ends before any runs again, so
-+/// the guest's absolute time never steps back. False: the phone runs (a freeze that was refused, or not confirmed in
-+/// time and taken back) or, for a thaw the kernel refused, is still frozen.
-+fn set(dev: &Path, scope: &Path, freeze: bool) -> bool {
-+    let clock = clock(dev);
++/// What the kernel says of a scope (cgroup.events: "frozen 1" once every process stands still, "frozen 0" once any
++/// runs), not what was asked of it (cgroup.freeze)
++fn kernel_says(scope: &Path, line: &str) -> bool {
++    std::fs::read_to_string(scope.join("cgroup.events")).is_ok_and(|e| e.lines().any(|l| l == line))
++}
++
++/// For the crash proofs (simyard's scripts/idle-crash-proof.sh): X86SIM_IDLE_TEST_STOP names a step at which this
++/// process stops itself, to be killed right there.
++fn test_stop(step: &str) {
++    if std::env::var("X86SIM_IDLE_TEST_STOP").is_ok_and(|v| v == step) {
++        // SAFETY: a signal to this process
++        unsafe { libc::raise(libc::SIGSTOP) };
++    }
++}
++
++/// Freezes a phone's scope and waits (CONFIRM) until the kernel says every process stands still. True: it is frozen.
++/// False: it runs (refused, or not confirmed in time and taken back).
++///
++/// The clock's record (clock_file) is opened before the request and set again at the confirmation, the moment from
++/// which the guest's time stands still. Whoever dies in between leaves a freeze that is open in the record, so the
++/// thaw that follows counts it (from the request: early by the milliseconds the kernel took). A record left open on
++/// a phone that runs (the request never went out; someone else thawed it) is simply begun again here.
++fn freeze(dev: &Path, scope: &Path) -> bool {
 +    // (under a translator that keeps no such clock, or without the phone's clock file, a freeze would show up as a
 +    // jump of the guest's uptime)
-+    if freeze && (clock.is_none() || !crate::key::keeps_frozen_clock()) {
-+        return false;
-+    }
-+    if let (Some(c), true) = (&clock, freeze) {
-+        let frozen_now = std::fs::read_to_string(scope.join("cgroup.events")).is_ok_and(|e| e.lines().any(|l| l == "frozen 1"));
-+        if frozen_now && frozen_scope(scope) {
-+            // frozen already: at most its record is missing
-+            clock_step(c, true);
-+            return true;
++    let Some(clock) = clock(dev).filter(|_| crate::key::keeps_frozen_clock()) else { return false };
++    if frozen_scope(scope) && kernel_says(scope, "frozen 1") {
++        // frozen already: at most its record is missing
++        if word(&clock, 8) == 0 {
++            clock_step(&clock, Step::Begin);
 +        }
-+        // It runs, so a freeze the record still has open was ended by someone else (a write to cgroup.freeze that
-+        // was not ours). Its time ran for the guest and stays uncounted: this freeze begins when it does.
-+        if !frozen_now && word(c, 8) != 0 {
-+            clock_write(c, word(c, 0), 0);
-+        }
++        return true;
 +    }
-+    if let (Some(c), false) = (&clock, freeze) {
-+        clock_step(c, false);
-+    }
++    clock_step(&clock, Step::Begin);
 +    let request = scope.join("cgroup.freeze");
-+    if std::fs::write(&request, if freeze { "1" } else { "0" }).is_err() {
-+        // a thaw the kernel refused: the phone is still frozen, from now on as far as its clock goes
-+        if let (Some(c), false) = (&clock, freeze) {
-+            clock_step(c, true);
-+        }
++    if std::fs::write(&request, "1").is_err() {
++        clock_step(&clock, Step::End);
 +        return false;
 +    }
-+    let want = if freeze { "frozen 1" } else { "frozen 0" };
++    test_stop("freeze-asked");
 +    let t0 = Instant::now();
 +    while t0.elapsed() < CONFIRM {
-+        if std::fs::read_to_string(scope.join("cgroup.events")).is_ok_and(|e| e.lines().any(|l| l == want)) {
-+            if let (Some(c), true) = (&clock, freeze) {
-+                clock_step(c, true);
++        if kernel_says(scope, "frozen 1") {
++            clock_step(&clock, Step::Begin);
++            return true;
++        }
++        std::thread::sleep(Duration::from_millis(5));
++    }
++    // Not finished in time: taken back (left alone it would complete at a moment nobody records). A phone the
++    // kernel does not let go again stays frozen, with its record open.
++    if std::fs::write(&request, "0").is_err() {
++        return true;
++    }
++    clock_step(&clock, Step::End);
++    false
++}
++
++/// Thaws a phone's scope and waits (CONFIRM) until the kernel says it runs. True: it runs.
++///
++/// The time frozen so far is counted before any process runs again, so the guest's absolute time never steps back,
++/// and the freeze stays open in the record until the kernel says the phone runs. Whoever dies in between leaves a
++/// frozen phone whose record is open from that moment: the next thaw counts the rest.
++///
++/// One thaw at a time (the clock file's own lock; commands hold the phone's lock together): a second one that
++/// counted after the first let the phone run would take that moment out of the guest's time.
++fn unfreeze(dev: &Path, scope: &Path) -> bool {
++    let clock = clock(dev);
++    if let Some(c) = &clock {
++        // SAFETY: an open descriptor; held until this returns
++        unsafe { libc::flock(c.as_raw_fd(), libc::LOCK_EX) };
++        if !frozen_scope(scope) && kernel_says(scope, "frozen 0") {
++            // thawed meanwhile by the one before; a record it did not live to close is closed
++            if word(c, 8) != 0 {
++                clock_step(c, Step::End);
++            }
++            return true;
++        }
++        clock_step(c, Step::Count);
++    }
++    test_stop("thaw-counted");
++    if std::fs::write(scope.join("cgroup.freeze"), "0").is_err() {
++        return false;
++    }
++    let t0 = Instant::now();
++    while t0.elapsed() < CONFIRM {
++        if kernel_says(scope, "frozen 0") {
++            if let Some(c) = &clock {
++                clock_step(c, Step::End);
 +            }
 +            return true;
 +        }
 +        std::thread::sleep(Duration::from_millis(5));
 +    }
-+    // a freeze the kernel did not finish in time is taken back: left alone it would complete later, with no one to
-+    // tell the clock when
-+    if freeze {
-+        let _ = std::fs::write(&request, "0");
-+    }
 +    false
 +}
 +
-+/// A confirmed freeze the clock does not know of begins now for it: whoever froze the phone was killed between the
-+/// kernel's confirmation and the record (the time before now stays uncounted). Not while someone holds the phone's
-+/// lock: a freeze in progress records its own.
++/// A freeze the kernel confirms and the record does not know of (someone else's write to cgroup.freeze) begins now
++/// for the clock; the time before now stays uncounted. Not while someone holds the phone's lock: a freeze in
++/// progress records its own.
 +fn account(dev: &Path, scope: &Path) {
 +    let unknown = |f: &File| word(f, 8) == 0;
-+    if !File::open(clock_file(dev)).is_ok_and(|f| unknown(&f)) || !std::fs::read_to_string(scope.join("cgroup.events")).is_ok_and(|e| e.lines().any(|l| l == "frozen 1")) {
++    if !File::open(clock_file(dev)).is_ok_and(|f| unknown(&f)) || !kernel_says(scope, "frozen 1") {
 +        return;
 +    }
 +    let Some(_lock) = lock_now(dev) else { return };
 +    if let Some(c) = clock(dev).filter(unknown) {
-+        clock_step(&c, true);
++        clock_step(&c, Step::Begin);
 +    }
 +}
 +
@@ -562,7 +623,7 @@ index 0000000..6861f3d
 +    match (scope(state_dir).filter(|s| frozen_scope(s)), device_of(state_dir)) {
 +        (Some(s), Some(dev)) => {
 +            restore(state_dir);
-+            set(&dev, &s, false);
++            unfreeze(&dev, &s);
 +            // (for just_thawed, in whichever process asks)
 +            let _ = std::fs::write(thawed_file(state_dir), "");
 +            true
@@ -581,7 +642,7 @@ index 0000000..6861f3d
 +        unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_SH) };
 +    }
 +    if let Some(s) = scope(state_dir).filter(|s| frozen_scope(s)) {
-+        set(dev, &s, false);
++        unfreeze(dev, &s);
 +    }
 +    forget_scope(state_dir);
 +    f
@@ -604,8 +665,8 @@ index 0000000..6861f3d
 +    unsafe { libc::futimens(f.as_raw_fd(), std::ptr::null()) };
 +}
 +
-+/// Marks the phone as in use until the result is dropped, and thaws it if it was frozen: an error when the kernel
-+/// did not take the thaw (the phone would answer nothing). A command that has X86SIM_IDLE_FREEZE in its environment
++/// Marks the phone as in use until the result is dropped, and thaws it if it was frozen: an error unless the kernel
++/// says it runs (the phone would answer nothing). A command that has X86SIM_IDLE_FREEZE in its environment
 +/// puts the phone under that setting. Costs a few small file reads on a phone that is awake; a device that never
 +/// booted is left alone.
 +pub fn hold(inst: &Instance) -> anyhow::Result<Hold> {
@@ -621,7 +682,13 @@ index 0000000..6861f3d
 +        }
 +    }
 +    thaw(&inst.state_dir);
-+    anyhow::ensure!(!frozen(&inst.state_dir), "{} is frozen and the kernel did not take the thaw (cgroup.freeze of its scope)", inst.name);
++    // (what the kernel says, not what was asked of it)
++    anyhow::ensure!(
++        scope(&inst.state_dir).is_none_or(|s| !s.join("cgroup.events").exists() || kernel_says(&s, "frozen 0")),
++        "{} is frozen and the kernel did not thaw it within {} s (cgroup.events of its scope)",
++        inst.name,
++        CONFIRM.as_secs()
++    );
 +    Ok(Hold(Some(f)))
 +}
 +
@@ -636,13 +703,30 @@ index 0000000..6861f3d
 +    std::fs::metadata(thawed_file(state_dir)).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|e| e < SLOW_AFTER_THAW))
 +}
 +
-+/// Waits until a phone that was just thawed answers again (its shell and its input), SLOW_AFTER_THAW at most: for
-+/// whoever hands the phone on as ready (the pool's take). Nothing to wait for on a phone that was not frozen.
-+pub fn await_answer(inst: &Instance) {
++/// Waits until a phone that was just thawed answers again (its shell and its input): for whoever hands the phone on
++/// as ready (the pool's take). An error when it does not within SLOW_AFTER_THAW of the thaw. Nothing to wait for on
++/// a phone that was not frozen.
++pub fn await_answer(inst: &Instance) -> anyhow::Result<()> {
++    if !just_thawed(&inst.state_dir) {
++        return Ok(());
++    }
 +    let mut mon = instance::Monitor::default();
-+    while just_thawed(&inst.state_dir) && !healthy(&mut mon, inst) {
++    loop {
++        if healthy(&mut mon, inst) {
++            return Ok(());
++        }
++        anyhow::ensure!(just_thawed(&inst.state_dir), "{} does not answer {} s after its thaw (SpringBoard or its input)", inst.name, SLOW_AFTER_THAW.as_secs());
 +        std::thread::sleep(Duration::from_millis(500));
 +    }
++}
++
++/// A look at the phone that is no use of it (status, the pool's health probes): the lock, shared and not stamped.
++/// While it is held the phone is not frozen under the probe, and a freeze in progress is waited for, so the caller
++/// sees the phone either awake or frozen, never in between.
++pub fn look(inst: &Instance) -> Option<File> {
++    let f = File::open(lock_file(&inst.dir)).ok()?;
++    // SAFETY: an open descriptor; waits only while the watcher freezes the phone
++    (unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_SH) } == 0).then_some(f)
 +}
 +
 +/// [`hold`] for the rest of this process (a command line that named its device)
@@ -718,8 +802,9 @@ index 0000000..6861f3d
 +    crate::liveness::check(inst, boot).responsive == Some(true) && crate::health::input(inst).ready()
 +}
 +
-+/// One look at one phone: frozen now? `after`: the time without use after which it is (its setting; None: never).
-+fn tick(mon: &mut instance::Monitor, inst: &Instance, scope: &Path, seen: &mut Seen, after: Option<Duration>, say: &dyn Fn(&str)) {
++/// One look at one phone: frozen now? `after`: the time without use after which it is (its setting and its place in
++/// its pool, read now; None: never).
++fn tick(mon: &mut instance::Monitor, inst: &Instance, scope: &Path, seen: &mut Seen, after: &dyn Fn() -> Option<Duration>, say: &dyn Fn(&str)) {
 +    if seen.scope != scope {
 +        // a new boot. The freezes that failed before it still count: a host too slow to freeze this phone is not
 +        // asked again right after every restart of it
@@ -735,7 +820,8 @@ index 0000000..6861f3d
 +        }
 +        return;
 +    }
-+    let Some(after) = after else {
++    let rule = after;
++    let Some(after) = rule() else {
 +        seen.cpu.clear();
 +        return;
 +    };
@@ -769,10 +855,12 @@ index 0000000..6861f3d
 +        return;
 +    }
 +    // Held until the phone is frozen: a command that comes meanwhile waits on it (milliseconds), then thaws. Under
-+    // the lock the phone is looked at again: still unused, and still this boot (a stop holds the lock until the
-+    // phone is down, and takes its scope's note away first).
-+    let Some(f) = lock_now(&inst.dir).filter(|_| idle_s(seen) >= after.as_secs_f64() && self::scope(&inst.state_dir).as_deref() == Some(scope)) else { return };
-+    if set(&inst.dir, scope, true) {
++    // the lock everything is read again: still this boot (a stop holds the lock until the phone is down, and takes
++    // its scope's note away first), and still unused for as long as its setting and its pool say now (a command
++    // that set 0, a take that came during the probe).
++    let still = || self::scope(&inst.state_dir).as_deref() == Some(scope) && rule().is_some_and(|a| idle_s(seen) >= a.as_secs_f64());
++    let Some(f) = lock_now(&inst.dir).filter(|_| still()) else { return };
++    if freeze(&inst.dir, scope) {
 +        seen.failed = 0;
 +        say(&format!("{}: frozen after {idle:.0} s without use ({pct:.0}% CPU)", inst.id));
 +        // (the lock goes first: a command that comes now thaws at once)
@@ -781,7 +869,7 @@ index 0000000..6861f3d
 +            say(&format!("{}: {mb} MB of file pages noted", inst.id));
 +        }
 +    } else {
-+        // (taken back by `set`: the phone runs. A host too busy to freeze it now is not asked every half minute.)
++        // (taken back by `freeze`: the phone runs. A host too busy to freeze it now is not asked every half minute.)
 +        let wait = (RETRY * 2u32.pow(seen.failed.min(5))).min(RETRY_MAX);
 +        seen.failed += 1;
 +        seen.retry = Some(Instant::now() + wait);
@@ -805,13 +893,23 @@ index 0000000..6861f3d
 +            (insts, listed) = (instance::list(), Instant::now());
 +        }
 +        let mut running = 0;
-+        let unheld = crate::pool::unheld();
++        let pools = crate::pool::unheld();
++        // a lease that ran out, a holder that is gone: the pool resets the phone now, not at its next command
++        // (until then it is no free phone: what its holder left may still run)
++        if listed.elapsed() < TICK {
++            pools.lapsed.iter().for_each(|p| crate::pool::reap_lapsed(p));
++        }
 +        for inst in &insts {
 +            // (a stopped phone's entry stays: `tick` starts it over at the next boot, but for its failed freezes)
 +            let Some(scope) = scope(&inst.state_dir) else { continue };
 +            running += 1;
-+            let after = policy_of(&inst.state_dir).after(unheld.contains(&inst.id));
-+            tick(&mut mon, inst, &scope, seen.entry(inst.id.clone()).or_default(), after, &say);
++            // (the pools as read above for the look every second; read again before a freeze)
++            let first = std::cell::Cell::new(true);
++            let after = || {
++                let free = if first.replace(false) { pools.free.contains(&inst.id) } else { crate::pool::unheld().free.contains(&inst.id) };
++                policy_of(&inst.state_dir).after(free)
++            };
++            tick(&mut mon, inst, &scope, seen.entry(inst.id.clone()).or_default(), &after, &say);
 +        }
 +        empty = if running == 0 { empty + 1 } else { 0 };
 +        if empty > 60 {
@@ -876,7 +974,7 @@ index 0000000..6861f3d
 +        "freeze" => {
 +            let s = scope(&inst.state_dir).ok_or_else(|| anyhow::anyhow!("{} is not running", inst.name))?;
 +            let f = lock_now(&inst.dir).ok_or_else(|| anyhow::anyhow!("{} is in use", inst.name))?;
-+            anyhow::ensure!(set(&inst.dir, &s, true), "{} could not be frozen (not confirmed within {} s and taken back, or no frozen clock)", inst.name, CONFIRM.as_secs());
++            anyhow::ensure!(freeze(&inst.dir, &s), "{} could not be frozen (not confirmed within {} s and taken back, or no frozen clock)", inst.name, CONFIRM.as_secs());
 +            drop(f);
 +            println!("frozen, {} MB of file pages noted", note_pages(&inst.state_dir, &s).unwrap_or(0));
 +        }
@@ -924,15 +1022,26 @@ index 0000000..6861f3d
 +        assert_eq!(Policy::Off.after(true), None);
 +    }
 +
-+    /// Frozen time counts from the freeze to the thaw, once
++    /// Frozen time counts from the kernel's confirmation to the thaw, once, whoever dies on the way
 +    #[test]
 +    fn the_clock() {
-+        assert_eq!(clock_after(0, 0, true, 100), (0, 100));
-+        assert_eq!(clock_after(0, 100, true, 150), (0, 100), "already frozen: the freeze began when it did");
-+        assert_eq!(clock_after(0, 100, false, 400), (300, 0));
-+        assert_eq!(clock_after(300, 0, false, 500), (300, 0), "a second thaw counts nothing");
-+        assert_eq!(clock_after(300, 0, true, 600), (300, 600));
-+        assert_eq!(clock_after(300, 600, false, 650), (350, 0));
++        use Step::*;
++        // asked at 100, confirmed at 120, thaw asked at 400, running at 405
++        let asked = clock_after(0, 0, Begin, 100);
++        assert_eq!(asked, (0, 100));
++        let frozen = clock_after(asked.0, asked.1, Begin, 120);
++        assert_eq!(frozen, (0, 120));
++        let counted = clock_after(frozen.0, frozen.1, Count, 400);
++        assert_eq!(counted, (280, 400), "counted, and still open until the kernel says it runs");
++        assert_eq!(clock_after(counted.0, counted.1, End, 405), (280, 0));
++        // the thaw died after counting: the phone is still frozen, and the next thaw (at 900) counts the rest
++        assert_eq!(clock_after(counted.0, counted.1, Count, 900), (780, 900));
++        // the freezer died after asking: the kernel froze the phone anyway, the thaw counts from the request
++        assert_eq!(clock_after(asked.0, asked.1, Count, 400), (300, 400));
++        // a freeze nobody recorded: nothing to count
++        assert_eq!(clock_after(280, 0, Count, 500), (280, 500));
++        // a record left open on a phone that runs is begun again by the next freeze
++        assert_eq!(clock_after(280, 400, Begin, 600), (280, 600));
 +    }
 +
 +    /// The oldest sample must be a window old before a rate is given
@@ -951,7 +1060,7 @@ index 0000000..6861f3d
 +    }
 +}
 diff --git a/tools/launcher/core/src/instance.rs b/tools/launcher/core/src/instance.rs
-index 1cf24fb..11b1697 100644
+index 1cf24fb..12a65dd 100644
 --- a/tools/launcher/core/src/instance.rs
 +++ b/tools/launcher/core/src/instance.rs
 @@ -351,6 +351,9 @@ pub struct Summary {
@@ -964,31 +1073,38 @@ index 1cf24fb..11b1697 100644
  }
  
  /// Every phone's state; samples CPU over `sample_ms` (0: memory and state only). Probes each phone's SpringBoard
-@@ -381,13 +384,21 @@ fn summaries_with(sample_ms: u64, probe: bool) -> Vec<Summary> {
+@@ -381,22 +384,36 @@ fn summaries_with(sample_ms: u64, probe: bool) -> Vec<Summary> {
      // SpringBoard liveness of the phones at their home screen, in parallel (a stuck one costs one probe timeout)
      // and their input (health.rs), probed beside it
      type Probe = (crate::liveness::Liveness, crate::health::InputState);
-+    // frozen (crate::idle)? One look per phone, so the probes' stand-in and the summary speak of the same moment
-+    let frozen: Vec<bool> = insts.iter().zip(&st).map(|(i, s)| s.launchd_pid.is_some() && crate::idle::frozen(&i.state_dir)).collect();
-     let live: Vec<Option<Probe>> = std::thread::scope(|sc| {
+-    let live: Vec<Option<Probe>> = std::thread::scope(|sc| {
++    // frozen (crate::idle)? One look per phone, so the probes' stand-in and the summary speak of the same moment,
++    // and under the phone's lock, so it is not frozen while the probes run (they would call it hung)
++    let looks: Vec<(bool, Option<Probe>)> = std::thread::scope(|sc| {
          let hs: Vec<_> = insts
              .iter()
              .zip(&st)
--            .map(|(i, s)| {
-+            .zip(&frozen)
-+            .map(|((i, s), frozen)| {
+             .map(|(i, s)| {
                  let boot = s.boot_time.filter(|_| probe && s.phase == Phase::Running && s.home);
 -                sc.spawn(move || boot.map(|b| (crate::liveness::check(i, b), crate::health::input(i))))
-+                // a frozen phone answers nothing, and was healthy when it was frozen
-+                let frozen = probe && *frozen;
-+                sc.spawn(move || match (boot, frozen) {
-+                    (_, true) => Some((crate::liveness::Liveness { responsive: Some(true), hung: false, why: String::new() }, crate::health::InputState::Ready)),
-+                    (boot, _) => boot.map(|b| (crate::liveness::check(i, b), crate::health::input(i))),
++                let up = s.launchd_pid.is_some();
++                sc.spawn(move || {
++                    let _awake = boot.and_then(|_| crate::idle::look(i));
++                    let frozen = up && crate::idle::frozen(&i.state_dir);
++                    let p = match (boot, probe && frozen) {
++                        // a frozen phone answers nothing, and was healthy when it was frozen
++                        (_, true) => Some((crate::liveness::Liveness { responsive: Some(true), hung: false, why: String::new() }, crate::health::InputState::Ready)),
++                        (boot, _) => boot.map(|b| (crate::liveness::check(i, b), crate::health::input(i))),
++                    };
++                    (frozen, p)
 +                })
              })
              .collect();
-         hs.into_iter().map(|h| h.join().ok().flatten()).collect()
-@@ -396,7 +407,8 @@ fn summaries_with(sample_ms: u64, probe: bool) -> Vec<Summary> {
+-        hs.into_iter().map(|h| h.join().ok().flatten()).collect()
++        hs.into_iter().map(|h| h.join().unwrap_or((false, None))).collect()
+     });
++    let (frozen, live): (Vec<bool>, Vec<Option<Probe>>) = looks.into_iter().unzip();
+     insts
          .iter()
          .zip(st)
          .zip(live)
@@ -998,7 +1114,7 @@ index 1cf24fb..11b1697 100644
              let (l, input) = match p {
                  Some((l, inp)) => (Some(l), Some(inp)),
                  None => (None, None),
-@@ -413,6 +425,8 @@ fn summaries_with(sample_ms: u64, probe: bool) -> Vec<Summary> {
+@@ -413,6 +430,8 @@ fn summaries_with(sample_ms: u64, probe: bool) -> Vec<Summary> {
                  input.as_ref().filter(|st| matches!(st, crate::health::InputState::NoHid) || matches!(st, crate::health::InputState::Down(w) if !w.contains("did not answer"))).map(|st| format!("input {}", st.describe()))
              };
              let hung = l.as_ref().is_some_and(|l| l.hung) || stuck.is_some();
@@ -1007,7 +1123,7 @@ index 1cf24fb..11b1697 100644
              let hung_reason = match (&stuck, l.as_ref()) {
                  (Some(w), _) => w.clone(),
                  (None, Some(l)) => l.why.clone(),
-@@ -425,8 +439,8 @@ fn summaries_with(sample_ms: u64, probe: bool) -> Vec<Summary> {
+@@ -425,8 +444,8 @@ fn summaries_with(sample_ms: u64, probe: bool) -> Vec<Summary> {
              ios: i.ios.clone(),
              installed: i.runtime_present,
              // processes running, SpringBoard stuck (liveness): not "running", whatever the processes say
@@ -1018,7 +1134,7 @@ index 1cf24fb..11b1697 100644
              memory_mb: (s.pss_mb * 10.0).round() / 10.0,
              gpu_memory_mb: s.gpu.as_ref().map(|g| (g.pss_mb * 10.0).round() / 10.0),
              gpu_shared_by: s.gpu.as_ref().map(|g| g.users),
-@@ -444,6 +458,7 @@ fn summaries_with(sample_ms: u64, probe: bool) -> Vec<Summary> {
+@@ -444,6 +463,7 @@ fn summaries_with(sample_ms: u64, probe: bool) -> Vec<Summary> {
              unavailable: i.unavailable.clone(),
              input: input.map(|st| st.describe()),
              backboardd: bbd,
@@ -1026,7 +1142,7 @@ index 1cf24fb..11b1697 100644
          }})
          .collect()
  }
-@@ -740,8 +755,8 @@ impl Monitor {
+@@ -740,8 +760,8 @@ impl Monitor {
                      // goes dark), so a launcher started then would never see a home frame on the outer ring
                      let after = boot_time.unwrap_or(0.0) - 2.0;
                      let tvos = inst.platform == "tvos";
@@ -1086,49 +1202,166 @@ index 28af20d..8d92fc1 100644
  
  /// Does an error read as a phone that did not answer in time (a snapshot, tap, launch or wait that timed out)?
 diff --git a/tools/launcher/core/src/pool.rs b/tools/launcher/core/src/pool.rs
-index 87ba70c..7d97369 100644
+index 87ba70c..a9c5646 100644
 --- a/tools/launcher/core/src/pool.rs
 +++ b/tools/launcher/core/src/pool.rs
-@@ -162,6 +162,27 @@ pub fn with_state<T>(pool: &str, f: impl FnOnce(&mut State) -> Result<T>) -> Res
+@@ -85,6 +85,10 @@ pub struct Member {
+     /// its paired watch's folder (device-a64-pool-1-watch)
+     #[serde(default)]
+     pub watch: Option<String>,
++    /// given back without a finished reset (release mode none, a reset that failed): what its last holder left may
++    /// still run, so crate::idle treats it as a held phone. Cleared by the next reset that finishes.
++    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
++    pub unreset: bool,
+ }
+ 
+ #[derive(Debug, Clone, Serialize, Deserialize, Default)]
+@@ -162,6 +166,42 @@ pub fn with_state<T>(pool: &str, f: impl FnOnce(&mut State) -> Result<T>) -> Res
      Ok(r)
  }
  
-+/// The phones no one holds, of every pool, with their watches: free members, and those the next pool command frees
-+/// (`reap`: the lease ran out or its holder is gone, the reset is done). Read without the locks, for crate::idle: a
-+/// file caught mid-write counts for nothing.
-+pub fn unheld() -> std::collections::HashSet<String> {
-+    let mut out = std::collections::HashSet::new();
++/// What crate::idle's watcher reads of every pool, without the locks (a file caught mid-write counts for nothing)
++#[derive(Default)]
++pub struct Unheld {
++    /// the free phones that have finished their reset, with their watches: nothing of a holder runs on them
++    pub free: std::collections::HashSet<String>,
++    /// the pools with a lease that ran out or whose holder is gone, or a reset worker that ended: [`reap_lapsed`]
++    pub lapsed: Vec<String>,
++}
++
++pub fn unheld() -> Unheld {
++    let mut out = Unheld::default();
 +    let t = now();
 +    for e in std::fs::read_dir(dir()).into_iter().flatten().flatten().filter(|e| e.path().extension().is_some_and(|x| x == "json")) {
 +        let Some(st) = std::fs::read(e.path()).ok().and_then(|b| serde_json::from_slice::<State>(&b).ok()) else { continue };
-+        let unheld = |m: &&Member| match m.state.as_str() {
-+            "leased" => m.lease.as_ref().is_none_or(|l| t >= l.expires || !holder_alive(l)),
-+            "resetting" => !worker_running(m),
-+            _ => true,
-+        };
-+        for m in st.members.values().filter(unheld) {
-+            out.insert(m.id.clone());
-+            out.extend(m.watch.clone());
++        let ended = |m: &Member| m.state == "resetting" && !worker_running(m);
++        for m in st.members.values().filter(|m| (m.state == "free" || ended(m)) && !m.unreset) {
++            out.free.insert(m.id.clone());
++            out.free.extend(m.watch.clone());
++        }
++        let lapsed = |m: &Member| ended(m) || (m.state == "leased" && m.lease.as_ref().is_none_or(|l| t >= l.expires || !holder_alive(l)));
++        if st.members.values().any(lapsed) {
++            out.lapsed.push(st.pool.clone());
 +        }
 +    }
 +    out
 +}
 +
++/// The pool's own rule for leases that ran out and holders that are gone ([`reap`]: the phone is reset), applied now
++/// instead of at the next pool command: for crate::idle's watcher, to which such a phone is not free until then.
++pub fn reap_lapsed(pool: &str) {
++    let _ = with_state(pool, |st| {
++        reap(st);
++        Ok(())
++    });
++}
++
  /// The pool's lock, held (exclusive) until the file is dropped. The lock file can be removed (down --delete, holding
  /// it): a waiter that then gets the lock on the removed file sees it is no longer the one at the path and opens again,
  /// so two processes never both "hold" it.
-@@ -904,6 +925,18 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
+@@ -351,6 +391,8 @@ fn spawn_reset(st: &mut State, id: &str, mode: &str, why: &str) -> Result<()> {
+     }
+     let mut child = cmd.spawn().context("starting the reset worker")?;
+     m.state = "resetting".into();
++    // (until the worker says it is done)
++    m.unreset = true;
+     m.worker = Some(child.id());
+     m.worker_start = proc_start(child.id());
+     // a long-lived caller (the MCP server, the hub) waits for it, so it leaves no zombie
+@@ -371,7 +413,9 @@ fn reap(st: &mut State) {
+         match m.state.as_str() {
+             "leased" => {
+                 let Some(l) = &m.lease else {
+-                    st.members.get_mut(&id).unwrap().state = "free".into();
++                    let mm = st.members.get_mut(&id).unwrap();
++                    mm.state = "free".into();
++                    mm.unreset = true;
+                     continue;
+                 };
+                 let why = if !holder_alive(l) {
+@@ -387,6 +431,7 @@ fn reap(st: &mut State) {
+                         let mm = st.members.get_mut(&id).unwrap();
+                         mm.state = "free".into();
+                         mm.lease = None;
++                        mm.unreset = true;
+                         mm.note = format!("{why}; no reset");
+                     } else if let Err(e) = spawn_reset(st, &id, &mode, &why) {
+                         st.members.get_mut(&id).unwrap().note = format!("{why}; reset failed to start: {e:#}");
+@@ -398,6 +443,9 @@ fn reap(st: &mut State) {
+                 mm.state = "free".into();
+                 mm.worker = None;
+                 mm.worker_start = None;
++                if mm.unreset {
++                    mm.note = format!("{}; the reset did not finish ({}.{id}.reset.log)", mm.note, st.pool);
++                }
+             }
+             _ => {}
+         }
+@@ -837,12 +885,26 @@ pub struct Taken {
+ }
+ 
+ /// Takes a booted, free phone of the pool (atomic across processes); with `paired_watch`, one whose paired watch is
+-/// booted too (a free phone without one gets one, made and booted while it is held)
++/// booted too (a free phone without one gets one, made and booted while it is held). The phone handed out answers:
++/// one that was frozen (crate::idle) and does not come back is given to the pool again, to be restarted, and the
++/// take goes on with another or fails. Until the take is done the lease is this process's own, so a taker that
++/// dies leaves a lease the pool frees at once.
+ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
+     let reset = if o.reset.is_empty() { "apps".to_string() } else { o.reset.clone() };
+     anyhow::ensure!(RESETS.contains(&reset.as_str()), "reset: one of {}", RESETS.join(", "));
+     let ttl = if o.ttl_s == 0 { DEFAULT_TTL_S } else { o.ttl_s };
+     let t0 = std::time::Instant::now();
++    let holder_start = o.holder_pid.and_then(proc_start);
++    anyhow::ensure!(o.holder_pid.is_none() || holder_start.is_some(), "holder pid {} is not running", o.holder_pid.unwrap_or(0));
++    let me = (std::process::id(), proc_start(std::process::id()));
++    // the lease becomes its holder's: the last step of a take
++    let hand_over = |st: &mut State, id: &str| -> Result<()> {
++        let l = st.members.get_mut(id).filter(|m| m.state == "leased").and_then(|m| m.lease.as_mut()).filter(|l| l.holder_pid == Some(me.0) && l.holder_start == me.1);
++        let l = l.with_context(|| format!("{id} was taken away during the take"))?;
++        (l.holder_pid, l.holder_start) = (o.holder_pid, holder_start);
++        Ok(())
++    };
++    let mut unanswered: Option<anyhow::Error> = None;
+     loop {
+         let lv = live();
+         // a phone whose watch is (re)made here: (member, watch folder known)
+@@ -874,15 +936,14 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
+             let w = st.members[&id].watch.clone();
+             let l = Lease {
+                 holder: if o.holder.is_empty() { "?".into() } else { o.holder.clone() },
+-                holder_pid: o.holder_pid,
+-                holder_start: o.holder_pid.and_then(proc_start),
++                holder_pid: Some(me.0),
++                holder_start: me.1,
+                 taken: now(),
+                 expires: now() + ttl,
+                 reset: reset.clone(),
+                 apps_at_take: installed_apps(&dev),
+                 watch_apps_at_take: w.as_ref().map(|w| installed_apps(&repo_root().join("var").join(w))).unwrap_or_default(),
+             };
+-            anyhow::ensure!(o.holder_pid.is_none() || l.holder_start.is_some(), "holder pid {} is not running", o.holder_pid.unwrap_or(0));
+             let m = st.members.get_mut(&id).unwrap();
+             m.state = "leased".into();
+             m.note = if prov { "leased; its paired watch is being made / booted".into() } else { String::new() };
+@@ -904,6 +965,25 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
                  watch_path: if o.paired_watch { wi.map(|s| s.path.clone()) } else { None },
              }))
          })?;
-+        // a free phone that was frozen (crate::idle) runs again, and its time without use starts over
-+        for id in got.iter().flat_map(|t| std::iter::once(&t.id).chain(&t.watch_id)) {
-+            if let Some(i) = instance::find(id) {
-+                crate::idle::hold(&i)?;
-+                // (handed on once it answers again: a thawed phone can be late for seconds)
-+                crate::idle::await_answer(&i);
++        // a free phone that was frozen (crate::idle) runs again, and its time without use starts over. Held until it
++        // answers (a thawed phone can be late for seconds); one that does not is restarted by the pool.
++        let awake = got.iter().flat_map(|t| std::iter::once(&t.id).chain(&t.watch_id)).filter_map(|id| instance::find(id)).try_for_each(|i| {
++            let _held = crate::idle::hold(&i)?;
++            crate::idle::await_answer(&i)
++        });
++        let got = match (got, awake) {
++            (Some(t), Err(e)) => {
++                eprintln!("pool: {}: {e:#}; restarting it", t.phone);
++                with_state(pool, |st| spawn_reset(st, &t.id, "restart", "did not come back from its freeze"))?;
++                unanswered = Some(e.context(format!("{} did not come back from its freeze and is being restarted", t.phone)));
++                None
 +            }
-+        }
++            (got, _) => got,
++        };
 +        if got.is_some() {
 +            // the watcher may have ended since the phones booted
 +            crate::idle::spawn_watcher(std::process::Command::new(crate::aot::bin("x86sim-ctl")), &std::env::var("X86SIM_IDLE_FREEZE").unwrap_or_default());
@@ -1136,15 +1369,72 @@ index 87ba70c..7d97369 100644
          if let (Some(mut t), Some(id)) = (got.clone(), provision) {
              let r = (|| -> Result<String> {
                  let w = ensure_watch(pool, &id, &mut |s| eprintln!("pool: {s}"))?;
-@@ -1006,6 +1039,8 @@ pub fn reset_worker(pool: &str, id: &str, mode: &str, apps_at_take: &[String], w
+@@ -920,7 +1000,7 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
+                         if let Some(m) = st.members.get_mut(&id) {
+                             m.note.clear();
+                         }
+-                        Ok(())
++                        hand_over(st, &id)
+                     })?;
+                     t.watch = Some(wi.name);
+                     t.watch_id = Some(wi.id);
+@@ -941,9 +1021,13 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
+             }
+         }
+         if let Some(t) = got {
++            with_state(pool, |st| hand_over(st, &t.id))?;
+             return Ok(t);
+         }
+         if t0.elapsed().as_secs() >= o.wait_s {
++            if let Some(e) = unanswered {
++                return Err(e);
++            }
+             let s = status(pool)?;
+             bail!(
+                 "no free device in pool {pool} ({} members: {} leased, {} resetting, {} not booted){}",
+@@ -980,6 +1064,7 @@ pub fn release(pool: &str, phone: &str, reset: Option<&str>) -> Result<String> {
+             let m = st.members.get_mut(&id).unwrap();
+             m.state = "free".into();
+             m.lease = None;
++            m.unreset = true;
+             m.note = "released (no reset)".into();
+         } else {
+             spawn_reset(st, &id, &mode, "released")?;
+@@ -1006,11 +1091,15 @@ pub fn reset_worker(pool: &str, id: &str, mode: &str, apps_at_take: &[String], w
      opt_in_ksm();
      let inst = instance::find(id).context("device vanished")?;
      let watch = with_state(pool, |st| Ok(st.members.get(id).and_then(|m| m.watch.clone())))?.and_then(|w| instance::find(&w));
 +    // in use until the reset is done: not frozen (crate::idle), thawed if it was
-+    let _awake = (crate::idle::hold(&inst)?, watch.as_ref().map(crate::idle::hold).transpose()?);
++    let awake = (crate::idle::hold(&inst), watch.as_ref().map(crate::idle::hold).transpose());
      let say = |s: &str| println!("[{}] {id}: {s}", now());
-     // a phone whose SpringBoard stopped answering is restarted whatever the mode: uninstalling and Home need it
-     let hung = instance::summaries(0).into_iter().any(|s| s.id == id && s.hung);
+-    // a phone whose SpringBoard stopped answering is restarted whatever the mode: uninstalling and Home need it
+-    let hung = instance::summaries(0).into_iter().any(|s| s.id == id && s.hung);
++    // a phone whose SpringBoard stopped answering is restarted whatever the mode: uninstalling and Home need it.
++    // So is one that stays frozen (its stop thaws it or takes it down as it is).
++    let stuck = awake.0.as_ref().err().or(awake.1.as_ref().err()).map(|e| format!("{e:#}"));
++    let hung = stuck.is_some() || instance::summaries(0).into_iter().any(|s| s.id == id && s.hung);
+     if hung {
+-        say("SpringBoard does not answer: restarting");
++        say(&format!("{}: restarting", stuck.as_deref().unwrap_or("SpringBoard does not answer")));
+     }
+     let mode = if hung && mode == "apps" { "restart" } else { mode };
+     // the apps installed on a device during the lease go (it is running)
+@@ -1085,6 +1174,15 @@ pub fn reset_worker(pool: &str, id: &str, mode: &str, apps_at_take: &[String], w
+         }
+         _ => {}
+     }
++    // done: nothing of its last holder runs on it (crate::idle may freeze it as a free phone)
++    with_state(pool, |st| {
++        if let Some(m) = st.members.get_mut(id) {
++            m.unreset = false;
++        }
++        Ok(())
++    })?;
++    // (the one that freezes it then: it may have ended, or died, since the phone booted)
++    crate::idle::spawn_watcher(Command::new(crate::aot::bin("x86sim-ctl")), &std::env::var("X86SIM_IDLE_FREEZE").unwrap_or_default());
+     Ok(())
+ }
+ 
 diff --git a/tools/launcher/core/src/ring.rs b/tools/launcher/core/src/ring.rs
 index 7ca73a9..c461e90 100644
 --- a/tools/launcher/core/src/ring.rs

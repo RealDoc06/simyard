@@ -7,7 +7,8 @@
 #   watcher  The watcher is killed right after it asked the kernel to freeze a held phone showing
 #            scripts/thaw-proof.html. No watcher runs afterwards. One screen read must thaw the phone.
 #   taker    A free, frozen pool phone: the take that thaws it is killed after it counted the frozen time and
-#            before it asked the kernel to thaw. The phone stays frozen under a lease whose holder is dead.
+#            before it asked the kernel to thaw. The phone stays frozen under a lease whose holder is dead, and
+#            no watcher runs (a running one has the pool reset such a phone within 10 s).
 #            DROP=1 pushes the phone's file pages out of memory first. RACE=1 then runs a take, a screen read
 #            and a stop of that phone at the same moment instead of one take.
 #   frames   No kill: the first frames of a recording started on a frozen phone and a running countdown,
@@ -93,14 +94,29 @@ open_page() {
 answers() {
     local screen ref
     screen=$(bin/simyard screen --phone "$1" 2>&1) && ok "accessibility answers: $(head -n 1 <<< "$screen")" || { bad "screen read: $(head -n 1 <<< "$screen")"; return; }
-    ref=$(grep -o '@e[0-9]* [a-z]* "Settings"' <<< "$screen" | head -n 1 | cut -d ' ' -f 1)
-    bin/simyard tap --phone "$1" --ref "$ref" 2>&1 | head -n 1 | grep -q 'front com.apple.Preferences$' && ok "input answers: a tap on Settings opened it" || bad "a tap on Settings did not open it"
+    # (right after a boot Home's first screen text lists only the page control: the icons follow)
+    for _ in {1..10}; do
+        ref=$(grep -o '@e[0-9]* [a-z]* "Settings"' <<< "$screen" | head -n 1 | cut -d ' ' -f 1)
+        [[ -n $ref ]] && break
+        sleep 3
+        screen=$(bin/simyard screen --phone "$1" 2>&1)
+    done
+    [[ -n $ref ]] || { bad "Home does not list the Settings icon"; return; }
+    screen=$(bin/simyard tap --phone "$1" --ref "$ref" 2>&1)
+    # (a phone that just booted can take longer to bring Settings up than the tap waits for its screen)
+    for _ in {1..10}; do
+        head -n 1 <<< "$screen" | grep -q 'front com.apple.Preferences$' && break
+        sleep 3
+        screen=$(bin/simyard screen --phone "$1" 2>&1)
+    done
+    head -n 1 <<< "$screen" | grep -q 'front com.apple.Preferences$' && ok "input answers: a tap on Settings opened it" || bad "a tap on Settings did not open it: $(head -n 1 <<< "$screen")"
     bin/simyard terminate --phone "$1" --bundle com.apple.Preferences > /dev/null 2>&1
 }
 # After the release: the phone is free in its pool, reset, with no lease
 released() {
     for _ in {1..150}; do
-        bin/simyard ls > /dev/null 2>&1
+        # (any pool command settles a finished reset; so does the watcher)
+        x86 x86sim pool status --pool "$pool" --json > /dev/null 2>&1
         [[ $(member) == '{"state":"free","holder":null,"pid":null,"unreset":null}' ]] && break
         sleep 2
     done
@@ -149,6 +165,7 @@ watcher)
     unset X86SIM_IDLE_FREEZE
     bin/simyard release --phone "$phone" > /dev/null
     released
+    pgrep -f 'x86sim-ctl idle watch' > /dev/null && ok "a watcher runs again after the release" || bad "no watcher runs after the release"
     ;;
 taker)
     # Settled first: a phone still starting up is not frozen
@@ -158,6 +175,9 @@ taker)
     for _ in {1..150}; do sleep 2; kernel 1 && break; done
     kernel 1 || { echo "FAIL the free phone was not frozen: $(member)"; exit 1; }
     sleep 3
+    # No watcher from here on: it would have the pool reset a phone whose holder died within 10 s, and this is
+    # about what the next command finds
+    systemctl --user stop 'x86sim-idle-*.scope' 2> /dev/null
     f0=$(clock 0); since=$(clock 8)
     if [[ ${DROP:-0} == 1 ]]; then
         before=$(awk '$1 == "file" { print int($2 / 1048576) }' "$cg/memory.stat")

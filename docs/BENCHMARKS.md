@@ -538,6 +538,45 @@ not answer for about 10 s after the thaw and was restarted (150 s frozen); witho
 every animation jump ahead by the time spent frozen. Four freeze, drop, thaw cycles 50 s apart also kept
 SpringBoard (first screen 4.8, 2.9, 0.8 and 0.8 s).
 
+### A process that dies in the middle of a freeze or a thaw (2026-12-05)
+
+`scripts/idle-crash-proof.sh CASE OUT`, devbox, iPhone 17 Pro, iOS 27.3 beta 2, default phone, patches `0030`
+and `0031` as merged. x86Sim stops itself at a named step (`X86SIM_IDLE_TEST_STOP`) and the script kills it
+there with SIGKILL. "Counted" is the frozen time in the phone's clock record, which the translator takes off the
+guest's uptime; "held" is the time from the freeze to the moment `cgroup.events` said the phone runs again.
+
+| Case | What the next command found | Frozen time, counted against held | Lease |
+| --- | --- | --- | --- |
+| Watcher killed right after its freeze request (held phone, opt-in 10 s, Safari on the proof page) | The kernel finished the freeze, 0 usec and no timer tick in 45 s, no watcher alive. The screen read that thawed it took 2.3 s; a tap reloaded the page; same SpringBoard; uptime and the animation went on from where they stopped; wall clock right. | 49.33 s against 49.40 s | The holder's, then free after the release. The reset started a watcher again. |
+| `take` killed after it counted the frozen time, before the thaw (free pool phone, no watcher running) | The phone stayed frozen (0 usec in 30 s) under a lease in the dead taker's name. The next `take` freed that lease, reset the phone and handed it out in 3.7 s; screen read and a tap on Settings worked; same SpringBoard. | 36.79 s against 36.81 s | None left |
+| The same with the phone's file pages pushed out (1811 MB to 95 MB), then a `take`, a screen read and a stop of that phone at once | The stop won in 2 s. The screen read failed after 32 s with "is off", and the `take` gave up after its 300 s wait with "no free device (1 not booted)". An earlier run of the same race went the other way: the screen read thawed the phone and answered in 1 s, then the stop took it down. | 38.61 s against 38.65 s (36.66 against 36.70 in the earlier run) | None left. The next `take` booted the phone again (139 s) and its screen read worked. |
+
+With a watcher running, the dead taker's lease does not wait for the next command: in one run the watcher had
+the pool reset the phone 10 s after the kill (16.70 s counted in all).
+
+In the third row the script's tap check after the fresh boot failed in both runs, and that was the script: the
+first screen text after a cold `take` listed only Home's page control, so it found no Settings icon to tap. The
+check now waits for the icon. That version has not been run again.
+
+First frames and a countdown, against the same phone when it stayed awake (`frames`: Safari on the proof page
+with a square crossing every 2 s and a countdown driven by a 1 s timer; an 8 s recording at 30 fps started 30 s
+later, once with the phone awake and once with it frozen for those 30 s, so the recording's start is what
+thaws it):
+
+| | Stayed awake | Frozen 33 s, thawed by the recording |
+| --- | --- | --- |
+| Countdown | 578 to 535 in 43.6 s of host time | 513 to 501 in 45.8 s of host time, 33.2 s of them frozen |
+| First new frame in the recording | 0.03 s | 0.03 s |
+| New frames in the first 5 s (150 possible) | 133 | 149 |
+| Longest stall after the first frame | 0.37 s | 0.03 s |
+
+The countdown loses exactly the time the phone was frozen and nothing else, which is what the opt-in costs an
+app with a timer. A second pair of recordings gave 149 and 141 new frames and stalls of 0.07 and 0.10 s, so the
+differences between the columns are noise.
+
+A phone given back without a reset (`x86sim pool release --reset none`) was still awake 120 s later under the
+default; taken and released again through simyard, it was frozen 32 s after the release.
+
 ## A tap returns 1 s sooner (2026-12-05)
 
 devbox, iPhone 17 Pro, iOS 27.3 beta 2 (24C5049d), default phone held awake, Counter in front, patches through
@@ -570,3 +609,25 @@ for the app), and `type` waits the same way after a tap by coordinates.
 On the next fresh boot the same tap returned after 15.8 s with the keyboard up and `type` worked, and the live suite
 passed from a cold start (47 tests, 349 s). A field that takes the focus at once costs the tap one more question
 to each app on screen (not timed separately).
+
+## Parked phones: a free phone's memory goes to swap (work in progress, 2026-12-05)
+
+Measured on devbox with patch `0034` on top of the first-review version of `0030`. Not measured again on the
+second-review version of `0030`, which `0034` is now rebased on. Other sessions on devbox held about 2.4 GB of
+RAM and 6 GB of the 12 GB swap during these runs.
+
+- `PARK=1 scripts/thaw-proof.sh`, 2 minutes: 13 of 13 checks pass. 2427 MB moved to swap, memory held 5084 MB
+  to 465 MB, 0 usec in 134 s, first screen read after the thaw 17.1 s.
+- A parked iPhone 17 Pro (iOS 27.2) taken again, three rounds: `take` 8.6, 9.0 and 7.5 s, first screen read
+  11.1, 6.2 and 0.9 s, all worked.
+- Fidelity of a parked then re-taken iOS 27.2 phone: every still region scores what main scores (the status-bar
+  regions fail as on main). Settings launch video 0.883 minimum, 0.954 mean, 0.9986 settled (main: 0.871,
+  0.945, 0.9987).
+- Many phones at once: 4 (iPhone 17 Pro 27.3, iPhone 17 Pro 27.2, iPad Pro 11-inch 27.2 lean, iPhone 17 Pro 27.3
+  lean), the fifth refused by the room rule with 3386 MB available. The baseline stopped at 1. All four at 0
+  usec in 20 s; at rest 8998 pages swapped in and 0 out in 60 s host-wide. Taken again in turn: `take` 21.9,
+  21.5, 15.9 and 18.7 s, first screen read 21.1, 13.9 and 17.4 s, and the fourth failed after 30.7 s with memory
+  pressure at 11 (MemAvailable 1.4 GB).
+- The live suite passed on that set (53 tests, 469 s).
+- Open: once in five runs Safari was gone after a parked thaw of a held phone (parking a held phone is explicit
+  only, never the default). No cause found.
