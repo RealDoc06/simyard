@@ -28,6 +28,10 @@ const Status = z.object({
 	cost_mb: z.number(),
 	mem_available_mb: z.number(),
 	members: z.array(z.object({ state: z.string() })),
+	// x86Sim's host limits (running devices, free memory, load): whether a boot would be let through now
+	limits: z
+		.object({ can_boot: z.boolean(), reasons: z.array(z.string()) })
+		.nullish(),
 });
 const PoolFile = z.object({
 	members: z.record(
@@ -120,9 +124,19 @@ async function status(name: string) {
 	return Status.parse(JSON.parse(await pool(name, "status")));
 }
 
-function noRoom(model: string, state: z.infer<typeof Status>) {
+// Why no further device can be booted: x86Sim's own reasons when it gives them (its device cap, the host's load,
+// memory), else its memory estimate. room_for is 0 for a reached device cap too, with memory to spare.
+export function refused(
+	model: string,
+	state: Pick<
+		z.infer<typeof Status>,
+		"cost_mb" | "mem_available_mb" | "limits"
+	>,
+) {
 	return new Error(
-		`No room to boot another ${model}. x86Sim estimates ${Math.round(state.cost_mb)} MB per device and reports ${Math.round(state.mem_available_mb)} MB available. Release and stop another phone first.`,
+		state.limits?.can_boot === false && state.limits.reasons.length
+			? `x86Sim is not booting another ${model} now: ${state.limits.reasons.join("; ")}.`
+			: `No room to boot another ${model}. x86Sim estimates ${Math.round(state.cost_mb)} MB per device and reports ${Math.round(state.mem_available_mb)} MB available. Release and stop another phone first.`,
 	);
 }
 
@@ -233,20 +247,41 @@ export async function release(name?: string) {
 	return { phone: selected.phone, released: true };
 }
 
+// How long a take waits for others, in seconds: for the lock below (another take, which may be booting a phone;
+// x86Sim gives a boot 1200 s) and, with what is left of it, for a released phone's reset.
+const takeWait = 1200;
+// What a reset is given at most. It has taken 110 s on a busy host (its apps are uninstalled).
+const resetWait = 300;
+// flock's exit code when the lock was not free in time; any other failure is the take's own.
+const lockBusy = 75;
+
 // Serialize provision-and-take. Upstream locks the lease itself, but template creation spans multiple commands.
 export async function take(options: Options) {
 	const dir = join(home, "pool");
 	await mkdir(dir, { recursive: true });
+	const deadline = Date.now() + takeWait * 1000;
 	const { stdout } = await promisify(execFile)("flock", [
 		"--close",
+		"--timeout",
+		String(takeWait),
+		"--conflict-exit-code",
+		String(lockBusy),
 		join(dir, "take.lock"),
 		process.execPath,
 		fileURLToPath(import.meta.url),
 		JSON.stringify(options),
-	]);
+		String(deadline),
+	]).catch((error: unknown) => {
+		if (error instanceof Error && "code" in error && error.code === lockBusy)
+			throw new Error(
+				`Another take has been working on this pool for ${takeWait} s. Try again.`,
+			);
+		throw error;
+	});
 	return Taken.parse(JSON.parse(stdout));
 }
-async function acquire(options: Options) {
+// `deadline` (ms since the epoch) is when the take that started this gives up waiting for others.
+async function acquire(options: Options, deadline: number) {
 	const { model, runtime, phone } = Selector.parse(options);
 	if (
 		process.env.X86SIM_POOL_OVERLAY === "1" &&
@@ -279,7 +314,7 @@ async function acquire(options: Options) {
 		// x86Sim creates the new clone before its boot-time memory check. Use
 		// its reported room before growing the pool or preparing a template.
 		if (!state.room_for && leased === state.members.length)
-			throw noRoom(model, state);
+			throw refused(model, state);
 		if (!leanHome) await configureTemplate(id, model, rt.build);
 		await pool(
 			id,
@@ -291,7 +326,9 @@ async function acquire(options: Options) {
 			rt.build,
 		);
 		const after = await status(id);
-		if (!after.free && !after.room_for) throw noRoom(model, after);
+		// `up` stops at a host limit without failing, and the take below would only say no device is free.
+		if (!after.free && (!after.room_for || after.limits?.can_boot === false))
+			throw refused(model, after);
 	}
 	const taken = Taken.parse(
 		JSON.parse(
@@ -301,7 +338,15 @@ async function acquire(options: Options) {
 				"--holder",
 				phone ? `simyard:${phone}` : "simyard:",
 				"--wait",
-				state.members.some((m) => m.state === "resetting") ? "60" : "0",
+				// A released phone that is being reset is waited for, within what the lock left of the deadline.
+				state.members.some((m) => m.state === "resetting")
+					? String(
+							Math.min(
+								resetWait,
+								Math.max(0, Math.round((deadline - Date.now()) / 1000)),
+							),
+						)
+					: "0",
 			),
 		),
 	);
@@ -317,7 +362,10 @@ if (import.meta.main) {
 	try {
 		console.log(
 			JSON.stringify(
-				await acquire(Selector.parse(JSON.parse(process.argv[2] ?? "{}"))),
+				await acquire(
+					Selector.parse(JSON.parse(process.argv[2] ?? "{}")),
+					Number(process.argv[3]) || Date.now() + resetWait * 1000,
+				),
 			),
 		);
 	} catch (error) {
