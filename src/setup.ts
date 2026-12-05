@@ -13,12 +13,15 @@ import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream, existsSync } from "node:fs";
 import {
 	chmod,
+	constants,
+	copyFile,
 	mkdir,
 	mkdtemp,
 	readFile,
 	rename,
 	rm,
 	statfs,
+	writeFile,
 } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
@@ -32,6 +35,7 @@ import { currentToolchain, pathWithout } from "./setup-toolchain.ts";
 import { parseUpstreamPins } from "./upstream.ts";
 import {
 	appImageCommand,
+	data,
 	home,
 	installedRuntimes,
 	overlayPatchesInstalled,
@@ -41,6 +45,27 @@ import {
 
 // Free space every download leaves on SIMYARD_HOME's disk, as scripts/runtime.sh does.
 const DISK_FLOOR = 9e9;
+
+// Whether the file system that holds the phones can share blocks between files (XFS, btrfs). x86Sim then clones
+// a phone from its template without copying it; elsewhere every phone is a full copy. Probed with a real clone,
+// as x86Sim does. Used by `setup status`.
+async function phonesShareBlocks() {
+	const phones = join(data, "var");
+	const probe = join(
+		existsSync(phones) ? phones : home,
+		`.simyard-clone-probe-${process.pid}`,
+	);
+	try {
+		await writeFile(probe, "x");
+		await copyFile(probe, `${probe}.clone`, constants.COPYFILE_FICLONE_FORCE);
+		return true;
+	} catch {
+		return false;
+	} finally {
+		await rm(probe, { force: true });
+		await rm(`${probe}.clone`, { force: true });
+	}
+}
 
 const toolsScript = fileURLToPath(
 	new URL("../scripts/setup-tools.sh", import.meta.url),
@@ -425,6 +450,17 @@ export async function checks(): Promise<Check[]> {
 			: "optional launcher patches absent or out of date",
 		fix: patches ? "" : "simyard setup patches",
 	});
+
+	const shared = await phonesShareBlocks();
+	add(
+		"phones",
+		shared,
+		shared
+			? "share the template's blocks (reflink)"
+			: "each phone is a full copy of its template (0.5 to 1.5 GB)",
+		"keep SIMYARD_HOME/x86sim/data/var on XFS or btrfs (README, Disk)",
+		true,
+	);
 
 	add(
 		"input",
