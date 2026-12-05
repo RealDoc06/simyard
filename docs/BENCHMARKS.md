@@ -469,3 +469,43 @@ After review (same day):
   launches. The translation rows above came from a shell loop that passed the flag itself.
 - Not verified: two phones installing at once and both succeeding (one of two timed out at 301.6 s in review), an
   app of production size, an app extension being activated.
+
+### Launch: accessibility bundles after the first frame
+
+An app's first screen read turns the phone's `ApplicationAccessibilityEnabled` setting on (x86Sim's reader needs
+it for the labels) and it stays on until the next boot. Every app launched while it is on loads about 140
+accessibility bundles before its first frame. Measured through x86Sim's own `launch`, so nothing read the screen,
+with the setting forced before each launch (`defaults write` in the phone), three launches each, load 15 to 17:
+
+| Setting at launch | App CPU 12 s after launch (s) | Launch animation (frames) |
+| --- | --- | --- |
+| On (every launch after a phone's first screen read, as before) | 7.36, 7.82, 8.05 | 105, 130 |
+| Off (the first launch after a boot, as before) | 3.46, 3.85, 3.90 | 70, 83 |
+
+Only `ApplicationAccessibilityEnabled` matters: with it on and `AutomationEnabled` off the app used 6.61 s, the
+other way round 3.46 s. So `launch` now turns that one setting off again once the launch has settled, in the
+background, without the change notification: running apps keep what they loaded, and the next app starts the way
+the first one after a boot does and loads the bundles at its first screen read.
+
+Through `simyard launch`, which reads the screen at once, four recorded launches each, load 16 to 20 (both rows
+with the translator patches of #30 installed, which this change does not need):
+
+| | Launch animation (frames) | `launch` returned (s) | App CPU at 20 s (s) |
+| --- | --- | --- | --- |
+| Before | 161, 240, 255, 283 | 6.55 to 7.99, one 10.81 | 6.82 to 7.27 |
+| After | 101, 109, 125, 215 | 7.09 to 8.39 | 6.80 to 8.42 |
+
+- The work is moved, not removed: the app shows its first frame sooner and loads the bundles afterwards, so
+  `launch` returns no sooner and the app uses the same CPU. Only the picture gains: about half the frames.
+- Checked: an app launched with the setting off answers its first screen read with all 15 elements; after the
+  silent switch-off a running app still answers, a tap shows "Count: 1", also when the switch-off lands while the
+  app is still loading its bundles (two runs).
+- The settled last frame of a recording differs from one without the change in 4827 and 4899 of 3.16 M pixels; two
+  recordings without it differ in 4536 (the status bar clock).
+- Cost: one `defaults` process in the phone per launch, 1.2 to 2.4 s of one core on the busy lab, off the path.
+- An app started by a tap on its icon is not followed by the switch-off, so the launch after that one is as
+  before.
+- Open: one hand run right after a boot, with the lab at load 35 to 48, returned "Count: 0" after a tap that
+  followed `launch` at once, and no echo after typing. The same steps passed from a fresh boot at load 25 to 30
+  and three times on the booted phone. Whether the switch-off played a part is not known.
+
