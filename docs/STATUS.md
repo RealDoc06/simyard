@@ -147,7 +147,15 @@ Doc's instruction on 2026-12-04: finish everything still open.
       plain main fails the same way there. #24 parked.
     - Disk, measured: a fresh setup is 10.48 GB; an extra phone is 1.4 GB on devbox (ext4, a full copy of the
       template) and 116 MB with phones on an XFS volume (reflink; one phone only so far).
-    - Neon agents: speed and disk (both on the lab) started. Devbox starts when the #21 check is done.
+    - PR #21, third check (GPT Sol, live on devbox, d2e8725): still do not merge. Shown live: a take
+      returned and leased a phone that a stop had just shut down; the watcher reset a phone whose lease had
+      run out while its holder was still using it (a recording would be cut); a hold on a stopped phone
+      answers ready; frozen time was undercounted (3.61 of 9.66 s) when a thaw was paused. Confirmed fixed:
+      the changed-setting race, the video viewer, a dead taker's lease, a phone that does not answer after
+      a thaw. Decision: three rounds each found new races in newly added code, so the next round makes it
+      correct by removing what is not needed (the watcher's lease clean-up, the automatic restart, maybe
+      the frozen-time clock) rather than adding guards.
+    - Neon agents: speed and disk on the lab, devbox (PR #21, then #29) started after the third check.
     - Asked Doc: phones on an XFS volume on devbox (one sudo loop mount) would save about 1.4 GB per phone.
   - PR #29 (actions, stacked on #21): a tap through MCP 1.5 to 1.6 s against 2.5 s, a screen read 0.5 s
     against 1.3 s. Not reviewed yet; waits for #21.
