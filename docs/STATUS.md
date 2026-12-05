@@ -136,7 +136,13 @@ Doc's instruction on 2026-12-04: finish everything still open.
     devbox. Unverified: two phones installing at once, a production-sized app. #27 closed (no gain), #25
     stays a draft. The speed agent now makes the translator itself buildable and goes after launch time and
     the launch zoom (200 to 400 frames on the busy lab against Apple's 13).
-  - PR #30 (launch, in review by GPT Sol on the lab): the translator is built from source with two patches
+  - PR #30, review result (GPT Sol): do not merge, back to draft. A dylib loaded after another was closed can
+    be missed (could change which resources an app shows), the off switch can crash with an existing
+    translation image, neither patch checks which iOS build it runs on, and a failed swap leaves mixed
+    binaries. The reviewer got no paired measurement. Decision: the first install after a boot and the
+    stopped-pool take come first; then a paired run, and #30 is closed if time to first frame does not
+    improve by at least 10%.
+  - PR #30 (launch): the translator is built from source with two patches
     (dyld's image lookup runs natively; an x86Sim shortcut matches again on 27.3 beta 2). Author's numbers,
     not yet paired: app CPU per cold Counter launch 6.8 to 7.3 s against 7.5 to 8.4 s. Cost: clang, lld and
     ninja, about 8 more minutes of setup, one rebuild of the translation image (311 s on the lab).
