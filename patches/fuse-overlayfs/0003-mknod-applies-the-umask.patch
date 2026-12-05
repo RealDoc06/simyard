@@ -1,0 +1,18 @@
+Subject: [PATCH] mknod applies the umask
+
+FUSE_CAP_DONT_MASK is requested, so the umask is ours to apply. mknod applied it to the reported mode
+only: a FIFO or socket was created with the unmasked mode.
+
+diff --git a/main.c b/main.c
+--- a/main.c
++++ b/main.c
+@@ -5123,7 +5123,8 @@
+   struct fuse_entry_param e;
+   const struct fuse_ctx *ctx = fuse_req_ctx (req);
+   char wd_tmp_file_name[32];
+-  mode_t backing_file_mode = mode | (lo->xattr_permissions ? 0755 : 0);
++  /* FUSE_CAP_DONT_MASK is set: the umask is applied here.  */
++  mode_t backing_file_mode = (mode & ~ctx->umask) | (lo->xattr_permissions ? 0755 : 0);
+ 
+   if (UNLIKELY (ovl_debug (req)))
+     fprintf (stderr, "ovl_mknod(ino=%" PRIu64 ", name=%s, mode=%d, rdev=%lu)\n",

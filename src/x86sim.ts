@@ -50,9 +50,10 @@ const basePathEntries = [
 	// A `sudo` that always fails: x86Sim must not gain root through passwordless sudo (see the script).
 	join(scripts, "no-sudo"),
 	...(existsSync("/dev/nvidiactl") ? [] : [join(scripts, "cpu-ffmpeg")]),
-	systemPath,
+	// Before the system's: phones must get the fuse-overlayfs that scripts/setup-tools.sh builds with our fixes.
 	join(home, "tools", "apfs-build"),
 	join(home, "tools/debian/usr/bin"),
+	systemPath,
 ];
 
 const env = {

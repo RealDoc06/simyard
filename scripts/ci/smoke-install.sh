@@ -3,7 +3,7 @@
 set -euo pipefail
 sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 sudo apt-get update -qq
-sudo apt-get install -y --no-install-recommends libfuse2t64 libfuse3-dev fuse3 fuse-overlayfs \
+sudo apt-get install -y --no-install-recommends libfuse2t64 libfuse3-dev fuse3 \
     libbz2-dev libssl-dev zlib1g-dev mesa-vulkan-drivers ffmpeg
 src="$RUNNER_TEMP/apfs-fuse"
 git clone https://github.com/sgan81/apfs-fuse "$src"
@@ -13,7 +13,9 @@ cmake -S "$src" -B "$src/build"
 cmake --build "$src/build" --target apfs-fuse -j4
 # scripts/runtime.sh unpacks the compressed parts of Apple's download with the lzfse tool (src/aea.ts).
 cc -O2 -o "$src/build/lzfse" "$src"/3rdparty/lzfse/src/*.c
-sudo install "$src/build/apfs-fuse" "$src/build/lzfse" /usr/local/bin/
+# fuse-overlayfs with simyard's patches, as scripts/setup-tools.sh builds it: copy-on-write phones need them.
+scripts/build-fuse-overlayfs.sh "$RUNNER_TEMP/fuse-overlayfs" "$src/build/fuse-overlayfs"
+sudo install "$src/build/apfs-fuse" "$src/build/lzfse" "$src/build/fuse-overlayfs" /usr/local/bin/
 base="$HOME/.local/share/simyard/x86sim"
 mkdir -p "$base"
 tag=$(jq -er .x86sim.release upstream.json)
