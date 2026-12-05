@@ -21,15 +21,59 @@ scopes. Phones sharing that helper keep their graphics service if a single
 scope reaches its memory limit. KSM can share anonymous pages across device
 processes when the host admin enables it. simyard needs no KSM privileges.
 
-The proposed freezer stopped a leased phone after 15 seconds of CLI or MCP
-inactivity, and stopped a released phone after pool reset. The activity
-marker and frame-ring deadline checks raced with actions and gateway leases.
-Freezing stopped guest and selected host tasks while Linux clocks, sockets
-and the external encoder continued. Timers could expire, an animation could
-skip ahead, and a request could time out. Resetting jetsam when it missed a
-poll left other watchdogs and elapsed-time behavior in place. simyard no
-longer pauses these processes, and the Device panel and recorder can use
-leased phones without needing to coordinate a thaw.
+## Frozen while unused
+
+No service is removed to save idle CPU. A phone that is free in its pool is frozen whole instead (patch `0030`,
+the cgroup freezer on the phone's scope): every guest process and the phone's host helpers stop together, memory
+is kept, and the next `take` thaws it. To the phone it is as if the Mac had slept. Numbers and the 2, 12 and 30
+minute thaw checks are in `docs/BENCHMARKS.md`.
+
+Who is frozen (`X86SIM_IDLE_FREEZE`):
+
+- `free`, simyard's default: only a pool phone nobody holds (released, or its lease ran out), 20 s after its
+  reset. No app of anyone's runs on such a phone and nobody watches it.
+- A phone someone holds is never frozen by default. Its apps, timers, downloads and notifications run on between
+  commands as on Apple's simulator, and its idle CPU is what it was before these patches.
+- A number of seconds is the opt-in "the phone sleeps between actions": a held phone is frozen as well, after
+  that long without a command, a recording or a viewer. This changes how apps behave (see below), so it is never
+  on unless the user sets it.
+- `0` freezes nothing. The setting is kept per phone and follows the last command that named the phone, so `0`
+  on any command reaches a phone that is already running; the one watcher reads each phone's setting every
+  second.
+
+How it stays safe:
+
+- Every x86Sim command, MCP call, recording, live viewer, the pool's reset and a stop hold a shared lock on the
+  phone while they run, and thaw it first. The watcher freezes only while it holds that lock exclusively and
+  looks at the phone again under it, so a phone is never frozen under a command or during its shutdown. Status
+  commands (`simyard ls`) neither thaw a phone nor count as use.
+- A command gets the phone only once the kernel confirmed the thaw; simyard's own holds (viewer input, recorder
+  start, the island request) wait for x86Sim's `ready` and fail otherwise. A freeze the kernel does not confirm
+  within 5 s is taken back and tried again later, 30 s to 16 minutes apart, also across a restart of the phone.
+- A phone that is busy (over half a core in the last 10 s) is left running until it has gone unused for 5 times
+  its freeze time (never less than 5 minutes), and a phone that is not healthy is never frozen.
+- Uptime stands still while frozen (patch `0031`, in the translator): `mach_absolute_time` and every timer
+  deadline built on it leave out the frozen time, as they do on a Mac that slept. Without this a thawed phone
+  found every animation and uptime timer minutes late. The wall clock and `mach_continuous_time` keep counting.
+  The frozen time is recorded in one write, and a freeze whose record is missing is noticed and counted from
+  then on. The launcher freezes nothing under a translator without this clock.
+- Linux may drop a frozen phone's file pages when the host runs short of memory. Thawed like that, SpringBoard
+  did not answer in time and iOS restarted it. The launcher notes the pages a phone had in memory when it
+  freezes and reads the missing ones back before the thaw (nothing to read when nothing was dropped). A phone
+  thawed like that can still answer late (12 s and more were measured). So `take` hands a thawed phone on only
+  once its SpringBoard and its input answer, and for 30 s after a thaw a screen read that fails is asked again
+  and the phone is not called hung, whichever process did the thaw (patch `0030`).
+- x86Sim's jetsam helper counts only time the phone ran, so no daemon is killed for time spent frozen. The
+  earlier attempt in this repo raced with actions and missed the clock, the pages and the lock.
+
+What a freeze changes for a held phone (the opt-in only): nothing is drawn or recorded while it is frozen,
+because a recording or a viewer keeps it awake, so no capture spans a freeze. The wall clock is right after the
+thaw. Timers pick up where they stopped; repeating timers do not replay missed ticks. An app that works by
+itself between commands (a download, a poll loop, a countdown, a scheduled notification) makes no progress while
+frozen and is late by the time frozen afterwards. Checked after 2, 12 and 30 minutes frozen: clocks, a 1 s
+timer, a CSS animation, a tap, an app launch and a new network request. Not checked: a network request that is
+open across the freeze (its server can close it), a notification that came due while frozen, and watchdogs
+other than SpringBoard's. A free pool phone runs no app and has been reset, so none of this reaches it.
 
 ## Added to x86Sim's set
 

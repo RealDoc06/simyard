@@ -361,7 +361,10 @@ The patched Rust storage helper passed an isolated clone, stale mount recovery,
 snapshot deletion refusal while a clone referred to it, and cleanup.
 
 Run `simyard setup patches` for the optional native changes on Debian 13
-with Cargo, CMake, jq and GNU mv with directory exchange. After setup,
+with Cargo, CMake, jq and GNU mv with directory exchange. The translator
+patch (`0031`) also builds `libarm64jit.so`: that needs clang (the Swift
+toolchain from `simyard setup toolchain` has one) and takes ninja and
+Boost's headers from their Debian packages when the system has none. After setup,
 `X86SIM_POOL_OVERLAY=1 simyard take` enables FUSE clones on filesystems
 without reflinks. The first clone takes one full, separate snapshot of the
 stopped template. Further clones in that pool share the snapshot. Recreate
@@ -469,3 +472,68 @@ After review (same day):
   launches. The translation rows above came from a shell loop that passed the flag itself.
 - Not verified: two phones installing at once and both succeeding (one of two timed out at 301.6 s in review), an
   app of production size, an app extension being activated.
+
+## Phones nobody uses: frozen, no CPU (2026-12-05)
+
+devbox, iPhone 17 Pro, iOS 27.3 beta 2 (24C5049d), default phone (widgets and live wallpaper on), patches `0030`
+and `0031` installed with `simyard setup patches`. CPU is the phone's whole scope (`cpu.stat` of
+`x86sim-<pid>.scope`: every guest process and the phone's host helpers) as a share of one core, in 30 s windows.
+"Awake" is the same phone held awake with `x86sim-ctl idle hold`, so before and after come from one boot. How it
+works and what a freeze changes: `docs/SERVICES.md`.
+
+By default only a phone that is free in its pool is frozen. A phone someone holds stays awake, so by default its
+idle CPU is the "Awake" column; the two "sleeps between actions" rows need `X86SIM_IDLE_FREEZE=120` set by the
+user, because a sleeping phone's apps make no progress.
+
+| State | Awake | Left alone |
+| --- | --- | --- |
+| Released to the pool (default) | 20.2% (round 2 baseline, lean phone) | 0.000% from 30 to 60 s after the release |
+| Leased, on Home (default) | 9.1% to 9.8% in quiet windows, 29% over 180 s with a widget refresh | the same: not frozen |
+| Leased, on Home, sleeps between actions (opt-in, 120 s) | as above | 0.000% from the freeze on (120 to 150 s after the last use) |
+| Leased, inside the Counter app, sleeps between actions (opt-in, 120 s) | 18% to 27%, 26% over 180 s | 0.000% from the freeze on |
+| Shared GPU helper, per phone | 0% to 2% | 0.006% to 0.010% |
+| Idle watcher, one for all phones | 0.063% (phone held awake, 120 s) | 0.061% (only a frozen phone, 120 s) |
+
+The round 2 baseline for the same states was 9.7% (11.5% with widgets), 30.8% and 20.2%.
+
+What the next use costs: the screen read that thaws a phone took 1.2 s on Home and 2.2 s in Counter (0.6 to
+0.7 s on a phone that is awake), and a warm `take` of a frozen pool phone took 1.5 s (1.4 s before). When the
+host had dropped the phone's file pages meanwhile, they are read back first: 0.8 to 10.7 s for the first screen
+read, depending on how much was dropped (156 to 838 MB noted); 3.8, 7.0 and 9.0 s in the three runs below.
+
+Thaw checks, `scripts/thaw-proof.sh PHONE MINUTES OUT` (Safari on a page that reports the wall clock, a 1 s
+timer, the uptime clock and a CSS animation's position; the phone's file pages are pushed out with
+`memory.reclaim` while it is frozen, the worst a host short of memory does):
+
+| Frozen | CPU while frozen | SpringBoard | Uptime and animation | Wall clock | Timer | Screenshot | Tap, launch, network |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 2 min | 0 usec in 124 s | same process | went on from where they stopped (11.0 s run, 11.0 s counted) | right | 1/s, no replay | same page (SSIM 0.994) | pass |
+| 12 min | 0 usec in 725 s | same process | 12.0 s run, 11.9 s counted | right | 1/s, no replay | same page (SSIM 0.989) | pass |
+| 30 min | 0 usec in 1804 s | same process | 16.1 s run, 16.0 s counted | right | 1/s, no replay | same page (SSIM 0.992) | pass |
+
+The table is from the first version of the patches. After the review rework (a held phone is not frozen by
+default, a freeze counts only once the kernel confirms it) the 2 minute check was run again on the final patch
+set: every check passes, 0 usec in 124 s frozen, first screen read 5.0 s.
+
+Who is frozen, checked on one phone after that rework: held and unused for 150 s under the default, still awake.
+`X86SIM_IDLE_FREEZE=30` on one command: frozen 42 s after it, 0 usec in 20 s, and the screen read that woke it
+took 1.2 s. `X86SIM_IDLE_FREEZE=0` on one command: awake 90 s later, and still awake 100 s after a release.
+Released under the default: frozen 32 s after the release, 0 usec in 30 s, and the next warm `take` took 1.5 s.
+Stopped 19 s after a release, the moment the watcher is about to freeze it: stopped cleanly, nothing left
+frozen. Twenty freezes written to the scope and taken back 20 ms later left the phone answering.
+
+A free phone taken again after the host dropped its pages (frozen, then every file page the kernel gives up
+pushed out with `memory.reclaim`, three rounds on one boot): the `take` took 6.3, 4.4 and 2.0 s, because it now
+waits until the thawed phone's SpringBoard and input answer, and the first screen read after it worked each time
+(9.3, 2.2 and 1.1 s; 0.6 to 0.9 s for the second).
+
+Fidelity after a thaw: an iOS 27.2 phone was frozen for 116 s with its file pages pushed out, thawed, and then
+run through `scripts/fidelity-capture.sh` and `scripts/fidelity-compare.ts` against Apple's reference. Every
+still region scores what main scored in its last run (`whole` 0.9990, 0.9964 and 0.9990; the three `status-bar`
+regions stay under the bar at 0.9848, 0.9894 and 0.9848, as on main), and the Settings launch video scores
+0.874 minimum, 0.953 mean and 0.9988 settled against main's 0.871, 0.945 and 0.9987.
+
+Without the two fixes a long freeze failed here: with the file pages dropped and not read back, SpringBoard did
+not answer for about 10 s after the thaw and was restarted (150 s frozen); without the frozen clock, uptime and
+every animation jump ahead by the time spent frozen. Four freeze, drop, thaw cycles 50 s apart also kept
+SpringBoard (first screen 4.8, 2.9, 0.8 and 0.8 s).

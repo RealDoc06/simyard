@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { type WebSocket, WebSocketServer } from "ws";
 import { z } from "zod";
 import { commands } from "../device.ts";
-import { home } from "../x86sim.ts";
+import { home, keepAwake } from "../x86sim.ts";
 import { Artifacts } from "./artifacts.ts";
 import { displayFor, type Offer, offers, renew, take } from "./backend.ts";
 import { connectInput } from "./input.ts";
@@ -539,11 +539,20 @@ export async function serveGateway() {
 		}
 		ws.handleUpgrade(req, socket, head, (client) => {
 			lease.inputs.add(client);
+			// Touches go straight to the phone's socket: it is awake before the first one is passed on, and stays
+			// awake while a viewer can send them.
+			const sleep = keepAwake(lease.phone);
 			client.on("error", () => client.terminate());
-			client.once("close", () => lease.inputs.delete(client));
-			void connectInput(client, lease.display).catch(() =>
-				client.close(1011, "Simulator input unavailable"),
-			);
+			client.once("close", () => {
+				lease.inputs.delete(client);
+				void sleep.then(
+					(release) => release(),
+					() => {},
+				);
+			});
+			void sleep
+				.then(() => connectInput(client, lease.display))
+				.catch(() => client.close(1011, "Simulator input unavailable"));
 		});
 	});
 
