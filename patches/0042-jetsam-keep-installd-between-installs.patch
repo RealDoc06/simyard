@@ -1,0 +1,31 @@
+Subject: [PATCH] jetsam: keep installd and installcoordinationd between
+ installs
+
+x86Sim's idle kill stopped both daemons 30 to 60 s after an install. installd
+takes each start for a reboot, and the first install after one waited in
+preflight: 11, 14, 57 and 74 s over four cold starts on iOS 27.3 beta 2,
+against 0.02 to 0.04 s over five installs that found it running
+(MobileInstallation's own "Preflight/Patch" figure).
+
+---
+ tools/launcher/core/src/services/jetsam.rs | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/tools/launcher/core/src/services/jetsam.rs b/tools/launcher/core/src/services/jetsam.rs
+index d415053..c87591c 100644
+--- a/tools/launcher/core/src/services/jetsam.rs
++++ b/tools/launcher/core/src/services/jetsam.rs
+@@ -165,6 +165,10 @@ impl Config {
+             // pointeruid
+             let rt = env("X86SIM_RUNTIME").unwrap_or_default();
+             resident.insert("gamecontrollerd".into());
++            // simyard: installd takes every start for a reboot ("main: Reboot detected") and its first install then
++            // waits in preflight (11, 14, 57 and 74 s over four cold starts on iOS 27.3 beta 2; 0.02-0.04 s over five
++            // warm ones). Killed here after 30-60 s idle, it was cold for nearly every install an agent made.
++            resident.extend(["installd", "installcoordinationd"].map(String::from));
+             resident.extend(["chronod", "healthd"].into_iter().filter(|_| rt.contains("/watchos-")).map(String::from));
+             resident.extend(rt.contains("/xros-").then(|| "pointeruid".to_string()));
+         }
+-- 
+2.47.3
+

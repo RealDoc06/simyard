@@ -52,5 +52,16 @@ which dasd runs (the first `calculatedAt` follows that run). With the default id
 again for each Settings launch 35 s apart, and one query reached it after Settings had exited ("missing sender
 entitlement"); splashboardd missed SpringBoard's wait. A dasd-free setup was not tried.
 
+## Kept between installs
+
+Patch `0042` keeps `installd` and `installcoordinationd` out of x86Sim's idle kill. They are Apple's own install
+daemons, already in x86Sim's job set and started by the first install; the patch only stops x86Sim from killing
+them after 30 to 60 s idle. Nothing on screen changes. Reason: installd treats every start as a reboot ("main:
+Reboot detected") and its first install then waits in preflight: 11, 14, 57 and 74 s over four cold starts on iOS
+27.3 beta 2, against 0.02 to 0.04 s over five warm ones. With the patch one installd (same pid) served 17
+installs over 47 minutes on the lab VM, gaps up to 7 minutes. Cost once an install has happened, measured on the
+lab VM: installd 11.4 MiB PSS, installcoordinationd 11.5 MiB PSS, no CPU at rest. A phone that never installs
+does not start them.
+
 [Original service inventory](https://github.com/RealDoc06/simyard/pull/13),
 [x86Sim boot jobs](https://github.com/x86sim/x86sim/blob/v0.10.2/tools/launcher/core/src/boot/jobs.rs)
