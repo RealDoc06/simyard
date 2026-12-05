@@ -66,6 +66,10 @@ const env = {
 	X86SIM_PREFIX: join(scripts, "userns"),
 	// Older experimental launchers enabled overlays unless explicitly disabled.
 	X86SIM_POOL_OVERLAY: process.env.X86SIM_POOL_OVERLAY ?? "0",
+	// A leased phone no command, recording or viewer has used for this many seconds is frozen (patches/0030: no
+	// CPU, memory kept) until the next one thaws it; a pool phone nobody holds after 20 s. 0 keeps every phone
+	// running.
+	X86SIM_IDLE_FREEZE: process.env.X86SIM_IDLE_FREEZE ?? "120",
 	TMPDIR: join(home, "tmp"),
 	XDG_CONFIG_HOME: join(home, "x86sim", "xdg-config"),
 	XDG_CACHE_HOME: join(home, "x86sim", "xdg-cache"),
@@ -75,12 +79,13 @@ const env = {
 // environment (setup: the Apple sign-in at a terminal, toolchain installs, builds with a relocated toolchain).
 export const appImageCommand = { file: appImage, env } as const;
 
-type ToolName = "x86sim" | "aot" | "mcp";
+type ToolName = "x86sim" | "aot" | "mcp" | "ctl";
 
 const toolBinaryNames: Record<ToolName, string> = {
 	x86sim: "x86sim",
 	aot: "x86sim-aot",
 	mcp: "x86sim-mcp",
+	ctl: "x86sim-ctl",
 };
 
 // AppRun initializes and repairs the payload. Only bypass it when its pinned
@@ -154,7 +159,7 @@ const hasUserScopes =
 // `lock` is a file the command holds with flock(1) while it runs, waiting for whoever holds it now.
 // `env` adds variables for this one command.
 export async function run(
-	tool: "x86sim" | "aot",
+	tool: Exclude<ToolName, "mcp">,
 	args: readonly string[],
 	options: {
 		ownScope?: boolean;
@@ -205,6 +210,28 @@ export async function run(
 			`x86sim ${tool} ${args.join(" ")} failed: ${e.stderr?.trim() || e.message}`,
 		);
 	}
+}
+
+// Keeps `phone` running until the returned function is called, and thaws it first if it was frozen as unused
+// (X86SIM_IDLE_FREEZE above). x86Sim's own tools do this for the commands they run; this is for code that talks
+// to a phone's files or sockets itself (the Bridge queue, the gateway's input socket). Without the patched
+// launcher nothing is ever frozen and this does nothing.
+export async function keepAwake(phone: string) {
+	const tool = resolveToolCommand("ctl", ["idle", "hold", phone]);
+	if (tool.command === appImage) return () => {};
+	const child = spawn(tool.command, tool.args, {
+		env: tool.env,
+		stdio: ["pipe", "pipe", "ignore"],
+	});
+	// "ready" once the phone runs; an exit instead means a launcher without the idle tool.
+	await new Promise<void>((resolve) => {
+		child.stdout.once("data", () => resolve());
+		child.once("close", () => resolve());
+		child.once("error", () => resolve());
+	});
+	return () => {
+		child.stdin.end();
+	};
 }
 
 // x86Sim names a runtime's folder `<platform>-<version>-<build>-<arch>`, e.g. ios-27.2-24B8117-arm64.

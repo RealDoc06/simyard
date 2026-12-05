@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Build the pinned launchers in scratch space. Exchange the entire release
 # directory only after every binary is built and its stock copy is staged.
+# A patch that touches linux/arm64jit makes this build the translator too
+# (libarm64jit.so, against the dynarmic commit pinned in upstream.json); it
+# is installed before the launchers and put back after them on revert, so a
+# launcher never runs on a translator older than the one it was built for.
 set -euo pipefail
 
 scripts=$(dirname "$(realpath "$0")")
@@ -14,6 +18,13 @@ release=$payload/tools/launcher/target/release
 stamp=$release/.simyard-patches
 bins=(x86sim x86sim-aot x86sim-ctl x86sim-mcp x86sim-serve)
 patches=("$repo"/patches/*.patch)
+jit=$payload/darling/libexec/darling/usr/libexec/darling/libarm64jit.so
+sources=(build cli tools/launcher)
+builds_jit=false
+if grep -qs '^diff --git a/linux/arm64jit/' "${patches[@]}"; then
+    builds_jit=true
+    sources+=(linux/arm64jit)
+fi
 action=${1:-apply}
 case $action in
     check|apply|revert|status) ;;
@@ -66,6 +77,43 @@ if [[ $action != check ]]; then
     require_stopped
 fi
 
+# libarm64jit.so the way upstream's linux/arm64jit/install.sh builds it (clang, ThinLTO), into $build/jit.
+# clang comes from the system or from the Swift toolchain simyard setup installs; ninja and Boost's headers
+# are unpacked from their Debian packages into the build directory when the system has none.
+build_jit() {
+    local toolchain debs=$build/debs wanted=() boost=()
+    for toolchain in "$base"/x86sim/dev/toolchains/swift-*/usr/bin; do
+        if ! command -v clang++ >/dev/null && [[ -x $toolchain/clang++ ]]; then PATH="$toolchain:$PATH"; fi
+    done
+    command -v clang++ >/dev/null || { echo "Install clang (or run simyard setup toolchain) to build the translator patch." >&2; exit 1; }
+    command -v ninja >/dev/null || wanted+=(ninja-build)
+    if [[ ! -f /usr/include/boost/version.hpp ]]; then
+        wanted+=("$(apt-cache depends libboost-dev | awk '$1 == "Depends:" { print $2; exit }')")
+        boost=(-DBoost_INCLUDE_DIR="$debs/usr/include")
+    fi
+    if (( ${#wanted[@]} )); then
+        mkdir -p "$debs"
+        (cd "$debs" && apt-get download "${wanted[@]}" >/dev/null)
+        for deb in "$debs"/*.deb; do
+            "$scripts/disk-guard.sh" "$base" dpkg-deb -x "$deb" "$debs"
+            rm -- "$deb"
+        done
+        PATH="$debs/usr/bin:$PATH"
+    fi
+    local dynarmic=$build/external/dynarmic
+    git init --quiet "$dynarmic"
+    "$scripts/disk-guard.sh" "$base" git -C "$dynarmic" fetch --quiet --depth=1 \
+        "https://github.com/$(jq -er '.dynarmic.repo' "$repo/upstream.json").git" "$(jq -er '.dynarmic.sha' "$repo/upstream.json")"
+    git -C "$dynarmic" checkout --quiet FETCH_HEAD
+    "$scripts/disk-guard.sh" "$base" git -C "$dynarmic" submodule update --quiet --init --depth=1
+    if ! { cmake -S "$build/linux/arm64jit" -B "$build/jit" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ "${boost[@]}" &&
+        "$scripts/disk-guard.sh" "$base" ninja -C "$build/jit" -j "${CARGO_BUILD_JOBS:-2}" arm64jit; } > "$build/jit.log" 2>&1; then
+        tail -n 30 "$build/jit.log" >&2
+        exit 1
+    fi
+}
+
 mkdir -p "$base/tmp"
 build=
 stage=
@@ -89,7 +137,7 @@ if [[ $action != revert ]]; then
 
     build=$(mktemp -d "$base/tmp/patch-build.XXXXXX")
     if git -C "$source_cache" rev-parse --verify --quiet "refs/tags/$tag^{commit}" >/dev/null 2>&1; then
-        git -C "$source_cache" archive "refs/tags/$tag" build cli tools/launcher | tar -xf - -C "$build"
+        git -C "$source_cache" archive "refs/tags/$tag" "${sources[@]}" | tar -xf - -C "$build"
     else
         "$scripts/disk-guard.sh" "$base" git clone --depth=1 --branch "$tag" --single-branch "https://github.com/$upstream.git" "$build"
     fi
@@ -102,6 +150,7 @@ if [[ $action != revert ]]; then
     "$scripts/disk-guard.sh" "$base" env CARGO_TARGET_DIR="$build/target" \
         cargo build --locked --jobs "${CARGO_BUILD_JOBS:-2}" --release \
         --manifest-path "$build/tools/launcher/Cargo.toml" "${args[@]}"
+    if $builds_jit; then build_jit; fi
     if [[ $action == check ]]; then exit; fi
 fi
 
@@ -129,5 +178,14 @@ else
     printf '%s\n' "$want" > "$stage/.simyard-patches"
 fi
 require_stopped
+if [[ $action == apply ]] && $builds_jit; then
+    if [[ ! -f $jit.orig ]]; then cp -a -- "$jit" "$jit.orig"; fi
+    cp -- "$build/jit/libarm64jit.so" "$jit.new"
+    mv -f -- "$jit.new" "$jit"
+fi
 mv --exchange --no-copy -T -- "$stage" "$release"
+# The stock translator again: on revert, or when the patch set no longer touches it.
+if [[ -f $jit.orig ]] && { [[ $action == revert ]] || ! $builds_jit; }; then
+    mv -f -- "$jit.orig" "$jit"
+fi
 echo "x86Sim $action complete"

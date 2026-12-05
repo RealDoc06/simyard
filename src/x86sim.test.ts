@@ -16,6 +16,7 @@ test("direct commands require AppRun's active userns payload", async () => {
 		await writeFile(join(app, "DARLING_ID"), "abc123\n");
 		await writeFile(join(binDir, "x86sim"), "", { mode: 0o755 });
 		await writeFile(join(binDir, "x86sim-mcp"), "", { mode: 0o755 });
+		await writeFile(join(binDir, "x86sim-ctl"), "", { mode: 0o755 });
 		await mkdir(join(app, "darling-userns/bin"), { recursive: true });
 		await writeFile(join(app, "darling-userns/bin/darling"), "", {
 			mode: 0o755,
@@ -43,6 +44,12 @@ test("direct commands require AppRun's active userns payload", async () => {
 		const mcp = resolveToolCommand("mcp", [], options);
 		expect(mcp.command).toBe(join(binDir, "x86sim-mcp"));
 		expect(mcp.args).toEqual([]);
+
+		const ctl = resolveToolCommand("ctl", ["idle", "hold", "p-1"], options);
+		expect(ctl.command).toBe(join(binDir, "x86sim-ctl"));
+		expect(ctl.env.X86SIM_IDLE_FREEZE).toBe(
+			process.env.X86SIM_IDLE_FREEZE ?? "120",
+		);
 	} finally {
 		await rm(dir, { recursive: true, force: true });
 	}

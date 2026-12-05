@@ -102,6 +102,12 @@ so the first default `take` after upgrading prepares a fresh template. Set `SIMY
 gateway to use pools without those two features and reuse existing templates. Start the gateway with the same setting
 used to warm its pools.
 
+A phone nobody uses takes no CPU. With simyard's patches (`simyard setup patches`), a pool phone nobody holds is
+frozen after 20 seconds and a leased phone after 120 seconds without a command, a recording or a viewer. The next
+command thaws it with its memory, clocks and open apps as they were, about a second slower than on a phone that
+is awake. Apps do not run while frozen: set `X86SIM_IDLE_FREEZE=0` (or another number of seconds) when an app
+must keep working by itself between commands. `docs/SERVICES.md` says what a freeze changes.
+
 ### Read and interact
 
 `screen` prints accessibility text with element refs. `tap --ref @e3` or `tap --x 25 --y 90` taps in screen points. Use `type --text "Hello"`, `swipe --direction left` (or `swipe --x1 201 --y1 600 --x2 201 --y2 200`), or `scroll --direction down --amount 1`. Each action returns the settled screen: simyard re-reads it for up to 30 s while the front app is still busy. While the software keyboard is up, `scroll` and a directional `swipe` drag inside the visible part above it (x86Sim's own gestures start on the keyboard there and move nothing). Input needs Apple's simulator host components.
