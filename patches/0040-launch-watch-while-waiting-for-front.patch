@@ -1,0 +1,147 @@
+Subject: [PATCH] launch: watch the app while it comes to the front, not for 3
+ s before
+
+app_launch answered 3 s late on every launch: launch_checked slept through
+LAUNCH_WATCH before the wait for the app's screen even began. The watch now
+runs during that wait and the settle after it, and an app that dies ends the
+wait at once with launchd's exit line instead of after its 20 s.
+---
+ tools/launcher/core/src/appstate.rs | 54 ++++++++++++++++++++++-------
+ tools/launcher/core/src/ax.rs       | 23 +++++++-----
+ 2 files changed, 57 insertions(+), 20 deletions(-)
+
+diff --git a/tools/launcher/core/src/appstate.rs b/tools/launcher/core/src/appstate.rs
+index 1ea981a..57fc192 100644
+--- a/tools/launcher/core/src/appstate.rs
++++ b/tools/launcher/core/src/appstate.rs
+@@ -377,9 +377,39 @@ fn why(inst: &Instance, bundle: &str, n0: usize) -> String {
+ /// How long a launched app must stay alive to count as started
+ pub const LAUNCH_WATCH: Duration = Duration::from_secs(3);
+ 
+-/// Launches an app (apps::launch_env, simctl launch) and checks it started: a pid came back and the process is still
+-/// alive after LAUNCH_WATCH. Else an error with launchd's exit line (exit code, signal). Answers the helper's line.
+-pub fn launch_checked(inst: &Instance, bundle: &str, args: &[String], env: &[(String, String)]) -> Result<String> {
++/// A launch that answered with a pid (launch_started), and what it takes to say how the app ended if it dies
++pub struct Started {
++    /// the helper's line ("<bundle id>: <pid>")
++    pub answer: String,
++    bundle: String,
++    pid: u32,
++    n0: usize,
++    t0: std::time::Instant,
++}
++
++impl Started {
++    /// An error with launchd's exit line (exit code, signal) when the app's process is gone
++    pub fn check(&self, inst: &Instance) -> Result<()> {
++        if !alive(inst, self.pid) {
++            let secs = self.t0.elapsed().as_secs_f64();
++            bail!("{} (pid {}) died within {secs:.1} s of its launch{}", self.bundle, self.pid, why(inst, &self.bundle, self.n0));
++        }
++        Ok(())
++    }
++
++    /// `check` every 0.2 s until LAUNCH_WATCH has passed since the launch answered (at once when it already has)
++    pub fn watch(&self, inst: &Instance) -> Result<()> {
++        while self.t0.elapsed() < LAUNCH_WATCH {
++            self.check(inst)?;
++            std::thread::sleep(Duration::from_millis(200));
++        }
++        Ok(())
++    }
++}
++
++/// Launches an app (apps::launch_env, simctl launch): a pid came back. The caller watches it (Started::watch, or
++/// Started::check while it waits for the app's screen), so the watch does not have to come before that wait.
++pub fn launch_started(inst: &Instance, bundle: &str, args: &[String], env: &[(String, String)]) -> Result<Started> {
+     let n0 = exits(&launchd_log(inst), bundle).len();
+     let a = match crate::apps::launch_env(inst, bundle, args, env) {
+         Ok(a) => a,
+@@ -389,15 +419,15 @@ pub fn launch_checked(inst: &Instance, bundle: &str, args: &[String], env: &[(St
+     if pid <= 0 {
+         bail!("launching {bundle}: no process started (pid {pid}){}", why(inst, bundle, n0));
+     }
+-    let t0 = std::time::Instant::now();
+-    while t0.elapsed() < LAUNCH_WATCH {
+-        if !alive(inst, pid as u32) {
+-            let secs = t0.elapsed().as_secs_f64();
+-            bail!("{bundle} (pid {pid}) died within {secs:.1} s of its launch{}", why(inst, bundle, n0));
+-        }
+-        std::thread::sleep(Duration::from_millis(200));
+-    }
+-    Ok(a)
++    Ok(Started { answer: a, bundle: bundle.to_string(), pid: pid as u32, n0, t0: std::time::Instant::now() })
++}
++
++/// Launches an app (launch_started) and checks it started: a pid came back and the process is still alive after
++/// LAUNCH_WATCH. Else an error with launchd's exit line (exit code, signal). Answers the helper's line.
++pub fn launch_checked(inst: &Instance, bundle: &str, args: &[String], env: &[(String, String)]) -> Result<String> {
++    let s = launch_started(inst, bundle, args, env)?;
++    s.watch(inst)?;
++    Ok(s.answer)
+ }
+ 
+ /// Kills an app's process(es) with SIGKILL, as a crash or the kernel would end them (`app_terminate signal=kill`):
+diff --git a/tools/launcher/core/src/ax.rs b/tools/launcher/core/src/ax.rs
+index 9d12cf7..23db336 100644
+--- a/tools/launcher/core/src/ax.rs
++++ b/tools/launcher/core/src/ax.rs
+@@ -1881,19 +1881,22 @@ fn xr_scroll(inst: &Instance, direction: &str, amount: f64, after: After) -> Res
+     Ok(outcome(inst, format!("scrolled {front}'s {} {direction}{}", r["view"].as_str().unwrap_or("scroll view"), if moved { "" } else { " (already at the end)" }), before, after))
+ }
+ 
+-/// Waits (on new frames) until `bundle` is in front, showing something
+-fn wait_front_is(inst: &Instance, bundle: &str, timeout: Duration) {
++/// Waits (on new frames) until `bundle` is in front, showing something. `going` is asked before each look: its
++/// error ends the wait (a launched app that died: nothing will come to the front)
++fn wait_front_is(inst: &Instance, bundle: &str, timeout: Duration, going: &dyn Fn() -> Result<()>) -> Result<()> {
+     let t0 = Instant::now();
+     let mut ring = Ring::new(&screen_ring(inst));
+     while t0.elapsed() < timeout {
++        going()?;
+         let seq = ring.seq();
+         if let Ok(s) = snapshot(inst, SnapOpts::default()) {
+             if s.front.first().map(|f| f.as_str()) == Some(bundle) && s.elements.iter().any(|e| e.app == bundle && e.layer == "app") {
+-                return;
++                return Ok(());
+             }
+         }
+         ring.wait(seq, Duration::from_millis(500));
+     }
++    Ok(())
+ }
+ 
+ /// Waits (on new frames) until the apps in front differ from `front`; false when they did not in time
+@@ -2466,7 +2469,7 @@ pub fn open_url(inst: &Instance, url: &str, after: After) -> Result<Outcome> {
+         let l = url.to_lowercase();
+         // (no Safari on an Apple TV or a watch: there a web link opens what claims it, if anything)
+         if (l.starts_with("http:") || l.starts_with("https:")) && !matches!(inst.platform.as_str(), "tvos" | "watchos") {
+-            wait_front_is(inst, "com.apple.mobilesafari", Duration::from_secs(20));
++            wait_front_is(inst, "com.apple.mobilesafari", Duration::from_secs(20), &|| Ok(()))?;
+         } else {
+             wait_front_change(inst, before.as_ref().map(|b| b.front.clone()).unwrap_or_default(), Duration::from_secs(5));
+         }
+@@ -2481,12 +2484,16 @@ pub fn launch(inst: &Instance, bundle: &str, args: &[String], after: After) -> R
+ /// `launch` with environment variables for the app (KEY, VALUE)
+ pub fn launch_env(inst: &Instance, bundle: &str, args: &[String], env: &[(String, String)], after: After) -> Result<Outcome> {
+     let before = last(inst);
+-    // a launch that started nothing, or an app that died at once, is an error with why (appstate.rs)
+-    let a = crate::appstate::launch_checked(inst, bundle, args, env)?;
++    // a launch that started nothing, or an app that died at once, is an error with why (appstate.rs). The app is
++    // watched for LAUNCH_WATCH while it comes to the front and its screen settles, not for 3 s before that wait:
++    // the answer comes 3 s sooner, and an app that dies ends the wait at once instead of after its 20 s.
++    let started = crate::appstate::launch_started(inst, bundle, args, env)?;
+     if after != After::None {
+-        wait_front_is(inst, bundle, Duration::from_secs(20));
++        wait_front_is(inst, bundle, Duration::from_secs(20), &|| started.check(inst))?;
+     }
+-    Ok(outcome(inst, format!("launched {a}"), before, after))
++    let o = outcome(inst, format!("launched {}", started.answer), before, after);
++    started.watch(inst)?;
++    Ok(o)
+ }
+ 
+ pub fn terminate(inst: &Instance, bundle: &str, after: After) -> Result<Outcome> {
+-- 
+2.47.3
+
