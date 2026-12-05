@@ -206,15 +206,47 @@ print(f"Verified {checked} symlinks, with {changed} repairs in the overlay.")
 ' "$runtime/extracted"
 }
 
+# Darling's namespace holders (scripts/userns/bin/darling keeps one per mounted runtime) have their own copy of
+# this runtime's mounts. That copy keeps the FUSE daemons alive and the image busy after the unmount below. With
+# the runtime's phones stopped nothing uses a holder, and Darling starts a new one when it needs one.
+stop_holders() {
+    local pidfile pid
+    for pidfile in "$X86SIM_CACHE"/userns-*.pid "$X86SIM_CACHE"/simyard-userns/"${runtime##*/}"-*/userns-*.pid; do
+        pid=$(cat "$pidfile" 2>/dev/null) || continue
+        [[ $pid =~ ^[0-9]+$ && -r /proc/$pid/cmdline ]] || continue
+        [[ $(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null) == "sleep 2147483647 " ]] || continue
+        grep -qF " $runtime/" "/proc/$pid/mountinfo" 2>/dev/null || continue
+        kill "$pid" 2>/dev/null || true
+    done
+}
+
 unmount_runtime() {
-    if mountpoint -q "$runtime/extracted"; then fusermount3 -u "$runtime/extracted"; fi
+    local attempt pid detached=0 unmounted=0
+    stop_holders
+    if mountpoint -q "$runtime/extracted"; then
+        if ! fusermount3 -u "$runtime/extracted" 2>/dev/null; then
+            fusermount3 -u -z "$runtime/extracted"
+            detached=1
+        fi
+    fi
     if mountpoint -q "$runtime/apfs"; then
         # The overlay daemon can hold the lower mount briefly after unmounting.
         for attempt in 1 2 3 4 5; do
-            if fusermount3 -u "$runtime/apfs" 2>/dev/null; then return; fi
+            if fusermount3 -u "$runtime/apfs" 2>/dev/null; then unmounted=1; break; fi
             sleep 1
         done
-        fusermount3 -u "$runtime/apfs"
+        if (( !unmounted )); then
+            # Still busy: a mount namespace made while this runtime was mounted (a phone or holder of another
+            # runtime) has its own copy of the overlay, which keeps the daemons and the image open. Detach here and
+            # stop this runtime's daemons; the copies elsewhere go dead, and nothing there uses them.
+            fusermount3 -u -z "$runtime/apfs"
+            detached=1
+        fi
+    fi
+    if (( detached )); then
+        for pid in $(pgrep -x 'apfs-fuse|fuse-overlayfs' || true); do
+            if grep -qaF "$runtime/" "/proc/$pid/cmdline" 2>/dev/null; then kill "$pid" 2>/dev/null || true; fi
+        done
     fi
 }
 
@@ -229,5 +261,5 @@ case $action in
         printf '%s\n' "$runtime/RuntimeRoot"
         ;;
     unmount) unmount_runtime ;;
-    rm) unmount_runtime; rm -rf -- "$runtime" "$staging" ;;
+    rm) unmount_runtime; rm -rf -- "$runtime" "$staging" "$X86SIM_CACHE/simyard-userns/${runtime##*/}"-* ;;
 esac

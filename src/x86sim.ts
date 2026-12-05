@@ -30,7 +30,7 @@ const pins = parseUpstreamPins(
 const version = pins.x86sim.release.replace(/^v/, "");
 const appImage = join(home, "x86sim", `x86sim-${version}-x86_64.AppImage`);
 export const data = join(home, "x86sim", "data");
-const cache = join(home, "x86sim", "cache");
+export const cache = join(home, "x86sim", "cache");
 const appDir = join(data, "app", version);
 export const payloadReady = join(appDir, ".complete");
 export const patchScript = fileURLToPath(
@@ -428,6 +428,21 @@ export async function poolNames() {
 	return (await readdir(dir))
 		.filter((n) => /^s[a-f0-9]{7}\.json$/.test(n))
 		.map((n) => n.slice(0, -5));
+}
+
+// The pools whose template boots runtime `build`.
+export async function poolsOn(build: string) {
+	const names = await poolNames();
+	const builds = await Promise.all(
+		names.map(async (name) => {
+			const template = join(data, "var", `device-a64-${name}-template`);
+			const dir = await readFile(join(template, "runtime"), "utf8").catch(
+				() => "",
+			);
+			return parseRuntimeDir(dir)?.build;
+		}),
+	);
+	return names.filter((_, index) => builds[index] === build);
 }
 
 export async function mountRuntime(version: string, build: string) {
