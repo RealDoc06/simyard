@@ -1,0 +1,171 @@
+Subject: [PATCH] install: an untranslated install takes the app's AOT rows out
+
+x86sim install with X86SIM_APP_AOT=0 left the placement table alone: rows
+an earlier translated install had made for the app stayed, at its path or
+at the copy the install replaced, and their code stayed in every phone's
+image. libarm64jit takes a row for a file by path, size and whole-second
+mtime, so a build that kept all three would have run the earlier build's
+translated code.
+
+An untranslated install now runs `x86sim-aot app drop APP`: the app's rows
+and stale rows go, in the usual transaction. It is skipped while the table
+has no app rows. A translated install drops rows the app already has before
+it places it, so a row is only ever made for the bytes installed with it.
+---
+ tools/launcher/core/src/appcache.rs  | 14 ++++++++++++++
+ tools/launcher/core/src/apps.rs      | 25 +++++++++++++++++++++----
+ tools/launcher/core/src/bin/aot.rs   |  3 ++-
+ tools/launcher/core/src/placement.rs | 18 +++++++++++++++---
+ 4 files changed, 52 insertions(+), 8 deletions(-)
+
+diff --git a/tools/launcher/core/src/appcache.rs b/tools/launcher/core/src/appcache.rs
+index 0dd84db..caf8370 100644
+--- a/tools/launcher/core/src/appcache.rs
++++ b/tools/launcher/core/src/appcache.rs
+@@ -87,9 +87,23 @@ pub fn app_install(p: &Paths, cfg: &Config, apps: &[PathBuf], workers: usize) ->
+         })
+         .filter(|s| !s.is_empty())
+         .collect();
++    // simyard: rows an app already has were made for the bytes of an earlier install, and place_apps keeps a row
++    // whose size and whole-second mtime still match, with the code translated from those bytes. They go first, in a
++    // transaction of their own; the install below then places and translates what is there now. (installd gives
++    // every install a new container, so an app normally has no rows here and this costs one read of the table.)
++    if discover::read_placement(&p.placement()).iter().any(|r| apps.iter().any(|a| crate::placement::in_app(&r.key, a))) {
++        transact(p, cfg, Job::Drop(apps), vec![], workers)?;
++    }
+     transact(p, cfg, Job::Install(apps), only, workers)
+ }
+ 
++/// simyard: an install that does not translate (X86SIM_APP_AOT=0): the rows of `apps` and of copies they replaced
++/// go, so libarm64jit (placement_claim: path, size and whole-second mtime) can take no earlier build's translated
++/// code for theirs.
++pub fn app_drop(p: &Paths, cfg: &Config, apps: &[PathBuf], workers: usize) -> Result<String> {
++    transact(p, cfg, Job::Drop(apps), vec![], workers)
++}
++
+ /// Uninstall: drop the rows of apps that exist on no phone (`data`: the uninstalling phone's data dir).
+ pub fn app_prune(p: &Paths, cfg: &Config, data: Option<&Path>, workers: usize) -> Result<String> {
+     transact(p, cfg, Job::Prune(data), vec![], workers)
+diff --git a/tools/launcher/core/src/apps.rs b/tools/launcher/core/src/apps.rs
+index 07960ee..329acc4 100644
+--- a/tools/launcher/core/src/apps.rs
++++ b/tools/launcher/core/src/apps.rs
+@@ -64,6 +64,20 @@ fn aot_update(dev: &Path, jc: &Path, args: &[&std::ffi::OsStr]) -> Option<String
+     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).lines().last().unwrap_or_default().to_string())
+ }
+ 
++/// simyard: an install that is not translated (X86SIM_APP_AOT=0) still takes the app out of the placement table:
++/// the rows an earlier translated install of it left, at this path or at the copy this install replaced. Left in,
++/// they keep that build's code in every phone's image, and a build with the same path, size and whole-second
++/// mtime would run it. No app rows at all (no app was ever translated): nothing to do, and no x86sim-aot started.
++fn drop_app_rows(dev: &Path, inst: &Path) {
++    let Some(jc) = Dev::new(dev).sim_env("X86SIM_A64_JITCACHE_DIR").map(PathBuf::from) else { return };
++    if !std::fs::read_to_string(jc.join("placement.txt")).is_ok_and(|t| t.contains(" Containers/")) {
++        return;
++    }
++    if aot_update(dev, &jc, &["drop".as_ref(), inst.as_os_str()]).is_none() {
++        eprintln!("x86sim install: taking the app's earlier AOT rows out failed; placement and image unchanged");
++    }
++}
++
+ /// Installs a simulator .app on a running device: staged into its data dir (visible in Darling; installd copies it
+ /// again), installed by installd, then translated ahead of time (aot_update). Returns the answer lines.
+ fn install_app(dev: &Path, app: &Path) -> Result<String> {
+@@ -77,16 +91,19 @@ fn install_app(dev: &Path, app: &Path) -> Result<String> {
+     // host/openurl gives the Bridge 300 s for an install (bridge.m bridgeInstall): waiting less here reported "no
+     // answer in 120 s" for installs that were still running and then finished (a phone just booted, a busy host)
+     let answer = line_request(&data, &format!("install tmp/x86sim-install/{base}"), |l| l.starts_with("install ") && l.contains(&base), 330)?;
+-    let Some(jc) = app_aot_jc(dev) else { return Ok(answer) };
+     // the installed copy: the newest container holding it
+-    let Some(inst) = std::fs::read_dir(data.join("Containers/Bundle/Application"))?
++    let inst = std::fs::read_dir(data.join("Containers/Bundle/Application"))?
+         .flatten()
+         .map(|c| c.path().join(&base))
+         .filter(|p| p.exists())
+-        .max_by_key(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok())
+-    else {
++        .max_by_key(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok());
++    let Some(jc) = app_aot_jc(dev) else {
++        if let Some(inst) = inst {
++            drop_app_rows(dev, &inst);
++        }
+         return Ok(answer);
+     };
++    let Some(inst) = inst else { return Ok(answer) };
+     match aot_update(dev, &jc, &["install".as_ref(), inst.as_os_str()]) {
+         Some(l) => Ok(format!("{answer}\n{l}")),
+         None => {
+diff --git a/tools/launcher/core/src/bin/aot.rs b/tools/launcher/core/src/bin/aot.rs
+index 73e01f5..afbff71 100644
+--- a/tools/launcher/core/src/bin/aot.rs
++++ b/tools/launcher/core/src/bin/aot.rs
+@@ -201,7 +201,8 @@ fn run() -> Result<()> {
+             let msg = match sub.as_str() {
+                 "install" if !args.is_empty() => x86sim_core::appcache::app_install(&p, &cfg, &args.iter().map(PathBuf::from).collect::<Vec<_>>(), workers)?,
+                 "prune" => x86sim_core::appcache::app_prune(&p, &cfg, args.first().map(std::path::Path::new), workers)?,
+-                _ => bail!("app install APP... | app prune [DATA_DIR]"),
++                "drop" if !args.is_empty() => x86sim_core::appcache::app_drop(&p, &cfg, &args.iter().map(PathBuf::from).collect::<Vec<_>>(), workers)?,
++                _ => bail!("app install APP... | app prune [DATA_DIR] | app drop APP..."),
+             };
+             println!("{msg}");
+         }
+diff --git a/tools/launcher/core/src/placement.rs b/tools/launcher/core/src/placement.rs
+index 52c747c..4efec1e 100644
+--- a/tools/launcher/core/src/placement.rs
++++ b/tools/launcher/core/src/placement.rs
+@@ -129,6 +129,15 @@ pub enum Job<'a> {
+     Install(&'a [PathBuf]),
+     /// uninstall: drop the rows of files that exist on no phone (the uninstalling phone's data dir too)
+     Prune(Option<&'a Path>),
++    /// simyard: these installed .app dirs (or single Mach-O files) run untranslated from now on: their rows go,
++    /// whatever bytes they were made for (and stale rows, as in Prune)
++    Drop(&'a [PathBuf]),
++}
++
++/// simyard: whether the row `key` is a file of the installed app (or the single Mach-O) at `app`
++pub fn in_app(key: &str, app: &Path) -> bool {
++    let rp = crate::devlife::realpath(app);
++    key_of(&rp.to_string_lossy()).is_some_and(|k| key == k || key.strip_prefix(k).is_some_and(|r| r.starts_with('/')))
+ }
+ 
+ /// Edits `<dir>/placement.txt` for an app install / uninstall; `jc` is the jitcache dir (its build names the shipped
+@@ -138,6 +147,7 @@ pub fn place_apps(dir: &Path, jc: &Path, job: Job, say: &mut dyn FnMut(String))
+     let mut rows = read_placement(&path);
+     let root = crate::aot::repo_root();
+     let apps: &[PathBuf] = if let Job::Install(a) = job { a } else { &[] };
++    let dropped: &[PathBuf] = if let Job::Drop(a) = job { a } else { &[] };
+     // every phone's data dir: the jitcache dir is shared by every device of this runtime
+     let mut datas: BTreeSet<PathBuf> = std::fs::read_dir(root.join("var"))
+         .into_iter()
+@@ -146,7 +156,7 @@ pub fn place_apps(dir: &Path, jc: &Path, job: Job, say: &mut dyn FnMut(String))
+         .filter(|e| e.file_name().to_string_lossy().starts_with("device"))
+         .map(|e| e.path().join("data"))
+         .collect();
+-    for a in apps {
++    for a in apps.iter().chain(dropped) {
+         let rp = crate::devlife::realpath(a).to_string_lossy().into_owned();
+         if let Some(i) = rp.find("/Containers/") {
+             datas.insert(PathBuf::from(&rp[..i]));
+@@ -161,7 +171,9 @@ pub fn place_apps(dir: &Path, jc: &Path, job: Job, say: &mut dyn FnMut(String))
+             return true;
+         }
+         let files: Vec<PathBuf> = datas.iter().map(|d| d.join(&r.key)).filter(|p| p.is_file()).collect();
+-        let why = if files.is_empty() {
++        let why = if dropped.iter().any(|a| in_app(&r.key, a)) {
++            "untranslated"
++        } else if files.is_empty() {
+             "stale"
+         } else if files.iter().all(|p| vm_span(p, true).is_none()) {
+             "no-code"
+@@ -251,7 +263,7 @@ pub fn place_apps(dir: &Path, jc: &Path, job: Job, say: &mut dyn FnMut(String))
+         changed = true;
+     }
+     if !changed {
+-        say(format!("placeapp: nothing to {}", if matches!(job, Job::Prune(_)) { "prune" } else { "place" }));
++        say(format!("placeapp: nothing to {}", if matches!(job, Job::Install(_)) { "place" } else { "prune" }));
+         return Ok(false);
+     }
+     // rows stay in table order: existing ones keep their lines, new ones at the end
+-- 
+2.47.3
+

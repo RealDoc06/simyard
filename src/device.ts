@@ -6,6 +6,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 import { withoutIsland } from "./bridge.ts";
 import { build } from "./build.ts";
+import { install } from "./install.ts";
 import { listRuntimes, pick } from "./ls.ts";
 import { phoneName, release, take } from "./pool.ts";
 import { agentAction, deviceUrl, home, phones, record, run } from "./x86sim.ts";
@@ -382,17 +383,14 @@ export const commands = {
 			),
 	),
 	install: command(
-		"Install a local .app or .ipa. Returns x86Sim's installation result.",
-		{ ...target, path: z.string().regex(/\.(app|ipa)\/?$/i) },
-		async ({ phone, path }) =>
-			(
-				await run("x86sim", [
-					"--phone",
-					await phoneName(phone),
-					"install",
-					resolve(path),
-				])
-			).trim(),
+		"Install a local .app or .ipa. Returns x86Sim's installation result. translate also translates the app's own code ahead of time: the install takes minutes instead of seconds, so only for a large app that starts slowly without it. 'Install outcome unknown' means the phone never answered: install again, it checks first whether the build got installed.",
+		{
+			...target,
+			path: z.string().regex(/\.(app|ipa)\/?$/i),
+			translate: z.boolean().optional(),
+		},
+		async ({ phone, path, translate }) =>
+			install(await phoneName(phone), path, translate),
 	),
 	launch: command(
 		"Launch a bundle ID. Returns the settled screen.",
