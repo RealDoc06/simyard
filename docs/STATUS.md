@@ -1,7 +1,11 @@
 # Status
 
 ## Blocked / needs Doc
-Nothing blocks the work right now.
+**Your decision needed: who finishes the optimization.** Gemini 4 Neon ran out of Antigravity quota at 02:10
+on 2026-12-05 ("resets in 114 h", so about 2026-12-09 20:00). You asked for Neon to manage this part, so I did
+not hand it to another model. Choices: wait for the reset, raise the Antigravity limit, or let GPT Sol or
+Claude Opus continue from Neon's branch (`t3/simyard-round-2-optimization`, pushed, 4 commits, nothing lost).
+Everything else keeps going meanwhile.
 
 **Shared machine incident, 2026-12-04 23:42 to 2026-12-05 00:50.** Seven other T3 Code threads ("PQ ...", your
 other projects) ran Rust builds on devbox: about 20 GB in 30 minutes, free space from 21 GB to 0.16 GB, all
@@ -102,10 +106,19 @@ Doc's instruction on 2026-12-04: finish everything still open.
   - Fix 2, "the runtime disappeared": the runtime mounts and the shared GPU helper lived in the session that
     started them and died with it, leaving phones stuck in "starting". They now run in their own systemd user
     scope and survive the session. Checked with a throwaway session.
-- **Optimization, round 2 (Gemini 4 Neon), running alone on the machine.** Doc's goal: 100x fewer host
-  resources and light on disk. Each gain goes back in only with a passing live test: freeze released pool
-  phones (2, 12 and 30 minute thaws), idle CPU of a leased phone, install speed against launch and scroll
-  cost, phones at once against real memory, copy-on-write as default, cold boot.
+- **Optimization, round 2 (Gemini 4 Neon): stopped by quota, see above.** Done on its branch, not merged, not
+  yet reviewed: a repeatable benchmark script that rejects samples taken on a busy host, `simyard ls` no longer
+  counts templates, the leftover `sleep` process per boot is ended with the phone, and actions check input
+  readiness without a one second status call. In progress when it stopped: freezing released pool phones.
+  Not started: idle CPU, memory, install speed, copy-on-write by default, cold boot.
+  Clean baseline on `main` (iPhone 17 Pro, iOS 27.3 beta 2, quiet host), the numbers to beat:
+  - CPU at rest, share of one core: leased on the home screen 9.7%, leased inside the Counter app 30.8%,
+    released in the pool 20.2%.
+  - RAM: 1.5 to 1.8 GB for one phone including the shared GPU helper; a second phone already causes swap-in.
+  - Time: take from a warm pool 1.4 s, from a stopped pool 95 s, cold first boot 499 s, install 111 to 130 s,
+    launch 15 to 42 s, tap 2.5 to 3.1 s, recording 30 distinct frames per second at native size.
+  - Disk: 43 GB in total; each runtime 8.3 to 8.9 GB, each phone 1.9 GB, each template 1.5 GB, translation
+    cache 2.1 GB per runtime, Swift and SDK 9.3 GB.
 - **Fidelity (PR #16 merged).** Screenshots hide the Dynamic Island like Apple's `simctl`; Settings, General
   matches Apple at SSIM 0.999; method and numbers in [FIDELITY.md](FIDELITY.md). Still different from Apple's
   simulator, next after the optimization round (one agent with phones at a time):
