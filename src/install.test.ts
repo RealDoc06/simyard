@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import { sameBuild, unanswered } from "./install.ts";
+import { hostPath, sameBuild, unanswered } from "./install.ts";
 
 test("an install x86Sim stopped waiting for is not a failed one", () => {
 	expect(
@@ -37,4 +37,14 @@ test("an installed copy is this build only with the same bytes in every file", a
 	} finally {
 		await rm(dir, { recursive: true, force: true });
 	}
+});
+
+test("the phone's listing names an app by a file URL under the host's root", () => {
+	expect(
+		hostPath({
+			Bundle:
+				"file:///Volumes/SystemRoot/home/d/data/Containers/Bundle/Application/7D6B/My%20App.app/",
+		}),
+	).toBe("/home/d/data/Containers/Bundle/Application/7D6B/My App.app/");
+	expect(hostPath({})).toBeUndefined();
 });

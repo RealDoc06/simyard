@@ -450,3 +450,22 @@ between installs.
   minutes, until the phone was stopped.
 - What is left is about 10 s of 2 to 5 s hand-offs between CoreSimulatorBridge, installcoordinationd, installd
   and LaunchServices, and it stretches badly when the disk is busy.
+
+After review (same day):
+
+- The switch is on the install command only, so a release or an uninstall still cleans up what a translated
+  install left, and patch 0043 makes a plain install take the app's earlier translation out of the table. Checked
+  live: `install --translate` (540 s, load 15, one app row, image `e995110f...`), then a plain install of a build
+  with one function changed, same file size, mtime forced equal (150 s, load 23): no app row left, image renamed
+  to `fe2a0001...`, the installed copy identical to the changed build, and one tap shows "Count: 2" (the changed
+  build adds 2).
+- installd gives every install a new container and a new mtime, so a table row never names the new copy by
+  path. The row removal is what makes that independent of installd's habits.
+- x86Sim stops waiting for the phone after 300 s, and the phone has finished an install after that. `install`
+  now checks the phone's own app list against the files it was given and reports "Install outcome unknown" when
+  the build is not there 120 s later; the next install of that app checks again before it installs anything. Not
+  seen live yet: it needs an install slower than 300 s, which the lab did not produce again.
+- `scripts/bench-speed.ts` dropped `--translate` before; it forwards it now and times each install with its two
+  launches. The translation rows above came from a shell loop that passed the flag itself.
+- Not verified: two phones installing at once and both succeeding (one of two timed out at 301.6 s in review), an
+  app of production size, an app extension being activated.
