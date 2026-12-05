@@ -1,0 +1,55 @@
+start 16:54:04 load 9.67
+== 16:54:04 load=9.67 home=10845175808 phones=526061568 0 before any phone
+4096	/home/doc/sy/t/x86sim/cache
+8922263552	/home/doc/sy/t/x86sim/data/runtimes/ios-27.3-24C5049d-arm64
+245612544	/home/doc/sy/t/tools
+4825088	/home/doc/sy/t/src
+286580736	/home/doc/sy/t/x86sim/x86sim-0.10.2-x86_64.AppImage
+1316151296	/home/doc/sy/t/x86sim/data/app
+67457024	/home/doc/sy/t/phones.img
+== 16:54:32 load=10.24 home=10845171712 phones=526061568 1 take a (first take on this runtime: translation, template first boot, clone, boot)
+simyard: Command failed: flock --close /home/doc/sy/t/pool/take.lock /home/doc/.local/share/fnm/node-versions/v26.13.0/installation/bin/node /home/doc/wt/c/src/pool.ts {"phone":"a"}
+x86sim x86sim pool up 1 --model iPhone 17 Pro --os 24C5049d --pool sbf0917a --json failed: pool: preparing sbf0917a-template: first boot (once; its clones skip it)
+x86sim pool: device-a64-sbf0917a-template: no home screen after 1200 s
+
+
+real	20m25.727s
+user	0m3.501s
+sys	0m11.510s
+== 17:14:58 load=36.38 home=11856400384 phones=689446912 1 done
+841338880	/home/doc/sy/t/x86sim/cache
+12288	/home/doc/sy/t/x86sim/data/runtimes/geo-seed
+8926367744	/home/doc/sy/t/x86sim/data/runtimes/ios-27.3-24C5049d-arm64
+245612544	/home/doc/sy/t/tools
+4825088	/home/doc/sy/t/src
+286580736	/home/doc/sy/t/x86sim/x86sim-0.10.2-x86_64.AppImage
+1316151296	/home/doc/sy/t/x86sim/data/app
+230150144	/home/doc/sy/t/phones.img
+162332672	/home/doc/sy/t/x86sim/data/var/device-a64-sbf0917a-template
+4096	/home/doc/sy/t/x86sim/data/var/pool
+== 17:16:41 load=19.22 home=11856310272 phones=689299456 2 take b
+simyard: Command failed: flock --close /home/doc/sy/t/pool/take.lock /home/doc/.local/share/fnm/node-versions/v26.13.0/installation/bin/node /home/doc/wt/c/src/pool.ts {"phone":"b"}
+x86sim x86sim pool up 1 --model iPhone 17 Pro --os 24C5049d --pool sbf0917a --json failed: pool: preparing sbf0917a-template: first boot (once; its clones skip it)
+x86sim pool: device-a64-sbf0917a-template: no home screen after 1200 s
+
+
+real	20m40.235s
+user	0m2.904s
+sys	0m6.722s
+== 17:37:21 load=27.89 home=11862773760 phones=689872896 2 done
+Terminated
+
+real	43m40.524s
+user	0m6.619s
+sys	0m19.109s
+exit 143 at 17:37:44
+847306752	/home/doc/sy/t/x86sim/cache
+12288	/home/doc/sy/t/x86sim/data/runtimes/geo-seed
+8926367744	/home/doc/sy/t/x86sim/data/runtimes/ios-27.3-24C5049d-arm64
+245612544	/home/doc/sy/t/tools
+4825088	/home/doc/sy/t/src
+286580736	/home/doc/sy/t/x86sim/x86sim-0.10.2-x86_64.AppImage
+1316151296	/home/doc/sy/t/x86sim/data/app
+230641664	/home/doc/sy/t/phones.img
+162811904	/home/doc/sy/t/x86sim/data/var/device-a64-sbf0917a-template
+4096	/home/doc/sy/t/x86sim/data/var/pool

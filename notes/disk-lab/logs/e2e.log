@@ -1,0 +1,13 @@
+start 23:10:12 load 4.47
+== 23:10:12 try 1 load=4.47
+$ vitest run src/device.e2e.test.ts
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.1.2 [39m[90m/home/doc/wt/d[39m
+
+Terminated
+
+real	0m44.413s
+user	0m0.004s
+sys	0m0.001s
+exit 143 at 23:10:56
+[ELIFECYCLE] Command failed with signal SIGTERM.

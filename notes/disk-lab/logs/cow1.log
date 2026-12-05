@@ -1,0 +1,57 @@
+start 14:58:05 load 16.60
+== 14:58:05 load=16.60 A1 take a: boots the existing full-copy member
+{
+  "phone": "s80d8f76-1",
+  "expires": 1796484839
+}
+== 15:04:00 load=31.65 A2 take b: new member, full copy (X86SIM_POOL_OVERLAY=0)
+simyard: Command failed: flock --close /home/doc/sy/c/pool/take.lock /home/doc/.local/share/fnm/node-versions/v26.13.0/installation/bin/node /home/doc/wt/c/src/pool.ts {"phone":"b"}
+x86sim x86sim pool up 2 --model iPhone 17 Pro --os 24C5049d --pool s80d8f76 --json failed: x86sim pool: repath s80d8f76-2: 2 file(s) still have the template's paths: Containers/Data/PluginKitPlugin/87307DD7-2705-4A64-9CEF-051BB081B88B/SystemData/com.apple.chrono/timelines/today/systemSmall--3270473718301326798--164.33w-164.33h-27.94r-1VTNgEwDUstZ1uS6fX0#4whja22jdasM+9uwBap5KvY=.chrono-timeline, Containers/Data/PluginKitPlugin/87307DD7-2705-4A64-9CEF-051BB081B88B/SystemData/com.apple.chrono/timelines/today/systemExtraLargePortrait--3270473718301326798--349.67w-565.67h-27.94r-1VTNgEwDUstZ1uS6fX0#4whja22jdasM+9uwBap5KvY=.chrono-timeline
+
+
+real	11m24.077s
+user	0m2.009s
+sys	0m5.645s
+    1761701888  device-a64-s80d8f76-1/data
+    1762430976  device-a64-s80d8f76-1 (all, one file system)
+    1589829632  device-a64-s80d8f76-template/data
+    1590558720  device-a64-s80d8f76-template (all, one file system)
+3
+== 15:15:37 load=4.19 B release b with erase: re-cloned copy-on-write (default)
+x86sim x86sim pool release s80d8f76-2 --reset erase --pool s80d8f76 failed: x86sim pool: no device "s80d8f76-2"
+
+real	0m0.440s
+user	0m0.506s
+sys	0m0.039s
+TIMEOUT waiting for s80d8f76-2
+== 15:31:57 load=43.42 B done
+     473935872  device-a64-s80d8f76-template/data
+     471703552  device-a64-s80d8f76-template (all, one file system)
+3
+== 15:32:14 load=37.23 C1 take b again (warm, copy-on-write member)
+simyard: Command failed: flock --close /home/doc/sy/c/pool/take.lock /home/doc/.local/share/fnm/node-versions/v26.13.0/installation/bin/node /home/doc/wt/c/src/pool.ts {"phone":"b"}
+x86sim x86sim pool up 1 --model iPhone 17 Pro --os 24C5049d --pool s80d8f76 --json failed: x86sim pool: x86sim share pool template: stop the device first: it is running, starting or stopping (as simctl: Unable to share pool template in current state: Booted)
+
+
+real	9m1.486s
+user	0m1.238s
+sys	0m0.262s
+== 15:41:15 load=33.81 C2 take c: new member, copy-on-write (default)
+simyard: Command failed: flock --close /home/doc/sy/c/pool/take.lock /home/doc/.local/share/fnm/node-versions/v26.13.0/installation/bin/node /home/doc/wt/c/src/pool.ts {"phone":"c"}
+x86sim x86sim pool up 1 --model iPhone 17 Pro --os 24C5049d --pool s80d8f76 --json failed: x86sim pool: x86sim share pool template: stop the device first: it is running, starting or stopping (as simctl: Unable to share pool template in current state: Booted)
+
+
+real	0m1.125s
+user	0m1.144s
+sys	0m0.236s
+     502325248  device-a64-s80d8f76-template/data
+     503054336  device-a64-s80d8f76-template (all, one file system)
+3
+pool s80d8f76 (iPhone 17 Pro, template s80d8f76-template): 0 members, 0 free and ready
+memory: 17552 MB available, ~1500 MB per device: room for 9 more; KSM off (x86sim pool ksm on); clones: full copy
+== 15:45:00 load=12.02 end
+
+real	46m54.930s
+user	1m0.473s
+sys	0m39.035s
+exit 0 at 15:45:00

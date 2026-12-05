@@ -1,0 +1,37 @@
+start 14:30:32 load 12.67
+simyard: Command failed: flock --close /home/doc/sy/c/pool/take.lock /home/doc/.local/share/fnm/node-versions/v26.13.0/installation/bin/node /home/doc/wt/c/src/pool.ts {"phone":"t1"}
+x86sim x86sim pool take --holder simyard:t1 --wait 60 --pool s80d8f76 --json failed: x86sim pool: no free device in pool s80d8f76 (1 members: 0 leased, 1 resetting, 0 not booted)
+
+{
+  "phone": "s80d8f76-1",
+  "expires": 1796482928
+}
++ date +%T
+14:32:08
++ /home/doc/wt/sy.sh install --phone t1 --path /home/doc/apps/Counter.app
+install /Volumes/SystemRoot/home/doc/sy/c/x86sim/data/var/device-a64-s80d8f76-1/data/tmp/x86sim-install/Counter.app (dev.simyard.Counter): ok
+image a874d6e0171c34a2888d655843bbc398-5343280e00060047.aot (276 MB code, 821 chunks, 1338935 blocks)
++ /home/doc/wt/sy.sh launch --phone t1 --bundle dev.simyard.Counter
+device s80d8f76-1 · 402x874 pt · front dev.simyard.Counter
+app dev.simyard.Counter:
+@e9 button "Count: 0" id=counter (201,194)
+@e10 textfield "Type here" id=input (201,246)
+@e11 text "Echo: " id=echo (201,298)
+@e12 text "Row 1" id=row-1 (201,408)
+@e13 text "Row 2" id=row-2 (201,460)
+@e14 text "Row 3" id=row-3 (201,512)
+@e15 text "Row 4" id=row-4 (201,564)
+@e16 text "Row 5" id=row-5 (201,616)
+@e17 text "Row 6" id=row-6 (201,668)
+@e18 text "Row 7" id=row-7 (201,720)
+@e19 text "Row 8" id=row-8 (201,772)
+@e20 text "Row 9" id=row-9 (201,824)
+@e21 text "Row 10" id=row-10 (201,862)
+@e22 heading "Rows" (201,362)
+@e23 heading "Counter" (80,140)
+status bar: 2:39 PM | Cellular: No signal | SSID, 3 of 3 Wi-Fi bars | 100% battery power: Not charging
+
+real	9m26.517s
+user	0m6.470s
+sys	0m4.712s
+exit 0 at 14:39:59

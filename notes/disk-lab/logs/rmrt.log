@@ -1,0 +1,8 @@
+start 21:57:02 load 21.80
+fusermount3: failed to unmount /home/doc/sy/t/x86sim/data/runtimes/ios-27.3-24C5049d-arm64/apfs: Device or resource busy
+simyard: scripts/runtime.sh rm 24C5049d failed
+
+real	1m31.363s
+user	0m0.832s
+sys	0m0.842s
+exit 1 at 21:58:33

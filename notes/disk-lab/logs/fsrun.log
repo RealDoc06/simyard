@@ -1,0 +1,59 @@
+template untouched
+11,15c11
+<  "dir_nlink": [
+<   true,
+<   3,
+<   3
+<  ],
+---
+>  "dir_nlink": "E:ENOENT",
+43c39
+<   1600000000123456789,
+---
+>   1796475509366229387,
+54c50
+<  "o_tmpfile_linkat": "E:EXDEV",
+---
+>  "o_tmpfile_linkat": "E:ENOTSUP",
+60,67c56
+<  "readdir": [
+<   301,
+<   251,
+<   250,
+<   [
+<    "sub"
+<   ]
+<  ],
+---
+>  "readdir": "E:ENOENT",
+80,81c69,70
+<    "NEW1",
+<    "NEW2"
+---
+>    "e\nst",
+>    "stal"
+86c75
+<   "APPENDED"
+---
+>   "\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000"
+98,104c87
+<  "rename_file_and_dir": [
+<   false,
+<   "9f432e90de83f7e7",
+<   301,
+<   false,
+<   "x"
+<  ],
+---
+>  "rename_file_and_dir": "E:EXDEV",
+115,116c98,99
+<   33554432,
+<   true
+---
+>   0,
+>   false
+138c121
+<   0,
+---
+>   1,
+finished

@@ -1,0 +1,11 @@
+12:37:59
+simyard: Command failed: flock --close /home/doc/sy/c/pool/take.lock /home/doc/.local/share/fnm/node-versions/v26.13.0/installation/bin/node /home/doc/wt/c/src/pool.ts {"phone":"ipad","model":"iPad Pro 11-inch (M5)"}
+x86sim x86sim pool up 1 --model iPad Pro 11-inch (M5) --os 24C5049d --pool s90402c8 --json failed: pool: preparing s90402c8-template: first boot (once; its clones skip it)
+x86sim boot: keeping mtlvk (pid 147757): 2 other phone(s) render through it
+x86sim pool: device-a64-s90402c8-template: no home screen after 1200 s
+
+
+real	20m32.688s
+user	0m4.903s
+sys	0m19.643s
+12:58:32

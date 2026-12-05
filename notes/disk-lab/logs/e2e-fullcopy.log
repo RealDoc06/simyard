@@ -1,0 +1,51 @@
+start 14:41:06 load 22.44
+$ vitest run src/device.e2e.test.ts
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.1.2 [39m[90m/home/doc/wt/c[39m
+
+[90mstdout[2m | src/device.e2e.test.ts[2m > [22m[2mtake, drive, record and return a real phone
+[22m[39mCold take (s) [33m379.221381055[39m
+
+[90mstdout[2m | src/device.e2e.test.ts[2m > [22m[2mtake, drive, record and return a real phone
+[22m[39mWarm take (s) [33m12.026031750999973[39m
+
+[90mstdout[2m | src/device.e2e.test.ts[2m > [22m[2mtake, drive, record and return a real phone
+[22m[39mLaunch and snapshot (s) [33m40.15726941499999[39m
+
+ [31m❯[39m src/device.e2e.test.ts [2m([22m[2m1 test[22m[2m | [22m[31m1 failed[39m[2m)[22m[33m 991100[2mms[22m[39m
+[31m   [31m×[31m take, drive, record and return a real phone[39m[33m 991098[2mms[22m[39m
+
+[31m⎯⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Tests 1 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+
+[41m[1m FAIL [22m[49m src/device.e2e.test.ts[2m > [22mtake, drive, record and return a real phone
+[31m[1mAssertionError[22m: [{"type":"text","text":"cannot type: no focused text field (tap one first, or pass target)"}]: expected true to be falsy[39m
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[32m- false[39m
+[31m+ true[39m
+
+[36m [2m❯[22m tool src/device.e2e.test.ts:[2m120:59[22m[39m
+    [90m118|[39m     { timeout[33m:[39m [34m10[39m [33m*[39m [34m60[39m [33m*[39m [34m1000[39m }[33m,[39m
+    [90m119|[39m    )[33m;[39m
+    [90m120|[39m    [34mexpect[39m(result[33m.[39misError[33m,[39m [33mJSON[39m[33m.[39m[34mstringify[39m(result[33m.[39mcontent))[33m.[39m[34mtoBeFalsy[39m()[33m;[39m
+    [90m   |[39m                                                           [31m^[39m
+    [90m121|[39m    [35mreturn[39m z
+    [90m122|[39m     [33m.[39m[34mobject[39m({ content[33m:[39m z[33m.[39m[34mtuple[39m([z[33m.[39m[34mobject[39m({ text[33m:[39m z[33m.[39m[34mstring[39m() })]) })
+[90m [2m❯[22m src/device.e2e.test.ts:[2m146:12[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯[22m[39m
+
+
+[2m Test Files [22m [1m[31m1 failed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[31m1 failed[39m[22m[90m (1)[39m
+[2m   Start at [22m 14:41:06
+[2m   Duration [22m 994.99s[2m (tests 100%)[22m
+
+[ELIFECYCLE] Test failed. See above for more details.
+
+real	16m35.600s
+user	0m12.187s
+sys	0m12.106s
+exit 1 at 14:57:41

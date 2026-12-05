@@ -1,0 +1,86 @@
+start 19:35:54 load 1.20
+== 19:35:54 load=1.20 home=12103684096 phones=818446336 img=359378944 take a, try 1
+simyard: Command failed: flock --close /home/doc/sy/t/pool/take.lock /home/doc/.local/share/fnm/node-versions/v26.13.0/installation/bin/node /home/doc/wt/c/src/pool.ts {"phone":"a"}
+x86sim x86sim pool up 1 --model iPhone 17 Pro --os 24C5049d --pool sbf0917a --json failed: pool: preparing sbf0917a-template: first boot (once; its clones skip it)
+x86sim pool: device-a64-sbf0917a-template: no home screen after 1200 s
+
+
+real	20m9.669s
+user	0m3.600s
+sys	0m17.408s
+== 19:56:04 load=23.39 home=12272472064 phones=965193728 img=500981760 take a, try 2
+simyard: Command failed: flock --close /home/doc/sy/t/pool/take.lock /home/doc/.local/share/fnm/node-versions/v26.13.0/installation/bin/node /home/doc/wt/c/src/pool.ts {"phone":"a"}
+x86sim x86sim pool up 1 --model iPhone 17 Pro --os 24C5049d --pool sbf0917a --json failed: pool: preparing sbf0917a-template: first boot (once; its clones skip it)
+x86sim pool: device-a64-sbf0917a-template: no home screen after 1200 s
+
+
+real	20m15.762s
+user	0m3.367s
+sys	0m13.315s
+== 20:16:20 load=22.34 home=12829495296 phones=1066389504 img=604389376 take a, try 3
+simyard: Command failed: flock --close /home/doc/sy/t/pool/take.lock /home/doc/.local/share/fnm/node-versions/v26.13.0/installation/bin/node /home/doc/wt/c/src/pool.ts {"phone":"a"}
+x86sim x86sim pool up 1 --model iPhone 17 Pro --os 24C5049d --pool sbf0917a --json failed: pool: preparing sbf0917a-template: first boot (once; its clones skip it)
+pool: sbf0917a-1: cloned from sbf0917a-template in 86.0 s (reflink)
+pool: booting sbf0917a-1 (16998 MB available, ~1500 MB per device)
+x86sim pool: device-a64-sbf0917a-1: no home screen after 900 s
+
+
+real	31m56.670s
+user	0m5.633s
+sys	0m27.431s
+== 20:48:16 load=24.36 home=12840550400 phones=1106821120 img=641294336 take a, try 4
+simyard: Command failed: flock --close /home/doc/sy/t/pool/take.lock /home/doc/.local/share/fnm/node-versions/v26.13.0/installation/bin/node /home/doc/wt/c/src/pool.ts {"phone":"a"}
+x86sim x86sim pool up 1 --model iPhone 17 Pro --os 24C5049d --pool sbf0917a --json failed: x86sim pool: device-a64-sbf0917a-1: no home screen after 900 s
+
+
+real	15m25.906s
+user	0m3.366s
+sys	0m13.450s
+550961152	/home/doc/sy/t/x86sim/data/var/device-a64-sbf0917a-1
+533581824	/home/doc/sy/t/x86sim/data/var/device-a64-sbf0917a-template
+8192	/home/doc/sy/t/x86sim/data/var/pool
+du: cannot read directory '/home/doc/sy/t/x86sim/cache/a64prefix-sbf0917a-1.workdir/private/work': Permission denied
+du: cannot read directory '/home/doc/sy/t/x86sim/cache/a64testprefix.workdir/private/work': Permission denied
+du: cannot read directory '/home/doc/sy/t/x86sim/cache/a64prefix-sbf0917a-template.workdir/private/work': Permission denied
+1402675200	/home/doc/sy/t/x86sim/cache
+== 21:10:56 load=37.67 home=12933677056 phones=1169289216 img=703324160 take b, try 1
+{
+  "phone": "sbf0917a-1",
+  "expires": 1796506870
+}
+
+real	0m14.120s
+user	0m1.495s
+sys	0m0.539s
+== 21:11:10 load=37.88 home=12947480576 phones=1171439616 img=717103104 b taken
+570396672	/home/doc/sy/t/x86sim/data/var/device-a64-sbf0917a-1
+533581824	/home/doc/sy/t/x86sim/data/var/device-a64-sbf0917a-template
+du: cannot read directory '/home/doc/sy/t/x86sim/cache/a64prefix-sbf0917a-1.workdir/private/work': Permission denied
+du: cannot read directory '/home/doc/sy/t/x86sim/cache/a64testprefix.workdir/private/work': Permission denied
+du: cannot read directory '/home/doc/sy/t/x86sim/cache/a64prefix-sbf0917a-template.workdir/private/work': Permission denied
+1402728448	/home/doc/sy/t/x86sim/cache
+pool pool (no model yet): 0 members, 0 free and ready
+memory: 14404 MB available, ~1500 MB per device: room for 7 more; KSM off (x86sim pool ksm on); clones: reflink
+== 21:16:12 load=28.02 home=12985462784 phones=1210298368 img=723824640 after 5 more minutes
+== 21:21:12 load=38.73 home=13067898880 phones=1254334464 img=796667904 after 10 more minutes
+== 21:26:13 load=34.83 home=13077540864 phones=1267679232 img=801927168 after 15 more minutes
+== 21:31:13 load=28.57 home=13118115840 phones=1304309760 img=840617984 after 20 more minutes
+== 21:36:13 load=26.83 home=13124923392 phones=1313091584 img=846798848 after 25 more minutes
+== 21:41:13 load=22.53 home=13514878976 phones=2140340224 img=1236033536 after 30 more minutes
+1530417152	/home/doc/sy/t/x86sim/data/var/device-a64-sbf0917a-1
+533581824	/home/doc/sy/t/x86sim/data/var/device-a64-sbf0917a-template
+du: cannot read directory '/home/doc/sy/t/x86sim/cache/a64prefix-sbf0917a-1.workdir/private/work': Permission denied
+du: cannot read directory '/home/doc/sy/t/x86sim/cache/a64testprefix.workdir/private/work': Permission denied
+du: cannot read directory '/home/doc/sy/t/x86sim/cache/a64prefix-sbf0917a-template.workdir/private/work': Permission denied
+1444376576	/home/doc/sy/t/x86sim/cache
+RUNTIME          BUILD     STATE      DEVICES  PROCS  RAM
+iOS 27.3 beta 2  24C5049d  running    2        86     3.8 GB
+iOS 27.2         24B8117   available  -        -      -
+iOS 26.5         23F77     available  -        -      -
+iOS 18.6         22G86     available  -        -      -
+== 21:41:31 load=23.98 home=13656211456 phones=2140606464 img=1378123776 end
+
+real	125m36.890s
+user	0m19.752s
+sys	1m13.709s
+exit 0 at 21:41:31

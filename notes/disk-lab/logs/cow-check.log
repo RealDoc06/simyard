@@ -1,0 +1,711 @@
+accepted: o_tmpfile_linkat (FUSE has no O_TMPFILE, a Linux-only flag that code built for iOS cannot ask for)
+accepted: sparse_seek_data_hole (holes are not reported, so a sparse file reads as all data: valid, and nothing is lost)
+copy-on-write matches a full copy in 42 checks
+exit 0
+== stock
+accepted: o_tmpfile_linkat (FUSE has no O_TMPFILE, a Linux-only flag that code built for iOS cannot ask for)
+accepted: sparse_seek_data_hole (holes are not reported, so a sparse file reads as all data: valid, and nothing is lost)
+dir_exchange: full copy answered ['ok', 'ok', ['mv/newd/c1', 'mv/newd/c2'], ['mv/c/n'], ['mv/d1/s/', 'mv/d1/s/t'], ['mv/d2/one'], 'mv/d2/s/t'], copy-on-write 'E:ENOENT'
+dir_nlink: full copy answered [True, 3, 3], copy-on-write 'E:ENOENT'
+dir_rename_then_recreate: full copy answered [[], ['mv/b2/h']], copy-on-write 'E:EXDEV'
+dir_rename_there_and_back: full copy answered [['mv/a/f2'], False, 'mv/a/f2\n'], copy-on-write 'E:EXDEV'
+dir_renamed_into_template_dir: full copy answered [['mv/kept/e/', 'mv/kept/e/e1', 'mv/kept/k'], False, False], copy-on-write 'E:EXDEV'
+file_exchange_then_unlink: full copy answered ['ok', ['mv/file2', 'newg'], False, False], copy-on-write ['ok', ['mv/file2', 'newg'], False, True]
+file_renamed_over_template_file_then_unlinked: full copy answered ['newf', False, False], copy-on-write ['newf', True, False]
+readdir: full copy answered [301, 251, 250, ['sub']], copy-on-write 'E:ENOENT'
+reader_follows_renamed_dir: full copy answered ['WROTE', ['mv/opened/o']], copy-on-write 'E:EXDEV'
+reader_opened_before_first_write: full copy answered {'after_trunc': [10, 10], 'before': 'e\nst', 'cached': ['NEW1', 'NEW2'], 'size': 120000, 'uncached': ['NEW1', 'NEW2']}, copy-on-write {'after_trunc': [10, 10], 'before': 'e\nst', 'cached': ['NEW1', 'NEW2'], 'size': 120000, 'uncached': ['e\nst', 'stal']}
+reader_sees_append_by_other_process: full copy answered [220008, 'APPENDED'], copy-on-write [220008, '\x00\x00\x00\x00\x00\x00\x00\x00']
+rename_file_and_dir: full copy answered [False, '9f432e90de83f7e7', 301, False, 'x'], copy-on-write 'E:EXDEV'
+write_after_unlink: full copy answered ['still', 0, False], copy-on-write ['still', 1, False]
+files left behind: ./dir 0o40775  
+files left behind: ./dir/f000 0o100664 1 5feceb66ffc86f38
+files left behind: ./dir/f001 0o100664 1 6b86b273ff34fce1
+files left behind: ./dir/f002 0o100664 1 d4735e3a265e16ee
+files left behind: ./dir/f003 0o100664 1 4e07408562bedb8b
+files left behind: ./dir/f004 0o100664 1 4b227777d4dd1fc6
+files left behind: ./dir/f005 0o100664 1 ef2d127de37b942b
+files left behind: ./dir/f006 0o100664 1 e7f6c011776e8db7
+files left behind: ./dir/f007 0o100664 1 7902699be42c8a8e
+files left behind: ./dir/f008 0o100664 1 2c624232cdd22177
+files left behind: ./dir/f009 0o100664 1 19581e27de7ced00
+files left behind: ./dir/f010 0o100664 2 4a44dc15364204a8
+files left behind: ./dir/f011 0o100664 2 4fc82b26aecb47d2
+files left behind: ./dir/f012 0o100664 2 6b51d431df5d7f14
+files left behind: ./dir/f013 0o100664 2 3fdba35f04dc8c46
+files left behind: ./dir/f014 0o100664 2 8527a891e2241369
+files left behind: ./dir/f015 0o100664 2 e629fa6598d73276
+files left behind: ./dir/f016 0o100664 2 b17ef6d19c7a5b1e
+files left behind: ./dir/f017 0o100664 2 4523540f1504cd17
+files left behind: ./dir/f018 0o100664 2 4ec9599fc203d176
+files left behind: ./dir/f019 0o100664 2 9400f1b21cb527d7
+files left behind: ./dir/f020 0o100664 2 f5ca38f748a1d6ea
+files left behind: ./dir/f021 0o100664 2 6f4b6612125fb3a0
+files left behind: ./dir/f022 0o100664 2 785f3ec7eb32f30b
+files left behind: ./dir/f023 0o100664 2 535fa30d7e25dd8a
+files left behind: ./dir/f024 0o100664 2 c2356069e9d1e79c
+files left behind: ./dir/f025 0o100664 2 b7a56873cd771f2c
+files left behind: ./dir/f026 0o100664 2 5f9c4ab08cac7457
+files left behind: ./dir/f027 0o100664 2 670671cd97404156
+files left behind: ./dir/f028 0o100664 2 59e19706d51d39f6
+files left behind: ./dir/f029 0o100664 2 35135aaa6cc23891
+files left behind: ./dir/f030 0o100664 2 624b60c58c9d8bfb
+files left behind: ./dir/f031 0o100664 2 eb1e33e8a81b697b
+files left behind: ./dir/f032 0o100664 2 e29c9c180c6279b0
+files left behind: ./dir/f033 0o100664 2 c6f3ac57944a5314
+files left behind: ./dir/f034 0o100664 2 86e5014965866131
+files left behind: ./dir/f035 0o100664 2 9f14025af0065b30
+files left behind: ./dir/f036 0o100664 2 76a50887d8f1c2e9
+files left behind: ./dir/f037 0o100664 2 7a61b53701befdae
+files left behind: ./dir/f038 0o100664 2 aea92132c4cbeb26
+files left behind: ./dir/f039 0o100664 2 0b918943df0962bc
+files left behind: ./dir/f040 0o100664 2 d59eced1ded07f84
+files left behind: ./dir/f041 0o100664 2 3d914f9348c9cc0f
+files left behind: ./dir/f042 0o100664 2 73475cb40a568e8d
+files left behind: ./dir/f043 0o100664 2 44cb730c420480a0
+files left behind: ./dir/f044 0o100664 2 71ee45a3c0db9a98
+files left behind: ./dir/f045 0o100664 2 811786ad1ae74adf
+files left behind: ./dir/f046 0o100664 2 25fc0e7096fc6537
+files left behind: ./dir/f047 0o100664 2 31489056e0916d59
+files left behind: ./dir/f048 0o100664 2 98010bd9270f9b10
+files left behind: ./dir/f049 0o100664 2 0e17daca5f3e175f
+files left behind: ./dir/f050 0o100664 2 1a6562590ef19d10
+files left behind: ./dir/f051 0o100664 2 031b4af5197ec30a
+files left behind: ./dir/f052 0o100664 2 41cfc0d1f2d127b0
+files left behind: ./dir/f053 0o100664 2 2858dcd1057d3eae
+files left behind: ./dir/f054 0o100664 2 2fca346db6561871
+files left behind: ./dir/f055 0o100664 2 02d20bbd7e394ad5
+files left behind: ./dir/f056 0o100664 2 7688b6ef52555962
+files left behind: ./dir/f057 0o100664 2 c837649cce43f272
+files left behind: ./dir/f058 0o100664 2 6208ef0f7750c111
+files left behind: ./dir/f059 0o100664 2 3e1e967e9b793e90
+files left behind: ./dir/f060 0o100664 2 39fa9ec190eee7b6
+files left behind: ./dir/f061 0o100664 2 d029fa3a95e174a1
+files left behind: ./dir/f062 0o100664 2 81b8a03f97e8787c
+files left behind: ./dir/f063 0o100664 2 da4ea2a5506f2693
+files left behind: ./dir/f064 0o100664 2 a68b412c4282555f
+files left behind: ./dir/f065 0o100664 2 108c995b953c8a35
+files left behind: ./dir/f066 0o100664 2 3ada92f28b4ceda3
+files left behind: ./dir/f067 0o100664 2 49d180ecf5613281
+files left behind: ./dir/f068 0o100664 2 a21855da08cb102d
+files left behind: ./dir/f069 0o100664 2 c75cb66ae28d8ebc
+files left behind: ./dir/f070 0o100664 2 ff5a1ae012afa5d4
+files left behind: ./dir/f071 0o100664 2 7f2253d7e228b22a
+files left behind: ./dir/f072 0o100664 2 8722616204217edd
+files left behind: ./dir/f073 0o100664 2 96061e92f58e4bdc
+files left behind: ./dir/f074 0o100664 2 eb624dbe56eb6620
+files left behind: ./dir/f075 0o100664 2 f369cb89fc627e66
+files left behind: ./dir/f076 0o100664 2 f74efabef12ea619
+files left behind: ./dir/f077 0o100664 2 a88a7902cb4ef697
+files left behind: ./dir/f078 0o100664 2 349c41201b62db85
+files left behind: ./dir/f079 0o100664 2 98a3ab7c340e8a03
+files left behind: ./dir/f080 0o100664 2 48449a14a4ff7d79
+files left behind: ./dir/f081 0o100664 2 5316ca1c5ddca8e6
+files left behind: ./dir/f082 0o100664 2 a46e37632fa6ca51
+files left behind: ./dir/f083 0o100664 2 bbb965ab0c80d653
+files left behind: ./dir/f084 0o100664 2 44c8031cb036a735
+files left behind: ./dir/f085 0o100664 2 b4944c6ff08dc6f4
+files left behind: ./dir/f086 0o100664 2 434c9b5ae514646b
+files left behind: ./dir/f087 0o100664 2 bdd2d3af3a5a1213
+files left behind: ./dir/f088 0o100664 2 8b940be7fb78aaa6
+files left behind: ./dir/f089 0o100664 2 cd70bea023f752a0
+files left behind: ./dir/f090 0o100664 2 69f59c273b6e669a
+files left behind: ./dir/f091 0o100664 2 1da51b8d8ff98f6a
+files left behind: ./dir/f092 0o100664 2 8241649609f88ccd
+files left behind: ./dir/f093 0o100664 2 6e4001871c0cf27c
+files left behind: ./dir/f094 0o100664 2 e3d6c4d4599e0088
+files left behind: ./dir/f095 0o100664 2 ad48ff99415b2f00
+files left behind: ./dir/f096 0o100664 2 7b1a278f5abe8e9d
+files left behind: ./dir/f097 0o100664 2 d6d824abba4afde8
+files left behind: ./dir/f098 0o100664 2 29db0c6782dbd500
+files left behind: ./dir/f099 0o100664 2 8c1f1046219ddd21
+files left behind: ./dir/f100 0o100664 3 ad57366865126e55
+files left behind: ./dir/f101 0o100664 3 16dc368a89b428b2
+files left behind: ./dir/f102 0o100664 3 37834f2f25762f23
+files left behind: ./dir/f103 0o100664 3 454f63ac30c83229
+files left behind: ./dir/f104 0o100664 3 5ef6fdf32513aa7c
+files left behind: ./dir/f105 0o100664 3 1253e9373e781b75
+files left behind: ./dir/f106 0o100664 3 482d9673cfee5de3
+files left behind: ./dir/f107 0o100664 3 3346f2bbf6c34bd2
+files left behind: ./dir/f108 0o100664 3 9537f32ec7599e1a
+files left behind: ./dir/f109 0o100664 3 0fd42b3f73c448b3
+files left behind: ./dir/f110 0o100664 3 9bdb2af6799204a2
+files left behind: ./dir/f111 0o100664 3 f6e0a1e2ac41945a
+files left behind: ./dir/f112 0o100664 3 b1556dea32e9d0cd
+files left behind: ./dir/f113 0o100664 3 6c658ee83fb7e812
+files left behind: ./dir/f114 0o100664 3 9f1f9dce319c4700
+files left behind: ./dir/f115 0o100664 3 28dae7c8bde2f3ca
+files left behind: ./dir/f116 0o100664 3 e5b861a6d8a966df
+files left behind: ./dir/f117 0o100664 3 2ac878b0e2180616
+files left behind: ./dir/f118 0o100664 3 85daaf6f7055cd57
+files left behind: ./dir/f119 0o100664 3 3038bfb575bee6a0
+files left behind: ./dir/f120 0o100664 3 2abaca4911e68fa9
+files left behind: ./dir/f121 0o100664 3 89aa1e580023722d
+files left behind: ./dir/f122 0o100664 3 1be00341082e25c4
+files left behind: ./dir/f123 0o100664 3 a665a45920422f9d
+files left behind: ./dir/f124 0o100664 3 6affdae3b3c1aa6a
+files left behind: ./dir/f125 0o100664 3 0f8ef3377b30fc47
+files left behind: ./dir/f126 0o100664 3 65a699905c026193
+files left behind: ./dir/f127 0o100664 3 922c7954216ccfe7
+files left behind: ./dir/f128 0o100664 3 2747b7c718564ba5
+files left behind: ./dir/f129 0o100664 3 6566230e3a3ce377
+files left behind: ./dir/f130 0o100664 3 38d66d9692ac5900
+files left behind: ./dir/f131 0o100664 3 eeca91fd439b6d5e
+files left behind: ./dir/f132 0o100664 3 dbb1ded63bc70732
+files left behind: ./dir/f133 0o100664 3 d2f483672c0239f6
+files left behind: ./dir/f134 0o100664 3 5d389f5e2e34c6b0
+files left behind: ./dir/f135 0o100664 3 13671077b66a2987
+files left behind: ./dir/f136 0o100664 3 36ebe205bcdfc499
+files left behind: ./dir/f137 0o100664 3 d80eae6e96d148b3
+files left behind: ./dir/f138 0o100664 3 d6a4031733610bb0
+files left behind: ./dir/f139 0o100664 3 8d27ba37c5d81010
+files left behind: ./dir/f140 0o100664 3 dbae772db29058a8
+files left behind: ./dir/f141 0o100664 3 2c7d5490e6050836
+files left behind: ./dir/f142 0o100664 3 d4ee9f58e5860574
+files left behind: ./dir/f143 0o100664 3 d6f0c71ef0c88e45
+files left behind: ./dir/f144 0o100664 3 5ec1a0c99d428601
+files left behind: ./dir/f145 0o100664 3 be47addbcb8f6056
+files left behind: ./dir/f146 0o100664 3 0a5b046d07f6f971
+files left behind: ./dir/f147 0o100664 3 1d28c120568c10e1
+files left behind: ./dir/f148 0o100664 3 ec2e990b934dde55
+files left behind: ./dir/f149 0o100664 3 05ada863a4cf9660
+files left behind: ./dir/f150 0o100664 3 9ae2bdd7beedc2e7
+files left behind: ./dir/f151 0o100664 3 8e612bd1f5d132a3
+files left behind: ./dir/f152 0o100664 3 043066daf2109523
+files left behind: ./dir/f153 0o100664 3 620c9c332101a5ba
+files left behind: ./dir/f154 0o100664 3 1d0ebea552eb43d0
+files left behind: ./dir/f155 0o100664 3 210e3b160c355818
+files left behind: ./dir/f156 0o100664 3 0fecf9247f3ddc84
+files left behind: ./dir/f157 0o100664 3 c75de23d89df36ba
+files left behind: ./dir/f158 0o100664 3 7ed8f0f3b707956d
+files left behind: ./dir/f159 0o100664 3 ff2ccb6ba423d356
+files left behind: ./dir/f160 0o100664 3 a512db2741cd2069
+files left behind: ./dir/f161 0o100664 3 bb668ca955632160
+files left behind: ./dir/f162 0o100664 3 79d6eaa2676189eb
+files left behind: ./dir/f163 0o100664 3 3d3286f7cd19074f
+files left behind: ./dir/f164 0o100664 3 3f9807cb9ae9fb6c
+files left behind: ./dir/f165 0o100664 3 bc52dd634277c4a3
+files left behind: ./dir/f166 0o100664 3 e0f05da93a0f5a86
+files left behind: ./dir/f167 0o100664 3 73d3f1ba062585bc
+files left behind: ./dir/f168 0o100664 3 80c3cd40fa35f908
+files left behind: ./dir/f169 0o100664 3 f57e5cb1f4532c00
+files left behind: ./dir/f170 0o100664 3 734d0759cdb4e0d0
+files left behind: ./dir/f171 0o100664 3 284de502c9847342
+files left behind: ./dir/f172 0o100664 3 68519a9eca55c68c
+files left behind: ./dir/f173 0o100664 3 4a8596a7790b5ca9
+files left behind: ./dir/f174 0o100664 3 41e521adf8ae7a0f
+files left behind: ./dir/f175 0o100664 3 dac53c17c250fd4d
+files left behind: ./dir/f176 0o100664 3 cba28b89eb859497
+files left behind: ./dir/f177 0o100664 3 8cd2510271575d84
+files left behind: ./dir/f178 0o100664 3 01d54579da446ae1
+files left behind: ./dir/f179 0o100664 3 3068430da9e4b7a6
+files left behind: ./dir/f180 0o100664 3 7b69759630f869f2
+files left behind: ./dir/f181 0o100664 3 580811fa95269f3e
+files left behind: ./dir/f182 0o100664 3 bfa7634640c53da7
+files left behind: ./dir/f183 0o100664 3 b8aed072d29403ec
+files left behind: ./dir/f184 0o100664 3 52f11620e397f867
+files left behind: ./dir/f185 0o100664 3 61a229bae1e90331
+files left behind: ./dir/f186 0o100664 3 2811745d7b8d8874
+files left behind: ./dir/f187 0o100664 3 38b2d03f3256502b
+files left behind: ./dir/f188 0o100664 3 d6061bbee6cf13bd
+files left behind: ./dir/f189 0o100664 3 7045d16ae7f043ec
+files left behind: ./dir/f190 0o100664 3 2397346b45823e07
+files left behind: ./dir/f191 0o100664 3 70260742c2952154
+files left behind: ./dir/f192 0o100664 3 eb3be230bbd2844b
+files left behind: ./dir/f193 0o100664 3 684fe39f03758de6
+files left behind: ./dir/f194 0o100664 3 7559ca4a957c8c82
+files left behind: ./dir/f195 0o100664 3 1dfacb2ea5a03e0a
+files left behind: ./dir/f196 0o100664 3 b4bbe448fde336bb
+files left behind: ./dir/f197 0o100664 3 8bcbb4c131df56f7
+files left behind: ./dir/f198 0o100664 3 a4e00d7e6aa82111
+files left behind: ./dir/f199 0o100664 3 5a39cadd1b007093
+files left behind: ./dir/f200 0o100664 3 27badc983df1780b
+files left behind: ./dir/f201 0o100664 3 43974ed74066b207
+files left behind: ./dir/f202 0o100664 3 c17edaae86e4016a
+files left behind: ./dir/f203 0o100664 3 4621c1d55fa4e86c
+files left behind: ./dir/f204 0o100664 3 fc56dbc6d4652b31
+files left behind: ./dir/f205 0o100664 3 f8809aff4d69bece
+files left behind: ./dir/f206 0o100664 3 5cf4e26bd3d87da5
+files left behind: ./dir/f207 0o100664 3 968076be2e38cf89
+files left behind: ./dir/f208 0o100664 3 8df66f64b5742439
+files left behind: ./dir/f209 0o100664 3 83f814f7a92e365c
+files left behind: ./dir/f210 0o100664 3 d29d53701d3c859e
+files left behind: ./dir/f211 0o100664 3 093434a3ee9e0a01
+files left behind: ./dir/f212 0o100664 3 fa2b7af0a811b9ac
+files left behind: ./dir/f213 0o100664 3 d48ff4b2f68a10fd
+files left behind: ./dir/f214 0o100664 3 802b906a18591ead
+files left behind: ./dir/f215 0o100664 3 d86580a57f7bf542
+files left behind: ./dir/f216 0o100664 3 0f4121d0ef1df4c8
+files left behind: ./dir/f217 0o100664 3 16badfc6202cb3f8
+files left behind: ./dir/f218 0o100664 3 5966abd0cbfc86f9
+files left behind: ./dir/f219 0o100664 3 314f04b30f62e005
+files left behind: ./dir/f220 0o100664 3 36790ecd55c2030d
+files left behind: ./dir/f221 0o100664 3 67e9c3acebb154a2
+files left behind: ./dir/f222 0o100664 3 9b871512327c09ce
+files left behind: ./dir/f223 0o100664 3 56f4da26ed956730
+files left behind: ./dir/f224 0o100664 3 84a5092e4a5b6fe9
+files left behind: ./dir/f225 0o100664 3 0e6523810856a138
+files left behind: ./dir/f226 0o100664 3 8f1f64db81c40ea1
+files left behind: ./dir/f227 0o100664 3 dfe62e836a0a6f26
+files left behind: ./dir/f228 0o100664 3 9d693eeee1d1899c
+files left behind: ./dir/f229 0o100664 3 08490295488a1189
+files left behind: ./dir/f230 0o100664 3 a0eaec5a55dc2f5b
+files left behind: ./dir/f231 0o100664 3 138d9e809e386a7b
+files left behind: ./dir/f232 0o100664 3 835d5e8314340ab8
+files left behind: ./dir/f233 0o100664 3 c0509a487a18b003
+files left behind: ./dir/f234 0o100664 3 114bd151f8fb0c58
+files left behind: ./dir/f235 0o100664 3 0a2d643bfd24a028
+files left behind: ./dir/f236 0o100664 3 9a049b03f6fc40bf
+files left behind: ./dir/f237 0o100664 3 f0bc318fb8965cad
+files left behind: ./dir/f238 0o100664 3 8ae4c23b80d1e7c8
+files left behind: ./dir/f239 0o100664 3 79bf08685d3138f9
+files left behind: ./dir/f240 0o100664 3 6af1f692e9496c6d
+files left behind: ./dir/f241 0o100664 3 749fc650cacb0f06
+files left behind: ./dir/f242 0o100664 3 14063697603e22d6
+files left behind: ./dir/f243 0o100664 3 72440a20f54075ac
+files left behind: ./dir/f244 0o100664 3 82c01ce15b431d42
+files left behind: ./dir/f245 0o100664 3 011af72a910ac4ac
+files left behind: ./dir/f246 0o100664 3 37c20f19f3272b5c
+files left behind: ./dir/f247 0o100664 3 396f804443825586
+files left behind: ./dir/f248 0o100664 3 766cb53c753baeda
+files left behind: ./dir/f249 0o100664 3 9f484139a27415ae
+files left behind: ./dir/f250 0o100664 3 1e472b39b105d349
+files left behind: ./dir/f251 0o100664 3 c75d3f1f5bcd6914
+files left behind: ./dir/f252 0o100664 3 d6e5a20b30f87216
+files left behind: ./dir/f253 0o100664 3 e7866fdc6672f827
+files left behind: ./dir/f254 0o100664 3 9512d95d00d61bde
+files left behind: ./dir/f255 0o100664 3 9556b82499cc0aaf
+files left behind: ./dir/f256 0o100664 3 51e8ea280b44e169
+files left behind: ./dir/f257 0o100664 3 4c970004b0678d43
+files left behind: ./dir/f258 0o100664 3 a30f4ef42176d28f
+files left behind: ./dir/f259 0o100664 3 7c252ab334fb8fd8
+files left behind: ./dir/f260 0o100664 3 39bb88f40d3aa2b2
+files left behind: ./dir/f261 0o100664 3 e888a676e1926d0c
+files left behind: ./dir/f262 0o100664 3 9e6a72557ada15d0
+files left behind: ./dir/f263 0o100664 3 4be84111a613654b
+files left behind: ./dir/f264 0o100664 3 bba58959c32abe68
+files left behind: ./dir/f265 0o100664 3 768b84ef05f655d5
+files left behind: ./dir/f266 0o100664 3 ea5b27556fbb134d
+files left behind: ./dir/f267 0o100664 3 8acc23987b8960d8
+files left behind: ./dir/f268 0o100664 3 8b496bf96bbcc9e5
+files left behind: ./dir/f269 0o100664 3 f747870ae666c39b
+files left behind: ./dir/f270 0o100664 3 d8d1790737d57ac4
+files left behind: ./dir/f271 0o100664 3 3635a91e3da857f7
+files left behind: ./dir/f272 0o100664 3 1c6c0bb2c7ecdc3b
+files left behind: ./dir/f273 0o100664 3 303c8bd55875dda2
+files left behind: ./dir/f274 0o100664 3 718127812c05853f
+files left behind: ./dir/f275 0o100664 3 3a1dfb05d7257530
+files left behind: ./dir/f276 0o100664 3 c76b405781134be1
+files left behind: ./dir/f277 0o100664 3 27d719c754aacd49
+files left behind: ./dir/f278 0o100664 3 ee62de25ccc2b55d
+files left behind: ./dir/f279 0o100664 3 efd96aedf377e20a
+files left behind: ./dir/f280 0o100664 3 7f0a22117f8fe017
+files left behind: ./dir/f281 0o100664 3 71a1c003a2b855d8
+files left behind: ./dir/f282 0o100664 3 27e1615212f3c6ea
+files left behind: ./dir/f283 0o100664 3 e0850a775c17a870
+files left behind: ./dir/f284 0o100664 3 1e68ed4e3d58a510
+files left behind: ./dir/f285 0o100664 3 a0d177b4967a6d99
+files left behind: ./dir/f286 0o100664 3 00328ce57bbc14b3
+files left behind: ./dir/f287 0o100664 3 d7cdaa5ca0582076
+files left behind: ./dir/f288 0o100664 3 23c657f2efda7731
+files left behind: ./dir/f289 0o100664 3 af180e4359fc6179
+files left behind: ./dir/f290 0o100664 3 09895de0407bcb03
+files left behind: ./dir/f291 0o100664 3 33512007840ced1b
+files left behind: ./dir/f292 0o100664 3 6db6eb4af1e18ab8
+files left behind: ./dir/f293 0o100664 3 7cb676d57114874e
+files left behind: ./dir/f294 0o100664 3 2cfc8ccbd7c0b176
+files left behind: ./dir/f295 0o100664 3 9cfd3c755be26b4e
+files left behind: ./dir/f296 0o100664 3 a0f8b2c4cb1ac82a
+files left behind: ./dir/f297 0o100664 3 4c15f47afe7f817f
+files left behind: ./dir/f298 0o100664 3 76ebdb6d45c61ca1
+files left behind: ./dir/f299 0o100664 3 308831041ea4863c
+files left behind: ./dir/sub 0o40775  
+files left behind: ./dir/sub/deep 0o40775  
+files left behind: ./dir/sub/deep/x 0o100664 1 2d711642b726b044
+files left behind: ./dir2 0o40775  
+files left behind: ./dir2/sub 0o40775  
+files left behind: ./dir2/sub/deep 0o40775  
+files left behind: ./dir2/sub/deep/x 0o100664 1 2d711642b726b044
+files left behind: ./fifo 0o10664  
+files left behind: ./fifo 0o10666  
+files left behind: ./mv/a/f1 0o100664 24000 b23131296a1d6b10
+files left behind: ./mv/a/sub 0o40775  
+files left behind: ./mv/a/sub/g 0o100664 33000 1f7b25121ad687a2
+files left behind: ./mv/b/h 0o100664 21000 1048211b0f62e3c7
+files left behind: ./mv/b2 0o40775  
+files left behind: ./mv/b2/h 0o100664 21000 1048211b0f62e3c7
+files left behind: ./mv/c/c1 0o100664 24000 034a08ead2904f85
+files left behind: ./mv/c/c2 0o100664 24000 489a38e201d1c90f
+files left behind: ./mv/c/n 0o100664 1 1b16b1df538ba12d
+files left behind: ./mv/d1/one 0o100664 30000 8242e24c20c1e13d
+files left behind: ./mv/d1/s 0o40775  
+files left behind: ./mv/d1/s/t 0o100664 30000 5b0d399ab75be694
+files left behind: ./mv/d2/one 0o100664 30000 8242e24c20c1e13d
+files left behind: ./mv/d2/s 0o40775  
+files left behind: ./mv/d2/s/t 0o100664 30000 5b0d399ab75be694
+files left behind: ./mv/d2/two 0o100664 30000 30ea81801af88651
+files left behind: ./mv/e 0o40775  
+files left behind: ./mv/e/e1 0o100664 24000 0f13bfadd8cd692a
+files left behind: ./mv/file 0o100664 7 defc523d6d2176a4
+files left behind: ./mv/file2 0o100664 8 ab91ecf97e3b2f62
+files left behind: ./mv/keep 0o40775  
+files left behind: ./mv/keep/k 0o100664 30000 aeea0e40e1d5b8ce
+files left behind: ./mv/kept 0o40775  
+files left behind: ./mv/kept/e 0o40775  
+files left behind: ./mv/kept/e/e1 0o100664 24000 0f13bfadd8cd692a
+files left behind: ./mv/kept/k 0o100664 30000 aeea0e40e1d5b8ce
+files left behind: ./mv/newd/c1 0o100664 24000 034a08ead2904f85
+files left behind: ./mv/newd/c2 0o100664 24000 489a38e201d1c90f
+files left behind: ./mv/newd/n 0o100664 1 1b16b1df538ba12d
+files left behind: ./mv/open 0o40775  
+files left behind: ./mv/open/o 0o100664 30000 73f07792ad9a4f98
+files left behind: ./mv/opened 0o40775  
+files left behind: ./mv/opened/o 0o100664 30000 dc4431d3c64e234f
+files left behind: ./ro_then_rw 0o100664 220008 23105400e62af9f9
+files left behind: ./ro_then_rw 0o100664 220008 84fa325373442cfd
+files left behind: ./stale 0o100664 10 54bad4edc7c06f10
+files left behind: ./stale 0o100664 10 ba1bd4208e942463
+files after a remount: ./dir 0o40775  
+files after a remount: ./dir/f000 0o100664 1 5feceb66ffc86f38
+files after a remount: ./dir/f001 0o100664 1 6b86b273ff34fce1
+files after a remount: ./dir/f002 0o100664 1 d4735e3a265e16ee
+files after a remount: ./dir/f003 0o100664 1 4e07408562bedb8b
+files after a remount: ./dir/f004 0o100664 1 4b227777d4dd1fc6
+files after a remount: ./dir/f005 0o100664 1 ef2d127de37b942b
+files after a remount: ./dir/f006 0o100664 1 e7f6c011776e8db7
+files after a remount: ./dir/f007 0o100664 1 7902699be42c8a8e
+files after a remount: ./dir/f008 0o100664 1 2c624232cdd22177
+files after a remount: ./dir/f009 0o100664 1 19581e27de7ced00
+files after a remount: ./dir/f010 0o100664 2 4a44dc15364204a8
+files after a remount: ./dir/f011 0o100664 2 4fc82b26aecb47d2
+files after a remount: ./dir/f012 0o100664 2 6b51d431df5d7f14
+files after a remount: ./dir/f013 0o100664 2 3fdba35f04dc8c46
+files after a remount: ./dir/f014 0o100664 2 8527a891e2241369
+files after a remount: ./dir/f015 0o100664 2 e629fa6598d73276
+files after a remount: ./dir/f016 0o100664 2 b17ef6d19c7a5b1e
+files after a remount: ./dir/f017 0o100664 2 4523540f1504cd17
+files after a remount: ./dir/f018 0o100664 2 4ec9599fc203d176
+files after a remount: ./dir/f019 0o100664 2 9400f1b21cb527d7
+files after a remount: ./dir/f020 0o100664 2 f5ca38f748a1d6ea
+files after a remount: ./dir/f021 0o100664 2 6f4b6612125fb3a0
+files after a remount: ./dir/f022 0o100664 2 785f3ec7eb32f30b
+files after a remount: ./dir/f023 0o100664 2 535fa30d7e25dd8a
+files after a remount: ./dir/f024 0o100664 2 c2356069e9d1e79c
+files after a remount: ./dir/f025 0o100664 2 b7a56873cd771f2c
+files after a remount: ./dir/f026 0o100664 2 5f9c4ab08cac7457
+files after a remount: ./dir/f027 0o100664 2 670671cd97404156
+files after a remount: ./dir/f028 0o100664 2 59e19706d51d39f6
+files after a remount: ./dir/f029 0o100664 2 35135aaa6cc23891
+files after a remount: ./dir/f030 0o100664 2 624b60c58c9d8bfb
+files after a remount: ./dir/f031 0o100664 2 eb1e33e8a81b697b
+files after a remount: ./dir/f032 0o100664 2 e29c9c180c6279b0
+files after a remount: ./dir/f033 0o100664 2 c6f3ac57944a5314
+files after a remount: ./dir/f034 0o100664 2 86e5014965866131
+files after a remount: ./dir/f035 0o100664 2 9f14025af0065b30
+files after a remount: ./dir/f036 0o100664 2 76a50887d8f1c2e9
+files after a remount: ./dir/f037 0o100664 2 7a61b53701befdae
+files after a remount: ./dir/f038 0o100664 2 aea92132c4cbeb26
+files after a remount: ./dir/f039 0o100664 2 0b918943df0962bc
+files after a remount: ./dir/f040 0o100664 2 d59eced1ded07f84
+files after a remount: ./dir/f041 0o100664 2 3d914f9348c9cc0f
+files after a remount: ./dir/f042 0o100664 2 73475cb40a568e8d
+files after a remount: ./dir/f043 0o100664 2 44cb730c420480a0
+files after a remount: ./dir/f044 0o100664 2 71ee45a3c0db9a98
+files after a remount: ./dir/f045 0o100664 2 811786ad1ae74adf
+files after a remount: ./dir/f046 0o100664 2 25fc0e7096fc6537
+files after a remount: ./dir/f047 0o100664 2 31489056e0916d59
+files after a remount: ./dir/f048 0o100664 2 98010bd9270f9b10
+files after a remount: ./dir/f049 0o100664 2 0e17daca5f3e175f
+files after a remount: ./dir/f050 0o100664 2 1a6562590ef19d10
+files after a remount: ./dir/f051 0o100664 2 031b4af5197ec30a
+files after a remount: ./dir/f052 0o100664 2 41cfc0d1f2d127b0
+files after a remount: ./dir/f053 0o100664 2 2858dcd1057d3eae
+files after a remount: ./dir/f054 0o100664 2 2fca346db6561871
+files after a remount: ./dir/f055 0o100664 2 02d20bbd7e394ad5
+files after a remount: ./dir/f056 0o100664 2 7688b6ef52555962
+files after a remount: ./dir/f057 0o100664 2 c837649cce43f272
+files after a remount: ./dir/f058 0o100664 2 6208ef0f7750c111
+files after a remount: ./dir/f059 0o100664 2 3e1e967e9b793e90
+files after a remount: ./dir/f060 0o100664 2 39fa9ec190eee7b6
+files after a remount: ./dir/f061 0o100664 2 d029fa3a95e174a1
+files after a remount: ./dir/f062 0o100664 2 81b8a03f97e8787c
+files after a remount: ./dir/f063 0o100664 2 da4ea2a5506f2693
+files after a remount: ./dir/f064 0o100664 2 a68b412c4282555f
+files after a remount: ./dir/f065 0o100664 2 108c995b953c8a35
+files after a remount: ./dir/f066 0o100664 2 3ada92f28b4ceda3
+files after a remount: ./dir/f067 0o100664 2 49d180ecf5613281
+files after a remount: ./dir/f068 0o100664 2 a21855da08cb102d
+files after a remount: ./dir/f069 0o100664 2 c75cb66ae28d8ebc
+files after a remount: ./dir/f070 0o100664 2 ff5a1ae012afa5d4
+files after a remount: ./dir/f071 0o100664 2 7f2253d7e228b22a
+files after a remount: ./dir/f072 0o100664 2 8722616204217edd
+files after a remount: ./dir/f073 0o100664 2 96061e92f58e4bdc
+files after a remount: ./dir/f074 0o100664 2 eb624dbe56eb6620
+files after a remount: ./dir/f075 0o100664 2 f369cb89fc627e66
+files after a remount: ./dir/f076 0o100664 2 f74efabef12ea619
+files after a remount: ./dir/f077 0o100664 2 a88a7902cb4ef697
+files after a remount: ./dir/f078 0o100664 2 349c41201b62db85
+files after a remount: ./dir/f079 0o100664 2 98a3ab7c340e8a03
+files after a remount: ./dir/f080 0o100664 2 48449a14a4ff7d79
+files after a remount: ./dir/f081 0o100664 2 5316ca1c5ddca8e6
+files after a remount: ./dir/f082 0o100664 2 a46e37632fa6ca51
+files after a remount: ./dir/f083 0o100664 2 bbb965ab0c80d653
+files after a remount: ./dir/f084 0o100664 2 44c8031cb036a735
+files after a remount: ./dir/f085 0o100664 2 b4944c6ff08dc6f4
+files after a remount: ./dir/f086 0o100664 2 434c9b5ae514646b
+files after a remount: ./dir/f087 0o100664 2 bdd2d3af3a5a1213
+files after a remount: ./dir/f088 0o100664 2 8b940be7fb78aaa6
+files after a remount: ./dir/f089 0o100664 2 cd70bea023f752a0
+files after a remount: ./dir/f090 0o100664 2 69f59c273b6e669a
+files after a remount: ./dir/f091 0o100664 2 1da51b8d8ff98f6a
+files after a remount: ./dir/f092 0o100664 2 8241649609f88ccd
+files after a remount: ./dir/f093 0o100664 2 6e4001871c0cf27c
+files after a remount: ./dir/f094 0o100664 2 e3d6c4d4599e0088
+files after a remount: ./dir/f095 0o100664 2 ad48ff99415b2f00
+files after a remount: ./dir/f096 0o100664 2 7b1a278f5abe8e9d
+files after a remount: ./dir/f097 0o100664 2 d6d824abba4afde8
+files after a remount: ./dir/f098 0o100664 2 29db0c6782dbd500
+files after a remount: ./dir/f099 0o100664 2 8c1f1046219ddd21
+files after a remount: ./dir/f100 0o100664 3 ad57366865126e55
+files after a remount: ./dir/f101 0o100664 3 16dc368a89b428b2
+files after a remount: ./dir/f102 0o100664 3 37834f2f25762f23
+files after a remount: ./dir/f103 0o100664 3 454f63ac30c83229
+files after a remount: ./dir/f104 0o100664 3 5ef6fdf32513aa7c
+files after a remount: ./dir/f105 0o100664 3 1253e9373e781b75
+files after a remount: ./dir/f106 0o100664 3 482d9673cfee5de3
+files after a remount: ./dir/f107 0o100664 3 3346f2bbf6c34bd2
+files after a remount: ./dir/f108 0o100664 3 9537f32ec7599e1a
+files after a remount: ./dir/f109 0o100664 3 0fd42b3f73c448b3
+files after a remount: ./dir/f110 0o100664 3 9bdb2af6799204a2
+files after a remount: ./dir/f111 0o100664 3 f6e0a1e2ac41945a
+files after a remount: ./dir/f112 0o100664 3 b1556dea32e9d0cd
+files after a remount: ./dir/f113 0o100664 3 6c658ee83fb7e812
+files after a remount: ./dir/f114 0o100664 3 9f1f9dce319c4700
+files after a remount: ./dir/f115 0o100664 3 28dae7c8bde2f3ca
+files after a remount: ./dir/f116 0o100664 3 e5b861a6d8a966df
+files after a remount: ./dir/f117 0o100664 3 2ac878b0e2180616
+files after a remount: ./dir/f118 0o100664 3 85daaf6f7055cd57
+files after a remount: ./dir/f119 0o100664 3 3038bfb575bee6a0
+files after a remount: ./dir/f120 0o100664 3 2abaca4911e68fa9
+files after a remount: ./dir/f121 0o100664 3 89aa1e580023722d
+files after a remount: ./dir/f122 0o100664 3 1be00341082e25c4
+files after a remount: ./dir/f123 0o100664 3 a665a45920422f9d
+files after a remount: ./dir/f124 0o100664 3 6affdae3b3c1aa6a
+files after a remount: ./dir/f125 0o100664 3 0f8ef3377b30fc47
+files after a remount: ./dir/f126 0o100664 3 65a699905c026193
+files after a remount: ./dir/f127 0o100664 3 922c7954216ccfe7
+files after a remount: ./dir/f128 0o100664 3 2747b7c718564ba5
+files after a remount: ./dir/f129 0o100664 3 6566230e3a3ce377
+files after a remount: ./dir/f130 0o100664 3 38d66d9692ac5900
+files after a remount: ./dir/f131 0o100664 3 eeca91fd439b6d5e
+files after a remount: ./dir/f132 0o100664 3 dbb1ded63bc70732
+files after a remount: ./dir/f133 0o100664 3 d2f483672c0239f6
+files after a remount: ./dir/f134 0o100664 3 5d389f5e2e34c6b0
+files after a remount: ./dir/f135 0o100664 3 13671077b66a2987
+files after a remount: ./dir/f136 0o100664 3 36ebe205bcdfc499
+files after a remount: ./dir/f137 0o100664 3 d80eae6e96d148b3
+files after a remount: ./dir/f138 0o100664 3 d6a4031733610bb0
+files after a remount: ./dir/f139 0o100664 3 8d27ba37c5d81010
+files after a remount: ./dir/f140 0o100664 3 dbae772db29058a8
+files after a remount: ./dir/f141 0o100664 3 2c7d5490e6050836
+files after a remount: ./dir/f142 0o100664 3 d4ee9f58e5860574
+files after a remount: ./dir/f143 0o100664 3 d6f0c71ef0c88e45
+files after a remount: ./dir/f144 0o100664 3 5ec1a0c99d428601
+files after a remount: ./dir/f145 0o100664 3 be47addbcb8f6056
+files after a remount: ./dir/f146 0o100664 3 0a5b046d07f6f971
+files after a remount: ./dir/f147 0o100664 3 1d28c120568c10e1
+files after a remount: ./dir/f148 0o100664 3 ec2e990b934dde55
+files after a remount: ./dir/f149 0o100664 3 05ada863a4cf9660
+files after a remount: ./dir/f150 0o100664 3 9ae2bdd7beedc2e7
+files after a remount: ./dir/f151 0o100664 3 8e612bd1f5d132a3
+files after a remount: ./dir/f152 0o100664 3 043066daf2109523
+files after a remount: ./dir/f153 0o100664 3 620c9c332101a5ba
+files after a remount: ./dir/f154 0o100664 3 1d0ebea552eb43d0
+files after a remount: ./dir/f155 0o100664 3 210e3b160c355818
+files after a remount: ./dir/f156 0o100664 3 0fecf9247f3ddc84
+files after a remount: ./dir/f157 0o100664 3 c75de23d89df36ba
+files after a remount: ./dir/f158 0o100664 3 7ed8f0f3b707956d
+files after a remount: ./dir/f159 0o100664 3 ff2ccb6ba423d356
+files after a remount: ./dir/f160 0o100664 3 a512db2741cd2069
+files after a remount: ./dir/f161 0o100664 3 bb668ca955632160
+files after a remount: ./dir/f162 0o100664 3 79d6eaa2676189eb
+files after a remount: ./dir/f163 0o100664 3 3d3286f7cd19074f
+files after a remount: ./dir/f164 0o100664 3 3f9807cb9ae9fb6c
+files after a remount: ./dir/f165 0o100664 3 bc52dd634277c4a3
+files after a remount: ./dir/f166 0o100664 3 e0f05da93a0f5a86
+files after a remount: ./dir/f167 0o100664 3 73d3f1ba062585bc
+files after a remount: ./dir/f168 0o100664 3 80c3cd40fa35f908
+files after a remount: ./dir/f169 0o100664 3 f57e5cb1f4532c00
+files after a remount: ./dir/f170 0o100664 3 734d0759cdb4e0d0
+files after a remount: ./dir/f171 0o100664 3 284de502c9847342
+files after a remount: ./dir/f172 0o100664 3 68519a9eca55c68c
+files after a remount: ./dir/f173 0o100664 3 4a8596a7790b5ca9
+files after a remount: ./dir/f174 0o100664 3 41e521adf8ae7a0f
+files after a remount: ./dir/f175 0o100664 3 dac53c17c250fd4d
+files after a remount: ./dir/f176 0o100664 3 cba28b89eb859497
+files after a remount: ./dir/f177 0o100664 3 8cd2510271575d84
+files after a remount: ./dir/f178 0o100664 3 01d54579da446ae1
+files after a remount: ./dir/f179 0o100664 3 3068430da9e4b7a6
+files after a remount: ./dir/f180 0o100664 3 7b69759630f869f2
+files after a remount: ./dir/f181 0o100664 3 580811fa95269f3e
+files after a remount: ./dir/f182 0o100664 3 bfa7634640c53da7
+files after a remount: ./dir/f183 0o100664 3 b8aed072d29403ec
+files after a remount: ./dir/f184 0o100664 3 52f11620e397f867
+files after a remount: ./dir/f185 0o100664 3 61a229bae1e90331
+files after a remount: ./dir/f186 0o100664 3 2811745d7b8d8874
+files after a remount: ./dir/f187 0o100664 3 38b2d03f3256502b
+files after a remount: ./dir/f188 0o100664 3 d6061bbee6cf13bd
+files after a remount: ./dir/f189 0o100664 3 7045d16ae7f043ec
+files after a remount: ./dir/f190 0o100664 3 2397346b45823e07
+files after a remount: ./dir/f191 0o100664 3 70260742c2952154
+files after a remount: ./dir/f192 0o100664 3 eb3be230bbd2844b
+files after a remount: ./dir/f193 0o100664 3 684fe39f03758de6
+files after a remount: ./dir/f194 0o100664 3 7559ca4a957c8c82
+files after a remount: ./dir/f195 0o100664 3 1dfacb2ea5a03e0a
+files after a remount: ./dir/f196 0o100664 3 b4bbe448fde336bb
+files after a remount: ./dir/f197 0o100664 3 8bcbb4c131df56f7
+files after a remount: ./dir/f198 0o100664 3 a4e00d7e6aa82111
+files after a remount: ./dir/f199 0o100664 3 5a39cadd1b007093
+files after a remount: ./dir/f200 0o100664 3 27badc983df1780b
+files after a remount: ./dir/f201 0o100664 3 43974ed74066b207
+files after a remount: ./dir/f202 0o100664 3 c17edaae86e4016a
+files after a remount: ./dir/f203 0o100664 3 4621c1d55fa4e86c
+files after a remount: ./dir/f204 0o100664 3 fc56dbc6d4652b31
+files after a remount: ./dir/f205 0o100664 3 f8809aff4d69bece
+files after a remount: ./dir/f206 0o100664 3 5cf4e26bd3d87da5
+files after a remount: ./dir/f207 0o100664 3 968076be2e38cf89
+files after a remount: ./dir/f208 0o100664 3 8df66f64b5742439
+files after a remount: ./dir/f209 0o100664 3 83f814f7a92e365c
+files after a remount: ./dir/f210 0o100664 3 d29d53701d3c859e
+files after a remount: ./dir/f211 0o100664 3 093434a3ee9e0a01
+files after a remount: ./dir/f212 0o100664 3 fa2b7af0a811b9ac
+files after a remount: ./dir/f213 0o100664 3 d48ff4b2f68a10fd
+files after a remount: ./dir/f214 0o100664 3 802b906a18591ead
+files after a remount: ./dir/f215 0o100664 3 d86580a57f7bf542
+files after a remount: ./dir/f216 0o100664 3 0f4121d0ef1df4c8
+files after a remount: ./dir/f217 0o100664 3 16badfc6202cb3f8
+files after a remount: ./dir/f218 0o100664 3 5966abd0cbfc86f9
+files after a remount: ./dir/f219 0o100664 3 314f04b30f62e005
+files after a remount: ./dir/f220 0o100664 3 36790ecd55c2030d
+files after a remount: ./dir/f221 0o100664 3 67e9c3acebb154a2
+files after a remount: ./dir/f222 0o100664 3 9b871512327c09ce
+files after a remount: ./dir/f223 0o100664 3 56f4da26ed956730
+files after a remount: ./dir/f224 0o100664 3 84a5092e4a5b6fe9
+files after a remount: ./dir/f225 0o100664 3 0e6523810856a138
+files after a remount: ./dir/f226 0o100664 3 8f1f64db81c40ea1
+files after a remount: ./dir/f227 0o100664 3 dfe62e836a0a6f26
+files after a remount: ./dir/f228 0o100664 3 9d693eeee1d1899c
+files after a remount: ./dir/f229 0o100664 3 08490295488a1189
+files after a remount: ./dir/f230 0o100664 3 a0eaec5a55dc2f5b
+files after a remount: ./dir/f231 0o100664 3 138d9e809e386a7b
+files after a remount: ./dir/f232 0o100664 3 835d5e8314340ab8
+files after a remount: ./dir/f233 0o100664 3 c0509a487a18b003
+files after a remount: ./dir/f234 0o100664 3 114bd151f8fb0c58
+files after a remount: ./dir/f235 0o100664 3 0a2d643bfd24a028
+files after a remount: ./dir/f236 0o100664 3 9a049b03f6fc40bf
+files after a remount: ./dir/f237 0o100664 3 f0bc318fb8965cad
+files after a remount: ./dir/f238 0o100664 3 8ae4c23b80d1e7c8
+files after a remount: ./dir/f239 0o100664 3 79bf08685d3138f9
+files after a remount: ./dir/f240 0o100664 3 6af1f692e9496c6d
+files after a remount: ./dir/f241 0o100664 3 749fc650cacb0f06
+files after a remount: ./dir/f242 0o100664 3 14063697603e22d6
+files after a remount: ./dir/f243 0o100664 3 72440a20f54075ac
+files after a remount: ./dir/f244 0o100664 3 82c01ce15b431d42
+files after a remount: ./dir/f245 0o100664 3 011af72a910ac4ac
+files after a remount: ./dir/f246 0o100664 3 37c20f19f3272b5c
+files after a remount: ./dir/f247 0o100664 3 396f804443825586
+files after a remount: ./dir/f248 0o100664 3 766cb53c753baeda
+files after a remount: ./dir/f249 0o100664 3 9f484139a27415ae
+files after a remount: ./dir/f250 0o100664 3 1e472b39b105d349
+files after a remount: ./dir/f251 0o100664 3 c75d3f1f5bcd6914
+files after a remount: ./dir/f252 0o100664 3 d6e5a20b30f87216
+files after a remount: ./dir/f253 0o100664 3 e7866fdc6672f827
+files after a remount: ./dir/f254 0o100664 3 9512d95d00d61bde
+files after a remount: ./dir/f255 0o100664 3 9556b82499cc0aaf
+files after a remount: ./dir/f256 0o100664 3 51e8ea280b44e169
+files after a remount: ./dir/f257 0o100664 3 4c970004b0678d43
+files after a remount: ./dir/f258 0o100664 3 a30f4ef42176d28f
+files after a remount: ./dir/f259 0o100664 3 7c252ab334fb8fd8
+files after a remount: ./dir/f260 0o100664 3 39bb88f40d3aa2b2
+files after a remount: ./dir/f261 0o100664 3 e888a676e1926d0c
+files after a remount: ./dir/f262 0o100664 3 9e6a72557ada15d0
+files after a remount: ./dir/f263 0o100664 3 4be84111a613654b
+files after a remount: ./dir/f264 0o100664 3 bba58959c32abe68
+files after a remount: ./dir/f265 0o100664 3 768b84ef05f655d5
+files after a remount: ./dir/f266 0o100664 3 ea5b27556fbb134d
+files after a remount: ./dir/f267 0o100664 3 8acc23987b8960d8
+files after a remount: ./dir/f268 0o100664 3 8b496bf96bbcc9e5
+files after a remount: ./dir/f269 0o100664 3 f747870ae666c39b
+files after a remount: ./dir/f270 0o100664 3 d8d1790737d57ac4
+files after a remount: ./dir/f271 0o100664 3 3635a91e3da857f7
+files after a remount: ./dir/f272 0o100664 3 1c6c0bb2c7ecdc3b
+files after a remount: ./dir/f273 0o100664 3 303c8bd55875dda2
+files after a remount: ./dir/f274 0o100664 3 718127812c05853f
+files after a remount: ./dir/f275 0o100664 3 3a1dfb05d7257530
+files after a remount: ./dir/f276 0o100664 3 c76b405781134be1
+files after a remount: ./dir/f277 0o100664 3 27d719c754aacd49
+files after a remount: ./dir/f278 0o100664 3 ee62de25ccc2b55d
+files after a remount: ./dir/f279 0o100664 3 efd96aedf377e20a
+files after a remount: ./dir/f280 0o100664 3 7f0a22117f8fe017
+files after a remount: ./dir/f281 0o100664 3 71a1c003a2b855d8
+files after a remount: ./dir/f282 0o100664 3 27e1615212f3c6ea
+files after a remount: ./dir/f283 0o100664 3 e0850a775c17a870
+files after a remount: ./dir/f284 0o100664 3 1e68ed4e3d58a510
+files after a remount: ./dir/f285 0o100664 3 a0d177b4967a6d99
+files after a remount: ./dir/f286 0o100664 3 00328ce57bbc14b3
+files after a remount: ./dir/f287 0o100664 3 d7cdaa5ca0582076
+files after a remount: ./dir/f288 0o100664 3 23c657f2efda7731
+files after a remount: ./dir/f289 0o100664 3 af180e4359fc6179
+files after a remount: ./dir/f290 0o100664 3 09895de0407bcb03
+files after a remount: ./dir/f291 0o100664 3 33512007840ced1b
+files after a remount: ./dir/f292 0o100664 3 6db6eb4af1e18ab8
+files after a remount: ./dir/f293 0o100664 3 7cb676d57114874e
+files after a remount: ./dir/f294 0o100664 3 2cfc8ccbd7c0b176
+files after a remount: ./dir/f295 0o100664 3 9cfd3c755be26b4e
+files after a remount: ./dir/f296 0o100664 3 a0f8b2c4cb1ac82a
+files after a remount: ./dir/f297 0o100664 3 4c15f47afe7f817f
+files after a remount: ./dir/f298 0o100664 3 76ebdb6d45c61ca1
+files after a remount: ./dir/f299 0o100664 3 308831041ea4863c
+files after a remount: ./dir/sub 0o40775  
+files after a remount: ./dir/sub/deep 0o40775  
+files after a remount: ./dir/sub/deep/x 0o100664 1 2d711642b726b044
+files after a remount: ./dir2 0o40775  
+files after a remount: ./dir2/sub 0o40775  
+files after a remount: ./dir2/sub/deep 0o40775  
+files after a remount: ./dir2/sub/deep/x 0o100664 1 2d711642b726b044
+files after a remount: ./fifo 0o10664  
+files after a remount: ./fifo 0o10666  
+files after a remount: ./mv/a/f1 0o100664 24000 b23131296a1d6b10
+files after a remount: ./mv/a/sub 0o40775  
+files after a remount: ./mv/a/sub/g 0o100664 33000 1f7b25121ad687a2
+files after a remount: ./mv/b/h 0o100664 21000 1048211b0f62e3c7
+files after a remount: ./mv/b2 0o40775  
+files after a remount: ./mv/b2/h 0o100664 21000 1048211b0f62e3c7
+files after a remount: ./mv/c/c1 0o100664 24000 034a08ead2904f85
+files after a remount: ./mv/c/c2 0o100664 24000 489a38e201d1c90f
+files after a remount: ./mv/c/n 0o100664 1 1b16b1df538ba12d
+files after a remount: ./mv/d1/one 0o100664 30000 8242e24c20c1e13d
+files after a remount: ./mv/d1/s 0o40775  
+files after a remount: ./mv/d1/s/t 0o100664 30000 5b0d399ab75be694
+files after a remount: ./mv/d2/one 0o100664 30000 8242e24c20c1e13d
+files after a remount: ./mv/d2/s 0o40775  
+files after a remount: ./mv/d2/s/t 0o100664 30000 5b0d399ab75be694
+files after a remount: ./mv/d2/two 0o100664 30000 30ea81801af88651
+files after a remount: ./mv/e 0o40775  
+files after a remount: ./mv/e/e1 0o100664 24000 0f13bfadd8cd692a
+files after a remount: ./mv/file 0o100664 7 defc523d6d2176a4
+files after a remount: ./mv/file2 0o100664 8 ab91ecf97e3b2f62
+files after a remount: ./mv/keep 0o40775  
+files after a remount: ./mv/keep/k 0o100664 30000 aeea0e40e1d5b8ce
+files after a remount: ./mv/kept 0o40775  
+files after a remount: ./mv/kept/e 0o40775  
+files after a remount: ./mv/kept/e/e1 0o100664 24000 0f13bfadd8cd692a
+files after a remount: ./mv/kept/k 0o100664 30000 aeea0e40e1d5b8ce
+files after a remount: ./mv/newd/c1 0o100664 24000 034a08ead2904f85
+files after a remount: ./mv/newd/c2 0o100664 24000 489a38e201d1c90f
+files after a remount: ./mv/newd/n 0o100664 1 1b16b1df538ba12d
+files after a remount: ./mv/open 0o40775  
+files after a remount: ./mv/open/o 0o100664 30000 73f07792ad9a4f98
+files after a remount: ./mv/opened 0o40775  
+files after a remount: ./mv/opened/o 0o100664 30000 dc4431d3c64e234f
+exit 1

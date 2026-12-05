@@ -1,0 +1,26 @@
+template untouched
+== noise: two full copies
+30c30
+< ./sq.db-shm 0o100644 32768 9e33fa60a0925773
+---
+> ./sq.db-shm 0o100644 32768 6bac7e32a8fbf7be
+== full copy against overlay
+115c115
+<  "o_tmpfile_linkat": "E:EXDEV",
+---
+>  "o_tmpfile_linkat": "E:ENOTSUP",
+182,183c182,183
+<   33554432,
+<   true
+---
+>   0,
+>   false
+30c30
+< ./sq.db-shm 0o100644 32768 9e33fa60a0925773
+---
+> ./sq.db-shm 0o100644 32768 44468695645013ff
+30c30
+< ./sq.db-shm 0o100644 32768 9e33fa60a0925773
+---
+> ./sq.db-shm 0o100644 32768 44468695645013ff
+finished

@@ -1,0 +1,54 @@
+start 15:55:06 load 5.92
+== 15:55:06 load=5.92 1 take a: new template (first boot), then the first copy-on-write member
+simyard: Command failed: flock --close /home/doc/sy/c/pool/take.lock /home/doc/.local/share/fnm/node-versions/v26.13.0/installation/bin/node /home/doc/wt/c/src/pool.ts {"phone":"a"}
+x86sim x86sim pool up 1 --model iPhone 17 Pro --os 24C5049d --pool s80d8f76 --json failed: pool: s80d8f76-1: cloned from s80d8f76-template in 187.8 s (fuse-overlayfs)
+pool: booting s80d8f76-1 (17583 MB available, ~1500 MB per device)
+x86sim pool: device-a64-s80d8f76-1: no home screen after 900 s
+
+
+real	18m15.319s
+user	0m3.424s
+sys	0m12.140s
+     489500672  device-a64-s80d8f76-1/data
+      70467584  device-a64-s80d8f76-1/data.upper
+        528384  device-a64-s80d8f76-1/data.work
+      71729152  device-a64-s80d8f76-1 (all, one file system)
+          4096  device-a64-s80d8f76-template/data
+        737280  device-a64-s80d8f76-template (all, one file system)
+     502325248  pool/device-a64-s80d8f76-template.lower
+4
+/home/doc/sy/c/x86sim/data/var/device-a64-s80d8f76-template:
+total 72
+drwxrwxr-x 4 doc doc  4096 Dec  5 15:55 .
+drwxrwxr-x 9 doc doc  4096 Dec  5 15:58 ..
+-rw-rw-r-- 1 doc doc     0 Dec  5 15:41 .home-reached
+-rw-rw-r-- 1 doc doc     0 Dec  5 15:21 .lifecycle.lock
+-rw-rw-r-- 1 doc doc    57 Dec  5 15:31 .stall-restart
+drwxrwxr-x 2 doc doc 12288 Dec  5 15:32 LaunchDaemons
+-rw-rw-r-- 1 doc doc 10285 Dec  5 15:32 capabilities.plist
+drwxrwxr-x 2 doc doc  4096 Dec  5 15:55 data
+-rw-rw-r-- 1 doc doc    71 Dec  5 15:55 data.lower
+-rw-rw-r-- 1 doc doc    66 Dec  5 15:21 features.json
+-rw-rw-r-- 1 doc doc    14 Dec  5 15:20 model
+-rw-rw-r-- 1 doc doc    18 Dec  5 15:20 name
+-rw-rw-r-- 1 doc doc     3 Dec  5 15:32 pair-boot
+-rw-rw-r-- 1 doc doc    24 Dec  5 15:20 runtime
+-rw-rw-r-- 1 doc doc  5304 Dec  5 15:32 sim.env
+
+/home/doc/sy/c/x86sim/data/var/pool:
+total 16
+drwxrwxr-x  3 doc doc 4096 Dec  5 15:58 .
+drwxrwxr-x  9 doc doc 4096 Dec  5 15:58 ..
+drwxrwxr-x 12 doc doc 4096 Dec  5 15:41 device-a64-s80d8f76-template.lower
+-rw-rw-r--  1 doc doc    0 Dec  5 15:55 device-a64-s80d8f76-template.lower.lock
+-rw-rw-r--  1 doc doc  317 Dec  5 15:58 s80d8f76.json
+-rw-rw-r--  1 doc doc    0 Dec  5 15:20 s80d8f76.lock
+== 16:17:45 load=8.21 2 take b: second copy-on-write member
+Terminated
+
+real	31m19.940s
+user	0m3.635s
+sys	0m12.644s
+exit 143 at 16:26:26
+simyard: Command failed: flock --close /home/doc/sy/c/pool/take.lock /home/doc/.local/share/fnm/node-versions/v26.13.0/installation/bin/node /home/doc/wt/c/src/pool.ts {"phone":"b"}
+

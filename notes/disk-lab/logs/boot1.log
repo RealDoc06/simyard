@@ -1,0 +1,40 @@
+start 16:30:21 load 12.48
+== 16:30:21 start
+booting (pid 410457)
+
+real	0m2.007s
+user	0m0.492s
+sys	0m0.131s
+== 16:30:23 started
+s80d8f76-1           iPhone 17 Pro      iOS 27.3   starting   0 MB  0% CPU  0 procs
+s80d8f76-template    iPhone 17 Pro      iOS 27.3   off      
+/home/doc/wt/c/scripts/userns/bin/darling: 25: X86SIM_ROOT: parameter not set
+199217152	/home/doc/sy/c/x86sim/data/var/device-a64-s80d8f76-1/data.upper
+/home/doc/sy/c/x86sim/data/var/device-a64-s80d8f76-1/data.upper/Library/Finance/:
+finance_cloud.db
+finance_cloud.db-wal
+finance_local.db
+finance_local.db-wal
+
+/home/doc/sy/c/x86sim/data/var/device-a64-s80d8f76-1/data.upper/tmp:
+0C9E52C5-05F2-4FE4-B0F9-7B4904D8CC32-5634-00000084E1389F02-shm
+0C9E52C5-05F2-4FE4-B0F9-7B4904D8CC32-5634-00000084E1389F02-wal
+PFTemporaryDirectory
+PFTemporaryDirectory-fresh-3511DCA9-41F4-4440-9D5A-7ECFC101C412
+PFTemporaryDirectory-fresh-43676FA5-5CF5-4FC3-9224-325A8653AF19
+PFTemporaryDirectory-fresh-C817985D-9E9E-4569-B639-9003DE0B063C
+PFTemporaryDirectory-fresh-E7E235BC-E590-4A87-BB07-1423D833CCD8
+com.apple.FaceTime.FTConversationService
+com.apple.MediaServices
+com.apple.ScreenTimeAgent
+com.apple.TelephonyUtilities
+com.apple.UsageTrackingAgent
+com.apple.accessibility.axassetsd
+rchar: 1005990855
+wchar: 1058183348
+write_bytes: 502206464
+
+real	0m3.857s
+user	0m1.035s
+sys	0m0.255s
+exit 0 at 16:30:25

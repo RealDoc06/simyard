@@ -1,0 +1,7 @@
+start 16:50:24 load 16.97
+x86sim x86sim pool down --delete --force --pool s80d8f76 failed: x86sim pool: x86sim delete pool overlay: stop the device first: it is running, starting or stopping (as simctl: Unable to delete pool overlay in current state: Booted)
+
+real	0m12.674s
+user	0m0.479s
+sys	0m0.149s
+exit 1 at 16:50:37

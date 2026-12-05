@@ -1,0 +1,197 @@
+start 15:50:09 load 2.82
+x86sim    v0.10.2 present, checksum verified: skipped
+Cloning into '/home/doc/sy/c/tmp/patch-build.4B9a1B'...
+Note: switching to 'e34c5084cc80b30a096ff6eee49d753b0868eb34'.
+
+You are in 'detached HEAD' state. You can look around, make experimental
+changes and commit them, and you can discard any commits you make in this
+state without impacting any branches by switching back to a branch.
+
+If you want to create a new branch to retain commits you create, you may
+do so (now or later) by using -c with the switch command. Example:
+
+  git switch -c <new-branch-name>
+
+Or undo this operation with:
+
+  git switch -
+
+Turn off this advice by setting config variable advice.detachedHead to false
+
+   Compiling proc-macro2 v1.0.107
+   Compiling unicode-ident v1.0.27
+   Compiling quote v1.0.47
+   Compiling libc v0.2.191
+   Compiling find-msvc-tools v0.1.15
+   Compiling shlex v2.0.1
+   Compiling pkg-config v0.3.34
+   Compiling version_check v0.9.5
+   Compiling crossbeam-utils v0.8.23
+   Compiling serde_core v1.0.229
+   Compiling cfg-if v1.0.5
+   Compiling crossbeam-epoch v0.9.21
+   Compiling crossbeam-deque v0.8.8
+   Compiling rayon-core v1.13.0
+   Compiling generic-array v0.14.7
+   Compiling either v1.19.0
+   Compiling log v0.4.35
+   Compiling rten-base v0.28.0
+   Compiling syn v2.0.119
+   Compiling syn v3.0.9
+   Compiling jobserver v0.1.35
+   Compiling typeid v1.0.3
+   Compiling smallvec v1.16.4
+   Compiling cc v1.10.0
+   Compiling simd-adler32 v0.3.10
+   Compiling typenum v1.20.1
+   Compiling rayon v1.12.0
+   Compiling zerocopy v0.8.63
+   Compiling libm v0.2.16
+   Compiling autocfg v1.5.1
+   Compiling crc32fast v1.5.3
+   Compiling rustversion v1.0.23
+   Compiling bytemuck_derive v1.12.1
+   Compiling num-traits v0.2.19
+   Compiling adler2 v2.0.1
+   Compiling memchr v2.8.3
+   Compiling zstd-sys v2.2.0+zstd.1.6.0
+   Compiling zerocopy-derive v0.8.63
+   Compiling bytemuck v1.25.2
+   Compiling aho-corasick v1.1.5
+   Compiling block-buffer v0.10.4
+   Compiling crypto-common v0.1.7
+   Compiling ahash v0.8.15
+   Compiling subtle v2.6.1
+   Compiling same-file v1.0.6
+   Compiling heck v0.5.0
+   Compiling equivalent v1.0.3
+   Compiling hashbrown v0.17.1
+   Compiling serde v1.0.229
+   Compiling rten-parallel v0.28.0
+   Compiling regex-syntax v0.8.12
+   Compiling zmij v1.0.23
+   Compiling rten-tensor v0.28.0
+   Compiling indexmap v2.14.2
+   Compiling walkdir v2.5.0
+   Compiling digest v0.10.7
+   Compiling constant_time_eq v0.6.2
+   Compiling miniz_oxide v0.9.1
+   Compiling cmake v0.1.58
+   Compiling serde_derive v1.0.229
+   Compiling nasm-rs v0.3.2
+   Compiling regex-automata v0.4.19
+   Compiling vcpkg v0.2.15
+   Compiling getrandom v0.4.3
+   Compiling fnv v1.0.7
+   Compiling once_cell v1.21.4
+   Compiling rten-simd v0.28.0
+   Compiling zlib-rs v0.6.8
+   Compiling thiserror v2.0.21
+   Compiling libsqlite3-sys v0.30.1
+   Compiling openh264-sys2 v0.9.10
+   Compiling audiopus_sys v0.2.2
+   Compiling zeroize_derive v1.5.0
+   Compiling liblzma-sys v0.4.9
+   Compiling thiserror-impl v2.0.21
+   Compiling serde_json v1.0.154
+   Compiling bumpalo v3.20.3
+   Compiling logos-codegen v0.16.1
+   Compiling flate2 v1.1.10
+   Compiling rustc-hash v2.1.3
+   Compiling zstd-safe v7.4.2
+   Compiling bitflags v2.13.2
+   Compiling zopfli v0.8.4
+   Compiling zeroize v1.9.2
+   Compiling logos-derive v0.16.1
+   Compiling rten-vecmath v0.28.0
+   Compiling rten-gemm v0.28.0
+   Compiling hashbrown v0.14.5
+   Compiling rten-shape-inference v0.28.0
+   Compiling strum_macros v0.28.0
+   Compiling safe_arch v1.2.0
+   Compiling derive_more-impl v2.1.1
+   Compiling num_cpus v1.17.0
+   Compiling clap_lex v1.1.2
+   Compiling twox-hash v2.1.5
+   Compiling itoa v1.0.18
+   Compiling deranged v0.5.9
+   Compiling winnow v1.0.5
+   Compiling num-conv v0.2.2
+   Compiling rten-onnx v0.28.0
+   Compiling powerfmt v0.2.1
+   Compiling typed-path v0.13.0
+   Compiling time-core v0.1.9
+   Compiling anstyle v1.0.15
+   Compiling anyhow v1.0.104
+   Compiling clap_builder v4.6.7
+   Compiling time v0.3.55
+   Compiling rten v0.28.0
+   Compiling zip v9.8.2
+   Compiling toml_parser v1.1.7+spec-1.1.0
+   Compiling derive_more v2.1.1
+   Compiling lz4_flex v0.14.2
+   Compiling wide v1.7.1
+   Compiling strum v0.28.0
+   Compiling hashlink v0.9.1
+   Compiling logos v0.16.1
+   Compiling quick-xml v0.42.0
+   Compiling num-integer v0.1.47
+   Compiling half v2.7.1
+   Compiling rten-imageproc v0.28.0
+   Compiling rten-sequence v0.28.0
+   Compiling hmac v0.12.1
+   Compiling clap_derive v4.6.7
+   Compiling miniz_oxide v0.8.9
+   Compiling toml_datetime v1.1.3+spec-1.1.0
+   Compiling serde_spanned v1.1.3
+   Compiling fdeflate v0.3.7
+   Compiling x86sim-core v0.1.0 (/home/doc/sy/c/tmp/patch-build.4B9a1B/tools/launcher/core)
+   Compiling tinyvec v1.13.3
+   Compiling base64 v0.23.1
+   Compiling fallible-iterator v0.3.0
+   Compiling cpufeatures v0.2.17
+   Compiling regex-lite v0.1.9
+   Compiling fallible-streaming-iterator v0.1.9
+   Compiling sha2 v0.10.9
+   Compiling plist v1.10.5
+   Compiling openusd v0.9.0
+   Compiling unicode-normalization v0.1.26
+   Compiling png v0.18.1
+   Compiling clap v4.6.7
+   Compiling toml v1.2.3+spec-1.1.0
+   Compiling pbkdf2 v0.12.2
+   Compiling opus v0.3.1
+   Compiling num-bigint v0.4.8
+   Compiling liblzma v0.4.9
+   Compiling x86sim-hubapi v0.1.0 (/home/doc/sy/c/tmp/patch-build.4B9a1B/tools/launcher/web/hubapi)
+   Compiling zstd v0.13.6
+   Compiling blake2 v0.10.6
+   Compiling memmap2 v0.9.12
+   Compiling base64 v0.22.1
+   Compiling jpeg-encoder v0.7.1
+   Compiling sha1_smol v1.0.1
+   Compiling qrcode v0.14.1
+   Compiling shlex v1.3.0
+   Compiling openh264 v0.9.10
+   Compiling rusqlite v0.32.1
+   Compiling ocrs v0.14.0
+warning: unused `ExitCode` that must be used
+   --> core/src/bin/x86sim_parts/dev.rs:240:17
+    |
+240 |                 exec(c);
+    |                 ^^^^^^^
+    |
+    = note: `#[warn(unused_must_use)]` (part of `#[warn(unused)]`) on by default
+help: use `let _ = ...` to ignore the resulting value
+    |
+240 |                 let _ = exec(c);
+    |                 +++++++
+
+warning: `x86sim-core` (bin "x86sim") generated 1 warning
+    Finished `release` profile [optimized] target(s) in 4m 00s
+x86Sim apply complete
+
+real	4m34.631s
+user	18m20.000s
+sys	0m35.066s
+exit 0 at 15:54:44
