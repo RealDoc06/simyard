@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { commands, screenText } from "../device.ts";
+import { commands, screenshot, screenText } from "../device.ts";
 import { agentAction, run } from "../x86sim.ts";
 import type { Artifacts } from "./artifacts.ts";
 
@@ -228,9 +228,8 @@ export async function deviceCommand(
 				}),
 			};
 		case "screenshot":
-			return artifacts.screenshot((path) =>
-				commands.screenshot.run({ ...device, path }),
-			);
+			// The lease supplies the resolved phone and the artifact supplies the PNG path.
+			return artifacts.screenshot((path) => screenshot(phone, path));
 		case "install":
 		case "reinstall": {
 			const id = argument(meta?.uploadedArtifactId);

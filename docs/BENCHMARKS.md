@@ -174,6 +174,28 @@ The phone used 17.03 CPU seconds, including 3.56 s in mtlvk and 2.06 s in Settin
 The recorder and FFmpeg used 21.32 CPU seconds over 10.97 s wall time.
 The recording stress of a continuous scroll remains unmeasured.
 
+## Idle cost of Home Screen widgets and live wallpaper
+
+On devbox on 2026-12-05, two iPhone 17 Pro pool members used the same iOS 27.2 translation image and
+CPU renderer. Each was sampled alone on Home after capturing Settings and waiting 30 s. Six x86Sim
+status samples were spaced 20 s apart with the viewer and recorder stopped. Values are median (min–max).
+
+| Metric | Lean opt-out | Default |
+|---|---:|---:|
+| Phone process PSS (MiB) | 1,102 (929–1,750) | 1,405 (1,351–1,899) |
+| Graphics helper PSS (MiB) | 615 (609–617) | 540 (513–543) |
+| Phone CPU (% of one core) | 9 (7–24) | 11.5 (10–31) |
+| Phone processes | 61 (57–67) | 69.5 (68–71) |
+
+Phone PSS rose by 303 MiB. The graphics helper has its own footprint and is shared by phones using the same GPU.
+In the default phone's last process sample, WidgetRenderer and chronod accounted for 96 MiB,
+MercuryPoster and PosterBoard for 74 MiB, and the MapKit snapshot service for 76 MiB. The renderer and
+poster processes support visible features. x86Sim already reclaims suspended widget extensions, and the
+measured process footprint varied during refreshes. The asset and graphics working sets need measurements
+across two settled default phones before estimating their incremental cost.
+
+Samples are in `~/.local/share/simyard/fidelity/{lean-27.2,default-27.2}/idle.jsonl`.
+
 ## What stock already does
 
 | Already in x86Sim v0.10.2 | Still open for simyard |

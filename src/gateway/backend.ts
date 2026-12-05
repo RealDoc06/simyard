@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import { compareVersions } from "../catalogue.ts";
+import { poolName } from "../pool.ts";
 import { home, installedRuntimes, poolNames, run } from "../x86sim.ts";
 
 const varDir = join(home, "x86sim", "data", "var");
@@ -40,7 +41,9 @@ export async function offers(): Promise<Offer[]> {
 			const match = runtimes.find(
 				({ version, build }) => runtime === `ios-${version}-${build}-arm64`,
 			);
-			return match ? [{ pool, model, ...match }] : [];
+			return match && pool === poolName(model, match.build)
+				? [{ pool, model, ...match }]
+				: [];
 		}),
 	);
 	return groups

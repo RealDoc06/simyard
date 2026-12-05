@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -51,6 +52,39 @@ const Selector = z.object({
 	phone: z.string().optional(),
 });
 type Options = z.input<typeof Selector>;
+const leanHome = process.env.SIMYARD_LEAN === "1";
+
+// Old templates have already lost their widget layout. Keep their pool IDs
+// for the lean opt-out and use a fresh template for the default.
+export function poolName(model: string, build: string, lean = leanHome) {
+	const key = lean ? [model, build] : [model, build, "widgets+wallpaper"];
+	// Leave room for x86Sim's "-template" suffix in the guest Metal socket path.
+	return (
+		"s" +
+		createHash("sha256").update(JSON.stringify(key)).digest("hex").slice(0, 7)
+	);
+}
+
+// x86Sim strips widgets when booting a phone with widgets disabled. Enable
+// the features before the first boot so clones inherit the layout and profile.
+async function configureTemplate(id: string, model: string, build: string) {
+	const name = `${id}-template`;
+	const dir = join(data, "var", `device-a64-${name}`);
+	if (existsSync(join(dir, ".home-reached"))) return;
+	if (!existsSync(join(dir, "runtime")))
+		await run("x86sim", [
+			"device",
+			"create",
+			"--model",
+			model,
+			"--ios",
+			build,
+			name,
+		]);
+	for (const feature of ["widgets", "wallpaper"])
+		await run("aot", ["--device", dir, "features", "set", feature, "on"]);
+}
+
 // `up` and `take` can boot phones, so they run in their own scope (see `run`).
 async function pool(name: string, ...args: string[]) {
 	return run("x86sim", ["pool", ...args, "--pool", name, "--json"], {
@@ -212,13 +246,7 @@ async function acquire(options: Options) {
 	)
 		throw new Error(`Phone ${phone} is already taken`);
 	await mountRuntime(rt.version, rt.build);
-	// Leave room for x86Sim's "-template" suffix in the guest Metal socket path.
-	const id =
-		"s" +
-		createHash("sha256")
-			.update(JSON.stringify([model, rt.build]))
-			.digest("hex")
-			.slice(0, 7);
+	const id = poolName(model, rt.build);
 	checkPoolPath(id);
 	const state = await status(id);
 	if (!state.free && !state.members.some((m) => m.state === "resetting")) {
@@ -227,6 +255,7 @@ async function acquire(options: Options) {
 		// its reported room before growing the pool or preparing a template.
 		if (!state.room_for && leased === state.members.length)
 			throw noRoom(model, state);
+		if (!leanHome) await configureTemplate(id, model, rt.build);
 		await pool(
 			id,
 			"up",

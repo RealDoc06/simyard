@@ -83,6 +83,11 @@ simyard release --phone tablet
 
 The optional name is a lease alias. Device actions also accept an explicit x86Sim device name. With one lease, omit `--phone`. x86Sim leases expire after 30 minutes. Release returns the device to the warm pool with x86Sim's app reset. `take` mounts the runtime's image when it is not mounted (after a reboot, for example).
 
+New default pools boot with Home Screen widgets and live wallpaper enabled. Existing templates have a widget-free layout,
+so the first default `take` after upgrading prepares a fresh template. Set `SIMYARD_LEAN=1` for the CLI, MCP server, or
+gateway to use pools without those two features and reuse existing templates. Start the gateway with the same setting
+used to warm its pools.
+
 ### Read and interact
 
 `screen` prints accessibility text with element refs. `tap --ref @e3` or `tap --x 25 --y 90` taps in screen points. Use `type --text "Hello"`, `swipe --direction left` (or `swipe --x1 201 --y1 600 --x2 201 --y2 200`), or `scroll --direction down --amount 1`. Each action returns the settled screen: simyard re-reads it for up to 30 s while the front app is still busy. While the software keyboard is up, `scroll` and a directional `swipe` drag inside the visible part above it (x86Sim's own gestures start on the keyboard there and move nothing). Input needs Apple's simulator host components.
