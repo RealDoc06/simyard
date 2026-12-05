@@ -30,8 +30,13 @@ minute thaw checks are in `docs/BENCHMARKS.md`.
 
 Who is frozen (`X86SIM_IDLE_FREEZE`):
 
-- `free`, simyard's default: only a pool phone nobody holds (released, or its lease ran out), 20 s after its
-  reset. No app of anyone's runs on such a phone and nobody watches it.
+- `free`, simyard's default: only a pool phone that is free and has finished its reset, 20 s after it. No app
+  of anyone's runs on such a phone and nobody watches it. A phone whose lease ran out or whose holder died is
+  not free yet: the watcher has the pool reset it at once (the pool's own rule, which used to wait for the next
+  pool command), and it is frozen after that. A phone given back without a finished reset (x86Sim's
+  `pool release --reset none`, or a reset that failed) counts as held, because what its last holder left may
+  still run. simyard always releases with a reset (`take` and `release` pass no reset mode, x86Sim's default is
+  `apps`), so only a failed reset leaves such a phone.
 - A phone someone holds is never frozen by default. Its apps, timers, downloads and notifications run on between
   commands as on Apple's simulator, and its idle CPU is what it was before these patches.
 - A number of seconds is the opt-in "the phone sleeps between actions": a held phone is frozen as well, after
@@ -47,16 +52,31 @@ How it stays safe:
   phone while they run, and thaw it first. The watcher freezes only while it holds that lock exclusively and
   looks at the phone again under it, so a phone is never frozen under a command or during its shutdown. Status
   commands (`simyard ls`) neither thaw a phone nor count as use.
-- A command gets the phone only once the kernel confirmed the thaw; simyard's own holds (viewer input, recorder
-  start, the island request) wait for x86Sim's `ready` and fail otherwise. A freeze the kernel does not confirm
-  within 5 s is taken back and tried again later, 30 s to 16 minutes apart, also across a restart of the phone.
+- Under that lock the watcher reads the phone's setting and its place in its pool again, so a command that set
+  `0` or a `take` that came while it was probing the phone wins. The pool's health probes take the lock shared
+  too, so a phone is not frozen under a probe and then called hung.
+- A command gets the phone only once the kernel says it runs (`cgroup.events`, not the request bit); simyard's
+  own holds (viewer input, the video stream, recorder start, the island request) wait for x86Sim's `ready` line
+  and fail otherwise. A freeze the kernel does not confirm within 5 s is taken back and tried again later, 30 s
+  to 16 minutes apart, also across a restart of the phone.
+- A `take` hands out a phone that answers, or fails. Until it is done the lease belongs to the taking process
+  itself, so the pool frees it at once if that process dies. A thawed phone whose SpringBoard or input does not
+  answer within 30 s goes back to the pool to be restarted, and the take goes on with another phone or reports
+  it.
+- A process that dies in the middle leaves nothing wrong. The freeze is open in the clock's record from before
+  the request until the kernel says the phone runs again, so the next thaw counts whatever a dead watcher or a
+  dead command left uncounted. `scripts/idle-crash-proof.sh` kills the watcher right after its freeze request
+  and a `take` between counting and thawing, and checks what the next command finds.
+- A live viewer's video stream holds the phone awake itself. It does not depend on the watcher noticing that
+  frames are wanted, so a dead watcher cannot leave a viewer on a frozen phone's last frame.
 - A phone that is busy (over half a core in the last 10 s) is left running until it has gone unused for 5 times
   its freeze time (never less than 5 minutes), and a phone that is not healthy is never frozen.
 - Uptime stands still while frozen (patch `0031`, in the translator): `mach_absolute_time` and every timer
   deadline built on it leave out the frozen time, as they do on a Mac that slept. Without this a thawed phone
   found every animation and uptime timer minutes late. The wall clock and `mach_continuous_time` keep counting.
-  The frozen time is recorded in one write, and a freeze whose record is missing is noticed and counted from
-  then on. The launcher freezes nothing under a translator without this clock.
+  Each step of the record is one write, thaws of one phone go one at a time, and a freeze whose record is
+  missing is noticed and counted from then on. The launcher freezes nothing under a translator without this
+  clock.
 - Linux may drop a frozen phone's file pages when the host runs short of memory. Thawed like that, SpringBoard
   did not answer in time and iOS restarted it. The launcher notes the pages a phone had in memory when it
   freezes and reads the missing ones back before the thaw (nothing to read when nothing was dropped). A phone

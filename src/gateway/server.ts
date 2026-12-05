@@ -503,8 +503,15 @@ export async function serveGateway() {
 		const leaseRoute = media.exec(route);
 		if (leaseRoute) {
 			const [, id, action] = leaseRoute;
-			if (method === "GET" && action === "stream")
+			if (method === "GET" && action === "stream") {
+				// A viewer that only watches asks for frames through the ring, and only x86Sim's watcher thaws a
+				// frozen phone for that. The stream holds the phone awake itself, as the recorder does, so it
+				// never serves a frozen phone's last frame: it fails when the phone cannot be woken.
+				const sleep = await keepAwake(requireLease(id).phone);
+				if (res.destroyed) return sleep();
+				res.once("close", sleep);
 				return requireLease(id).video.add(res);
+			}
 			if (method === "POST" && action === "renew")
 				return reply(res, await heartbeat(requireLease(id)));
 			if (method === "DELETE" && !action) {
