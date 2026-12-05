@@ -24,7 +24,9 @@ straight from Apple, Apple's license terms apply to them, and they are never red
 Needs x86-64 Linux with FUSE (`fusermount3`); tested on Debian 13. Also Node 24.2 or newer and pnpm. Disk: a
 runtime takes about 9 GB plus up to about 6 GB of translation cache. It is unpacked while it downloads, so
 an install needs no more room than the runtime itself, and installs stop rather than leave less than 9 GB
-free. Xcode's SDK adds about 5 GB. Past the
+free. Xcode's SDK adds about 5 GB. Each phone is cloned from a template: a full copy (0.5 to 1.5 GB) on ext4,
+about 0.1 GB where the phones are on XFS or btrfs (see [Phones that share blocks](#phones-that-share-blocks)).
+Past the
 system packages below, no sudo: everything goes under `SIMYARD_HOME` (default `~/.local/share/simyard`).
 
 On a fresh Debian 13, as an admin once:
@@ -68,6 +70,27 @@ Notes on `setup xcode`:
   two-factor code are then read from stdin.
 - xtool's own Apple sign-in is skipped on purpose. It goes through a third-party "anisette" service and is only
   needed for real iPhones, which simyard does not use.
+
+### Phones that share blocks
+
+x86Sim clones a phone from its pool's template. On a file system with reflinks (XFS, btrfs) the clone shares the
+template's blocks and only what the phone changes takes space; on ext4 every phone is a full copy.
+`simyard setup status` says which one applies in its `phones` row. Nothing else changes: same phones, same files.
+
+On an ext4 machine an admin can give the phones an XFS volume kept in a file. Stop all phones first; existing
+pools are not moved (`simyard runtime rm` and a new `take` recreate them).
+
+```sh
+fallocate -l 32G ~/.local/share/simyard/phones.img
+/usr/sbin/mkfs.xfs ~/.local/share/simyard/phones.img     # package xfsprogs
+sudo mount -o loop ~/.local/share/simyard/phones.img ~/.local/share/simyard/x86sim/data/var
+sudo chown "$USER": ~/.local/share/simyard/x86sim/data/var
+```
+
+Add the mount to `/etc/fstab` to keep it across restarts. `fallocate` reserves the space up front. A sparse file
+(`truncate -s 32G`, mounted with `-o loop,discard`) takes space only as phones do, but then a full host disk
+shows up inside the volume as stalled or failed writes instead of "disk full". Numbers in `docs/BENCHMARKS.md`,
+"Disk: phones".
 
 ### List runtimes
 
