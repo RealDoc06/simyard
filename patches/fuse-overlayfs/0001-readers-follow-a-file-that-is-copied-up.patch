@@ -1,0 +1,121 @@
+Subject: [PATCH] readers follow a file that is copied up
+
+A read-only descriptor opened on a lower layer keeps reading the lower file after another descriptor's
+first write copies the file up, so the reader misses every later write once its pages leave the cache.
+Track those descriptors and point them at the upper file when the copy-up finishes.
+
+diff --git a/main.c b/main.c
+--- a/main.c
++++ b/main.c
+@@ -3107,6 +3107,61 @@
+   return 0;
+ }
+ 
++/* Read-only descriptors opened on a lower layer, by descriptor number: the inode each one reads.  When that
++   inode is copied up they are pointed at the copy, so a reader that opened the file before another process
++   first wrote to it sees those writes, as it would on a single file system.  */
++static struct ovl_ino **lower_readers;
++static size_t lower_readers_len;
++
++static int
++track_lower_reader (int fd, struct ovl_ino *ino)
++{
++  if ((size_t) fd >= lower_readers_len)
++    {
++      size_t len = (size_t) fd * 2 + 64;
++      struct ovl_ino **grown = realloc (lower_readers, len * sizeof (*grown));
++
++      if (grown == NULL)
++        return -1;
++      memset (grown + lower_readers_len, 0, (len - lower_readers_len) * sizeof (*grown));
++      lower_readers = grown;
++      lower_readers_len = len;
++    }
++  lower_readers[fd] = ino;
++  return 0;
++}
++
++static void
++forget_lower_reader (int fd)
++{
++  if ((size_t) fd < lower_readers_len)
++    lower_readers[fd] = NULL;
++}
++
++/* NODE now has its data in the upper layer at node->path.  */
++static int
++repoint_lower_readers (struct ovl_data *lo, struct ovl_node *node)
++{
++  cleanup_close int fd = -1;
++  size_t i;
++
++  for (i = 0; i < lower_readers_len; i++)
++    {
++      if (lower_readers[i] != node->ino)
++        continue;
++      if (fd < 0)
++        {
++          fd = TEMP_FAILURE_RETRY (safe_openat (get_upper_layer (lo)->fd, node->path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW, 0));
++          if (fd < 0)
++            return -1;
++        }
++      if (dup2 (fd, (int) i) < 0)
++        return -1;
++      lower_readers[i] = NULL;
++    }
++  return 0;
++}
++
+ static int
+ copyup (struct ovl_data *lo, struct ovl_node *node)
+ {
+@@ -3267,6 +3322,10 @@
+         goto exit;
+     }
+ 
++  ret = repoint_lower_readers (lo, node);
++  if (ret < 0)
++    goto exit;
++
+ success:
+   ret = 0;
+ 
+@@ -3901,12 +3960,14 @@
+ static void
+ ovl_release (fuse_req_t req, fuse_ino_t ino, struct fuse_file_info *fi)
+ {
++  cleanup_lock int l = enter_big_lock ();
+   int ret;
+   (void) ino;
+ 
+   if (UNLIKELY (ovl_debug (req)))
+     fprintf (stderr, "ovl_release(ino=%" PRIu64 ")\n", ino);
+ 
++  forget_lower_reader (fi->fh);
+   ret = close (fi->fh);
+   fuse_reply_err (req, ret == 0 ? 0 : errno);
+ }
+@@ -4021,16 +4082,22 @@
+   struct ovl_data *lo = ovl_data (req);
+   cleanup_lock int l = enter_big_lock ();
+   cleanup_close int fd = -1;
++  struct ovl_node *node = NULL;
+ 
+   if (UNLIKELY (ovl_debug (req)))
+     fprintf (stderr, "ovl_open(ino=%" PRIu64 ")\n", ino);
+ 
+-  fd = ovl_do_open (req, ino, NULL, fi->flags, 0700, NULL, NULL);
++  fd = ovl_do_open (req, ino, NULL, fi->flags, 0700, &node, NULL);
+   if (fd < 0)
+     {
+       fuse_reply_err (req, errno);
+       return;
+     }
++  if (node && ! node->hidden && lo->upperdir && node->layer != get_upper_layer (lo) && track_lower_reader (fd, node->ino) < 0)
++    {
++      fuse_reply_err (req, ENOMEM);
++      return;
++    }
+   fi->fh = fd;
+   if (get_timeout (lo) > 0)
+     fi->keep_cache = 1;
