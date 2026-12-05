@@ -31,11 +31,44 @@ function command<S extends z.ZodRawShape, R>(
 		run: (input: unknown) => execute(schema.parse(input)),
 	};
 }
+// The screen part of an x86Sim snapshot or action result, with Home's widgets put in their place (homeWidgets).
+// Every command that returns a screen goes through this.
 export function screenText(output: string) {
 	const header = output.match(/^device [^\n]+ · front /m);
 	if (header?.index === undefined)
 		throw new Error(output.trim() || "x86Sim returned no screen");
-	return output.slice(header.index).trimEnd();
+	return homeWidgets(output.slice(header.index).trimEnd());
+}
+// The process that draws Home's widgets, which RunningBoard (and so x86Sim) counts as a foreground app.
+const widgetRenderer = /^com\.apple\.chrono\.WidgetRenderer\b/;
+// The front apps without the widget renderer; Home (SpringBoard) when nothing else is left. Used for the screen
+// text and the gateway's snapshot.
+export function frontApps(front: readonly string[]) {
+	const apps = front.filter((app) => !widgetRenderer.test(app));
+	return apps.length ? apps : ["com.apple.springboard"];
+}
+// x86Sim reports the widget renderer as the front app on Home and lists the widgets' elements first. This names Home
+// as the front and lists the widgets after the home screen's icons; under an app the widgets are covered and dropped.
+function homeWidgets(screen: string) {
+	const [head = "", ...lines] = screen.split("\n");
+	const m = /^(device .+ · front )([^·]+?)((?: · .*)?)$/.exec(head);
+	const listed = m?.[2]?.split(", ") ?? [];
+	if (!m || !listed.some((app) => widgetRenderer.test(app))) return screen;
+	const front = frontApps(listed);
+	// Every line that is not an element starts a section ("app X:", "home screen:", "status bar: ...", "busy ...").
+	const sections: string[][] = [];
+	for (const line of lines)
+		if (!/^\s*@e\d+ /.test(line) || !sections.length) sections.push([line]);
+		else sections.at(-1)?.push(line);
+	const isWidgets = (s: string[]) =>
+		/^app com\.apple\.chrono\.WidgetRenderer\S*:$/.test(s[0] ?? "");
+	const widgets = sections.filter(isWidgets);
+	const rest = sections.filter((s) => !isWidgets(s));
+	if (front[0] === "com.apple.springboard") {
+		const at = rest.findIndex((s) => s[0] === "home screen:");
+		rest.splice(at < 0 ? rest.length : at + 1, 0, ...widgets);
+	}
+	return [`${m[1]}${front.join(", ")}${m[3]}`, ...rest.flat()].join("\n");
 }
 // True while a snapshot is not the screen an agent should act on: an app did not answer it (still launching or
 // navigating) or the front app is not known yet.

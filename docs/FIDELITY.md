@@ -119,6 +119,26 @@ The new default added 303 MiB of median phone-process PSS and 2.5 percentage poi
 sequential idle samples. [BENCHMARKS.md](BENCHMARKS.md#idle-cost-of-home-screen-widgets-and-live-wallpaper)
 records the sample ranges and the graphics helper separately.
 
+## Launch card and progress row (2026-12-05, devbox, patch set `6c8a33ba`)
+
+Patches 0020 (splashboardd) and 0021 (knowledge services and dasd), pool phones, against the same Apple reference.
+**Before** is the 27.2 default pool above. SSIM / share of differing pixels.
+
+| | before 27.2 | after 27.2 | after 27.3 beta 2 |
+|---|---|---|---|
+| Settings whole | 0.890 / 14.2% | **0.999 / 0.05%** pass | **0.999 / 0.05%** pass |
+| Settings rows | 0.809 / 18.6% | **1.000 / 0.00%** pass | **1.000 / 0.00%** pass |
+| Home whole | 0.996 / 0.36% | 0.996 / 0.27% | 0.996 / 0.38% |
+| General whole | 0.999 / 0.05% | 0.999 / 0.05% | 0.999 / 0.05% |
+| "Optimizing" row | absent | present after 637 s | present after 631 s |
+| Recording: frames in motion (Apple 13) | 219 | 70 | 53 |
+| Recording: lowest SSIM during the zoom | 0.755 | 0.871 | 0.874 |
+| Recording: SSIM once settled | (none) | 0.999 | 0.998 |
+| Recording: card | black, then black ~3 s | Settings' launch screen, Settings ~1.2 s later | Settings' content |
+
+The recording still fails on length: the zoom runs at this CPU's speed. The captures and reports are in
+`~/.local/share/simyard/fidelity/after-27.2/` and `~/.local/share/simyard/fidelity/after-27.3/`.
+
 ## The differences and their causes
 
 1. **Dynamic Island in screenshots. Capture method. Fixed.** Apple's `simctl io screenshot` leaves the island out,
@@ -145,47 +165,32 @@ records the sample ranges and the graphics helper separately.
    rates them 750 MB (widgets) and 207 MB (wallpaper). simyard enables both features before the new template's
    first boot. The previous pool ID and its widget-free IconState.plist remain usable with `SIMYARD_LEAN=1`.
    Set the same variable when starting the gateway to offer those pools.
-3. **"Optimizing Search and Siri". Open.** Apple's fresh simulator showed the row at the end of the 632 s
-   wait. The iOS 27.2 Preferences binary calls `SpotlightKnowledge.PipelineCompleteness.currentStatus()` and
-   chooses whether to show the row from its progress display state. The framework queries
-   `com.apple.spotlightknowledged`. The runtime registers that Mach service in
-   `com.apple.spotlightknowledged.updater.plist`, which also declares the Settings pipeline-completeness
-   post-install task. Both knowledge jobs ship in 27.2 and 27.3 beta 2. x86Sim omits them from its standard
-   jobs, and the 27.2 pool's generated launch directory confirms the omission. The standard job set includes
-   `searchd`, `corespotlightservice` and `assistantd`. The updater's background task also needs to be
-   scheduled. x86Sim's standard jobs omit the scheduler (`dasd` runs only with its Mac model relay).
-   Compare the Settings root and settled recording after both manifests confirm the row is absent.
-   Until then, keep reporting the raw scores and flag the first-boot state mismatch. The current reference
-   shifts every row below the progress card, so the existing scores are 0.809 SSIM for Settings rows
-   and 0.957 for the settled recording.
+3. **"Optimizing Search and Siri". Fixed (patch 0021).** Settings shows the row from
+   `SpotlightKnowledge.PipelineCompleteness`, which asks `com.apple.spotlightknowledged`, the updater's Mach service.
+   x86Sim's iOS job set had neither knowledge job, nor `dasd`, which runs the updater's post-install task that first
+   computes the completeness (x86Sim started dasd only with its Mac model relay). The patch adds the three jobs and
+   keeps the updater and dasd out of x86Sim's idle kill: restarted on demand, the updater answered after Settings had
+   gone ("missing sender entitlement"). The updater reports `visibleWithoutPercentage`, level minimal, as on a fresh
+   Apple phone, and the row stayed for the capture's whole 637 s wait (Apple's: 632 s). It goes away when dasd's
+   8 h completeness task (`settings-ui-pipeline-completeness`, first window 6.4 to 8 h after first boot) finds the
+   pipelines done; that was not observed here. The query answers 5 to 20 s after Settings launches on devbox, so the
+   capture checks after 20 s. Cost and evidence: [SERVICES.md](SERVICES.md#added-to-x86sims-set).
 4. **Wallpaper and glass. No difference.** The low lower-half score was the icon grid sitting where Apple's second
    icon row is (no widgets). Wallpaper 0.997, search pill 0.997, dock glass 0.997 in every column.
-5. **Recording. Open.** Apple's warm launch zooms a card showing Settings' saved snapshot and
-   settles in 13 frames. simyard's card is black from its first frame, then the screen stays black for about 3 s
-   until Settings draws its first frame. Settings stays alive in the background (same process before and after),
-   and its snapshots exist in `Library/SplashBoard/Snapshots/com.apple.Preferences`. Both saved AAPL files
-   decoded offline using the installed LZFSE and ASTC libraries. They contain legible light and dark Settings
-   screens. x86Sim's `linux/arm64jit/astc.cpp` describes the snapshot path through ImageIO's libate decoder,
-   which runs on the CPU. SpringBoard also logged a native 1206 × 2622 ASTC decode on 27.2. The archived
-   bundle-launch recording shows a populated card on the same renderer. Repeated on the new 27.2 pool phone,
-   with the same Settings process before and after each launch:
-
-   | Trigger and preparation | Frames | Minimum animation SSIM | Settled SSIM | Card |
-   |---|---:|---:|---:|---|
-   | Apple `App-prefs:` after closing Safari | 13 | | | Settings visible |
-   | simyard bundle launch from Home | 98 | 0.880 | 0.957 | Settings visible |
-   | simyard `App-prefs:` from Home | 102 | 0.755 | 0.957 | Black |
-   | simyard `App-prefs:` after closing Safari | 84 | 0.756 | 0.957 | Black |
-
-   The trigger matters on the same renderer, and matching Apple's Safari warm-up leaves the black card.
-   The card was also black when sending the URL through `x86sim openurl` (0.756 minimum SSIM) and
-   `x86sim open --after none` (0.761). Both bypass the accessibility wait. The regular `open` scored
-   0.756 in the same run. The captures and snapshot-file access log are in
-   `~/.local/share/simyard/fidelity/url-dispatch-27.2/`.
-   Trace the snapshot selected by SpringBoard and its IOSurface on the two launch routes to distinguish
-   missing snapshot selection from a missing or invalid texture upload. The recordings, reports and sampled
-   frames are in `~/.local/share/simyard/fidelity/default-27.2/launch-paths/`. Apple's 13 frames have no
-   softened frame. simyard's slower zoom shows Home softening behind the card.
+5. **Recording. Black card fixed (patch 0020); speed-bound difference open.** SpringBoard asks splashboardd
+   (`com.apple.splashboard.launchimage`) for a generated launch image on every launch by URL and every cold launch,
+   and waits 2 s. x86Sim's iOS job set had no splashboardd, so the request failed ("cannot get endpoint") and the
+   zoom showed a black card, then black until Settings drew. With the job added, x86Sim's idle kill reclaimed
+   splashboardd after 30 s and its restart (2.2 to 2.3 s here) still missed the 2 s wait; the patch keeps it
+   resident. Logs and recordings of each step (`trace-url`, `fix-url`, `fix2-url`, `fix3-url`) are in
+   `~/.local/share/simyard/fidelity/gapA/`. The card now shows Settings' generated launch screen (white), then
+   Settings fades in about 1.2 s later. Apple's card shows Settings' content because its
+   app draws its first frame inside the 13-frame zoom; here that takes over a second of CPU. Faster first frames
+   (translation and drawing speed) would close it, not a service change. A phone's very first cold launch can
+   still miss the wait while splashboardd starts; Apple's job is on demand too, so it is not started at boot.
+   Separately, an accessibility query while Settings is suspended can kill Settings with SIGPIPE: x86Sim's
+   `host/simax/simax.m` writes to a socket the host already closed. Setting `SO_NOSIGPIPE` there would fix it
+   upstream.
 
 Also found:
 
