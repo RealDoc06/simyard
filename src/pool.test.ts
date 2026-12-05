@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import { poolName, readPoolLeases } from "./pool.ts";
+import { poolName, readPoolLeases, refused } from "./pool.ts";
 import { defaultHome } from "./x86sim.ts";
 
 test("keeps widget-free templates in the opt-out pool", () => {
@@ -104,4 +104,23 @@ test("readPoolLeases returns only active simyard leases with live holders", asyn
 	} finally {
 		await rm(dir, { recursive: true, force: true });
 	}
+});
+
+test("a refused boot is explained with x86Sim's reasons, not with memory", () => {
+	const memory = { cost_mb: 4436.5, mem_available_mb: 18513 };
+	// the device cap is reached with 18 GB free: room_for is 0 here too
+	expect(
+		refused("iPhone 17 Pro", {
+			...memory,
+			limits: {
+				can_boot: false,
+				reasons: ["1 of 1 devices running (X86SIM_MAX_DEVICES): s-1"],
+			},
+		}).message,
+	).toBe(
+		"x86Sim is not booting another iPhone 17 Pro now: 1 of 1 devices running (X86SIM_MAX_DEVICES): s-1.",
+	);
+	expect(refused("iPhone 17 Pro", memory).message).toMatch(
+		/^No room to boot another iPhone 17 Pro\. x86Sim estimates 4437 MB/,
+	);
 });
