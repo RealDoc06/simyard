@@ -119,6 +119,15 @@ Doc's instruction on 2026-12-04: finish everything still open.
     0 CPU while frozen, first screen read after a thaw 5.5 s against 4.3 s awake. Must be fixed first: a
     failed freeze can leave the phone frozen with a wrong clock, some actions start before the thaw is
     confirmed, stop can race the freeze. Back with the author.
+    Re-check of the fixes (GPT Sol, code only, 3befce6): still do not merge. The first findings mostly hold
+    fixed. Left: a take whose thaw fails keeps the lease for 30 minutes and take can return a phone that does
+    not answer; the thaw is not confirmed with the kernel; the watcher can freeze on a setting read before a
+    command changed it; a kill at the wrong moment loses frozen time from the clock; a free phone not yet
+    reset can be paused with an app running; a video-only viewer gets a still frame if the watcher dies.
+    Decision: by default only a free phone that has finished its reset is frozen. Back with the author, with
+    the live proofs wanted.
+  - PR #29 (actions, stacked on #21): a tap through MCP 1.5 to 1.6 s against 2.5 s, a screen read 0.5 s
+    against 1.3 s. Not reviewed yet; waits for #21.
   - **Merged 2026-12-05: PR #26 (install without translating the app) and #28 (take waits out a reset).**
     GPT Sol reviewed them live on the lab: install plus two launches 72 to 111 s in total against 319 to 672 s
     before, and apps use no more CPU or memory. Its findings were fixed first: a plain install now removes the
