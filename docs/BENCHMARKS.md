@@ -469,3 +469,63 @@ After review (same day):
   launches. The translation rows above came from a shell loop that passed the flag itself.
 - Not verified: two phones installing at once and both succeeding (one of two timed out at 301.6 s in review), an
   app of production size, an app extension being activated.
+### Launch
+
+`launch` returns the app's settled screen. The app was terminated 3 s before each.
+
+| | Samples (s) | Load | Disk pressure |
+| --- | --- | ---: | ---: |
+| Before, `main` (setup run, one sample) | 38 | not recorded | not recorded |
+| After, quiet host | 7.9, 8.8, 9.2 | 2 to 8 | 1 to 21% |
+| After, alternating run | 11.0, 12.2, 9.2 | 11 to 12 | 27 to 50% |
+| After, busy host | 21.9, 11.7, 13.1 | 25 to 32 | 51 to 56% |
+
+The before number is one sample from another run, so the gain is not pinned down. Where the time goes after the
+change (Counter, 5.7 s of CPU for one launch, x86Sim's own profiler and `perf`): the process appears 2.7 to 4.4 s
+after the command starts, then runs one core for 6 to 10 s. 75% of that is already-translated code from the image
+and 2% is code translated during the launch (625 blocks against 54,104 from the image), so a bigger image has
+nothing left to give here. By function: loading the accessibility
+bundles 30% (on because the agent reads the screen), dyld's `findImageMappedAt` and its load-command walk 15 to
+18%, the translator's own dispatch 12%, Objective-C method lookup 8%.
+
+Launch zoom length (`frames`: 30 fps recording, frames from the first change to the settled app; Apple's
+simulator: 13): 197, 384, 207 at load 31 to 38, and 254, 427, 110, 184, 80, 259 earlier in the day. Not improved.
+The zoom is held open until the app has drawn, so it follows the launch time above.
+
+### Take from a stopped pool, and the image
+
+| | Seconds | Load before to after | Disk pressure |
+| --- | ---: | ---: | ---: |
+| Before, `main` | 230.6 | 0.3 | not recorded |
+| After, first boot on the full image | 254 | 9 to 19 | not recorded |
+| After | 553 | not recorded | 60 to 70% |
+| After, patched launcher | 358.5 | 16 to 50 | 40 to 58% |
+| After, patched launcher | 255.8 | 13 to 33 | 67 to 70% |
+
+No boot gain is shown. Every "after" boot ran with the disk contended; one boot read 2.8 GB through `apfs-fuse`
+and used 1 to 3 cores for its first 150 to 260 s, which is a phone waiting for the disk, not for translation. It
+has to be measured again on a quiet host or an SSD before anyone counts on it.
+
+What the change does on a runtime's first use: writes a placement table from the closest shipped one when x86Sim
+ships none for the build (iOS 27.3 beta 2: 815 rows from the 27.2 table, 14 s), then, after the template's first
+boot and before the first clone, builds the image again from the whole boot's profile (129 s and 185 s with 8
+builders).
+
+| Image | Blocks | Image file | `cache/jc-24C5049d` |
+| --- | ---: | ---: | ---: |
+| x86Sim's own, built 90 s into the first boot | 559,875 | 0.85 GB (another home, same day) | 4.3 GB (another home) |
+| After placement table and full build | 4,187,242 | 1.23 GB | not recorded |
+| After a second boot's profile and full build | 4,483,263 | 1.36 GB with Counter translated in | 3.2 GB |
+
+`x86sim-aot update` was tried first and made boots slower: it rebuilds a library inside the slot its first build
+got, so 144 libraries came out cut short (UIKitCore kept 1,847 of 185,675 profiled blocks) and the next take
+took 607 s. Only a full build lays the slots out again.
+
+### Not solved
+
+- Launch needs translator work: a native shortcut for dyld's image lookup, and x86Sim's `matchesPath` dyld patch
+  does not find its pattern on iOS 27.3 beta 2 ("call not found; not patched" in every process log).
+- installd's "Reboot detected" on every start, which is what makes its first install slow.
+- Returning to Home or launching an app restarts about 15 widget extensions and daemons that x86Sim had
+  idle-killed. A lease lasts 30 minutes and use does not renew it. `record_start` gives the recorder 10 s to
+  start, which a busy disk exceeds.
