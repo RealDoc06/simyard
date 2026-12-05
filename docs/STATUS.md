@@ -15,6 +15,9 @@ the 8 GB floor and resumed at 00:52 with 23.8 GB free; it re-measures its baseli
 while the CPUs were busy are not trustworthy, and its scripts now stop at 10 GB free. If those builds start
 again, simyard pauses again.
 
+**Apple password once more, when you are back.** The clock offset fix needs one file from Xcode, and the
+Apple sign-in has expired (password only, no code until 2027-01-03). I will ask through the private prompt.
+
 One switch only you can flip, and two things to know:
 
 0. **Device panel: turn it on in T3 Code** (your settings, so I did not touch them). `simyard gateway` is
@@ -119,16 +122,23 @@ Doc's instruction on 2026-12-04: finish everything still open.
     launch 15 to 42 s, tap 2.5 to 3.1 s, recording 30 distinct frames per second at native size.
   - Disk: 43 GB in total; each runtime 8.3 to 8.9 GB, each phone 1.9 GB, each template 1.5 GB, translation
     cache 2.1 GB per runtime, Swift and SDK 9.3 GB.
-- **Fidelity (PR #16 merged).** Screenshots hide the Dynamic Island like Apple's `simctl`; Settings, General
-  matches Apple at SSIM 0.999; method and numbers in [FIDELITY.md](FIDELITY.md). Still different from Apple's
-  simulator, being worked on now by GPT Sol (started 2026-12-05 02:22, the only agent using phones):
-  - recordings show about 3 s of black where Apple shows the app's launch snapshot;
-  - the status bar clock sits 1 pt to the right;
-  - Settings lacks the "Optimizing Search and Siri" row;
-  - home screen widgets appear only with x86Sim's `widgets` feature, which costs about 1.1 GB per phone;
-  - `simyard gateway` screenshots still show the Dynamic Island.
-- **Known small things.** `simyard ls` counts pool templates as devices. Stale `x86sim-*.scope` units from old
-  runs are listed by systemd. Real `setup xcode` and `setup toolchain` runs are still unverified.
+- **Fidelity.** Merged: PR #16 (screenshots hide the Dynamic Island, General matches Apple at SSIM 0.999),
+  PR #17 by GPT Sol (new pools have Home Screen widgets and live wallpaper on, Home matches Apple at 0.996 on
+  iOS 27.2 and 27.3 beta 2; `SIMYARD_LEAN=1` keeps the old widget-free pools; gateway screenshots hide the
+  island), PR #18 (a screenshot taken during a transition could still show the island, and one taken while
+  another command ran failed after 10 s; now 16 of 16 live shots are right). Numbers in
+  [FIDELITY.md](FIDELITY.md). Cost of the widget default: about 0.3 GB more per phone, idle CPU 9% to 11.5% of
+  one core, and a take from a stopped pool went from 95 s to about 190 s.
+  Still different from Apple's simulator:
+  - opening an app by URL shows a black launch card (opening by bundle id shows the app's snapshot, as Apple
+    does), and the app area stays black until its first draw. Being worked on now by Claude Opus (started
+    2026-12-05 04:01, the only agent using phones).
+  - Settings lacks the "Optimizing Search and Siri" row: x86Sim leaves out the Spotlight knowledge jobs.
+    Same agent.
+  - the status bar clock sits 1 pt to the right. Needs the display mask file from Xcode, which was deleted
+    after the first download; getting it again needs your Apple password once (see "needs Doc").
+- **Known small things.** `simyard ls` counts pool templates as devices and one `sleep` process is left per boot
+  (both fixed on the unmerged optimization branch). The old widget-free pools still take about 10 GB. Real `setup xcode` and `setup toolchain` runs are still unverified.
 
 ## Notes
 - **Disk.** Staged extraction and direct DMG mounting fit the 8 GB reserve. The largest pair
