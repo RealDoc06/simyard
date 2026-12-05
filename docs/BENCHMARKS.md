@@ -450,3 +450,37 @@ between installs.
   minutes, until the phone was stopped.
 - What is left is about 10 s of 2 to 5 s hand-offs between CoreSimulatorBridge, installcoordinationd, installd
   and LaunchServices, and it stretches badly when the disk is busy.
+
+### Launch
+
+`launch` returns the app's settled screen. The app was terminated 3 s before each.
+
+| | Samples (s) | Load | Disk pressure |
+| --- | --- | ---: | ---: |
+| Before, `main` (setup run, one sample) | 38 | not recorded | not recorded |
+| After, quiet host | 7.9, 8.8, 9.2 | 2 to 8 | 1 to 21% |
+| After, alternating run | 11.0, 12.2, 9.2 | 11 to 12 | 27 to 50% |
+| After, busy host | 21.9, 11.7, 13.1 | 25 to 32 | 51 to 56% |
+
+The before number is one sample from another run, so the gain is not pinned down. Where the time goes after the
+change (Counter, 5.7 s of CPU for one launch, x86Sim's own profiler and `perf`): the process appears 2.7 to 4.4 s
+after the command starts, then runs one core for 6 to 10 s. 75% of that is already-translated code from the image
+and 2% is code translated during the launch (625 blocks against 54,104 from the image), so a bigger image has
+nothing left to give here. By function: loading the accessibility
+bundles 30% (on because the agent reads the screen), dyld's `findImageMappedAt` and its load-command walk 15 to
+18%, the translator's own dispatch 12%, Objective-C method lookup 8%.
+
+Launch zoom length (`frames`: 30 fps recording, frames from the first change to the settled app; Apple's
+simulator: 13): 197, 384, 207 at load 31 to 38, and 254, 427, 110, 184, 80, 259 earlier in the day. Not improved.
+The zoom is held open until the app has drawn, so it follows the launch time above. Patch 0040 (watch the app
+while it comes to the front instead of sleeping in fixed steps) cannot show a gain while the app itself needs
+seconds.
+
+### Not solved
+
+- Launch needs translator work: a native shortcut for dyld's image lookup, and x86Sim's `matchesPath` dyld patch
+  does not find its pattern on iOS 27.3 beta 2 ("call not found; not patched" in every process log).
+- installd's "Reboot detected" on every start, which is what makes its first install slow.
+- Returning to Home or launching an app restarts about 15 widget extensions and daemons that x86Sim had
+  idle-killed. A lease lasts 30 minutes and use does not renew it. `record_start` gives the recorder 10 s to
+  start, which a busy disk exceeds.
