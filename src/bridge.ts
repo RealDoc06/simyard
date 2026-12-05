@@ -28,8 +28,14 @@ export function findAnswer(log: string, id: string) {
 }
 
 // Sends `routine` with integer arguments to the Bridge of the phone whose device folder is `device` and waits up to
-// 10 s for its answer. Throws when the routine fails or nothing answers.
-export async function bridge(device: string, routine: string, ints: number[]) {
+// `answerMs` for its answer. Throws when the routine fails or nothing answers in time; the request stays queued
+// either way, so the helper still runs it once it is free (it handles one request at a time, a launch included).
+export async function bridge(
+	device: string,
+	routine: string,
+	ints: number[],
+	answerMs = 10_000,
+) {
 	const queue = join(device, "data/tmp/x86sim-openurl");
 	const log = join(device, "data/var/log/x86sim-openurl.log");
 	const id = randomBytes(6).toString("hex");
@@ -50,7 +56,7 @@ export async function bridge(device: string, routine: string, ints: number[]) {
 		queue,
 		staging,
 	]);
-	for (let waited = 0; waited < 10_000; waited += 50) {
+	for (let waited = 0; waited < answerMs; waited += 50) {
 		await delay(50);
 		const file = await open(log).catch(() => undefined);
 		if (!file) continue;
@@ -69,7 +75,9 @@ export async function bridge(device: string, routine: string, ints: number[]) {
 			await file.close();
 		}
 	}
-	throw new Error(`Bridge ${routine}: no answer in 10 s`);
+	throw new Error(
+		`Bridge ${routine}: no answer in ${answerMs / 1000} s (the phone is busy with another command)`,
+	);
 }
 
 // The Linux path of a device's frame ring, from its sim.env (SIMFB_RING, written for the guest under /Volumes/SystemRoot).
@@ -106,25 +114,92 @@ async function frameSeq(ring: string) {
 	}
 }
 
-// Runs `capture` with the Dynamic Island hidden, as CoreSimulator does for `simctl io screenshot`: suppressed
-// through the Bridge, then the next published frame awaited (up to 3 s) so the capture cannot show the old screen.
-// Devices without an island run `capture` as is.
+// Whether a Dynamic Island is visible in the top strip of a screenshot: `strip` is the top 9% of the image as
+// 200 x 40 grey bytes. The island is a pure black pill centred near the top with something lighter all around it;
+// on a black background it cannot be seen, which counts as hidden.
+export function islandVisible(strip: Uint8Array) {
+	const at = (x: number, y: number) => strip[y * 200 + x] ?? 255;
+	const black = (x: number, y: number) => at(x, y) <= 1;
+	let top = -1;
+	let bottom = -1;
+	// The tallest black run on the centre column.
+	for (let y = 0, start = -1; y <= 40; y++) {
+		if (y < 40 && black(100, y)) {
+			if (start < 0) start = y;
+		} else if (start >= 0) {
+			if (y - start > bottom - top) [top, bottom] = [start, y];
+			start = -1;
+		}
+	}
+	if (bottom - top < 10 || top === 0 || bottom === 40) return false;
+	const row = (top + bottom) >> 1;
+	let left = 100;
+	let right = 100;
+	while (left > 0 && black(left - 1, row)) left--;
+	while (right < 199 && black(right + 1, row)) right++;
+	const width = right - left + 1;
+	return (
+		width >= 30 &&
+		width <= 150 &&
+		left > 0 &&
+		right < 199 &&
+		Math.abs(left + right - 199) <= 6
+	);
+}
+
+// The top strip of the PNG at `path` in the form `islandVisible` reads.
+async function topStrip(path: string) {
+	const { stdout } = await promisify(execFile)(
+		"ffmpeg",
+		[
+			"-v",
+			"error",
+			"-i",
+			path,
+			"-vf",
+			"crop=iw:ih*0.09:0:0,scale=200:40:flags=neighbor,format=gray",
+			"-f",
+			"rawvideo",
+			"-",
+		],
+		{ encoding: "buffer" },
+	);
+	return stdout;
+}
+
+// Saves a screenshot to `path` by running `capture` with the Dynamic Island hidden, as CoreSimulator does for
+// `simctl io screenshot`: suppressed through the Bridge, then captured. The island leaves over a few frames,
+// about a second later on a slow host and with other frames in between, so the capture is checked and retaken
+// (for up to 3 s) until the island is gone. Devices without an island run `capture` as is.
 export async function withoutIsland<T>(
 	device: string,
+	path: string,
 	capture: () => Promise<T>,
 ) {
 	if (!hasIsland(await readFile(join(device, "capabilities.plist"), "utf8")))
 		return capture();
 	const ring = ringPath(await readFile(join(device, "sim.env"), "utf8"));
-	const before = await frameSeq(ring);
-	await bridge(device, "set_dynamic_island_suppressed", [1]);
+	let suppressed = false;
 	try {
-		for (let waited = 0; waited < 3000; waited += 50) {
-			if ((await frameSeq(ring)) > before) break;
-			await delay(50);
+		await bridge(device, "set_dynamic_island_suppressed", [1]);
+		suppressed = true;
+		const deadline = Date.now() + 3000;
+		for (;;) {
+			// Reading the counter also asks simfb to publish changes at once.
+			await frameSeq(ring);
+			const result = await capture();
+			if (Date.now() >= deadline || !islandVisible(await topStrip(path)))
+				return result;
+			await delay(150);
 		}
-		return await capture();
 	} finally {
-		await bridge(device, "set_dynamic_island_suppressed", [0]);
+		// Always queued, so the island comes back even when the phone was too busy to answer. A late answer is
+		// not this capture's failure; after a failed suppress there is nothing to wait for.
+		await bridge(
+			device,
+			"set_dynamic_island_suppressed",
+			[0],
+			suppressed ? 10_000 : 0,
+		).catch(() => {});
 	}
 }
