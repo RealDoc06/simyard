@@ -12,7 +12,7 @@ type Installed = { version: string; build: string };
 type Phone = Pick<
 	x86sim.Phone,
 	"model" | "build" | "running" | "processes" | "memoryMB"
->;
+> & { template?: boolean };
 
 export type Row = {
 	name: string;
@@ -45,7 +45,7 @@ export function merge(
 	];
 	return runtimes
 		.map(({ name, version, build, beta }): Row => {
-			const on = phones.filter((p) => p.build === build);
+			const on = phones.filter((p) => p.build === build && !p.template);
 			const running = on.filter((p) => p.running);
 			const ipads = on.filter((p) => p.model.startsWith("iPad")).length;
 			return {

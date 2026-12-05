@@ -208,6 +208,7 @@ export async function installedRuntimes() {
 
 // One phone as `x86sim-aot sim status --json` reports it. Only the fields simyard reads.
 const Status = type({
+	"id?": "string",
 	name: "string",
 	model: "string",
 	// "off" | "starting" | "running" | "stopping" | "unresponsive"
@@ -224,12 +225,22 @@ const Status = type({
 
 export type Phone = Awaited<ReturnType<typeof phones>>[number];
 
+// Matches x86Sim's pool::is_template: `<pool>-template` or `<pool>-watch-template` for any known pool.
+export function isPoolTemplate(nameOrId: string, pools: readonly string[]) {
+	const name = nameOrId.replace(/^device-a64-/, "");
+	return pools.some(
+		(p) => name === `${p}-template` || name === `${p}-watch-template`,
+	);
+}
+
 // Every phone x86Sim knows, with the runtime build it boots and, while running, its memory and process count.
 // Samples for about a second (x86Sim measures CPU over that time).
 export async function phones() {
-	const status = Status.assert(
-		JSON.parse(await run("aot", ["sim", "status", "--json"])),
-	);
+	const [statusRaw, pools] = await Promise.all([
+		run("aot", ["sim", "status", "--json"]),
+		poolNames(),
+	]);
+	const status = Status.assert(JSON.parse(statusRaw));
 	return Promise.all(
 		status.map(async (s) => {
 			const dir = await readFile(join(s.path, "runtime"), "utf8").catch(
@@ -240,6 +251,7 @@ export async function phones() {
 				model: s.model,
 				build: parseRuntimeDir(dir)?.build,
 				running: s.state !== "off",
+				template: isPoolTemplate(s.id ?? s.name, pools),
 				input: s.input,
 				processes: s.processes,
 				// The shared GPU helper split evenly, so a sum over phones counts it once.

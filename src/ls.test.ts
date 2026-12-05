@@ -72,6 +72,29 @@ test("merge sets state and counts devices, processes and RAM per build", () => {
 	expect(rows.find((r) => r.build === "24C5049d")?.state).toBe("available");
 });
 
+test("merge excludes pool templates from device counts", () => {
+	const rows = merge(
+		catalogue.slice(0, 2),
+		[{ version: "27.2", build: "24B8117" }],
+		[
+			{ ...phone, model: "iPhone 17 Pro", build: "24B8117" },
+			{ ...phone, model: "iPhone 17 Pro", build: "24B8117", template: true },
+			{ ...phone, model: "iPad Pro 11-inch (M5)", build: "24B8117" },
+			{
+				...phone,
+				model: "iPad Pro 11-inch (M5)",
+				build: "24B8117",
+				template: true,
+			},
+		],
+	);
+	expect(rows.find((r) => r.build === "24B8117")).toMatchObject({
+		devices: 2,
+		iphones: 1,
+		ipads: 1,
+	});
+});
+
 test("merge lists installed runtimes Apple no longer offers, in version order", () => {
 	const rows = merge(catalogue, [{ version: "26.9", build: "23X1" }], []);
 	expect(rows.map((r) => r.build).slice(2, 5)).toEqual([
