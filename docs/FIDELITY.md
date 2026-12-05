@@ -162,11 +162,13 @@ Also found:
 
 - **General's icons.** The old capture took `general.png` while the row icons were still grey placeholders. The
   capture now waits until the screen stops changing; header card and rows went to 1.000.
-- **Clock 1 pt to the right.** The status bar clock is drawn 3 px right of Apple's, otherwise identical (shifted
-  SSIM 1.000); this is the remaining status bar difference everywhere. Likely cause: x86Sim's SimFramebuffer
-  stand-in reports no display mask (`SFBDisplayGetMaskPath` returns NULL in `host/simfb/simfb.c`), which Apple
-  fills from the device type, so the status bar lays out without the real screen shape. To close: return the
-  device type's framebuffer mask path from the user's Xcode download and compare again.
+- **Clock 1 pt to the right. Open.** In General, the 242 × 120 px clock crop scores 0.973 SSIM at the original
+  positions and 1.000 after shifting the candidate crop by 3 px. x86Sim's `SFBDisplayGetMaskPath` returns NULL.
+  Apple's SimFramebuffer includes a display-mask query, and the iPhone 17 Pro device type has a framebuffer-mask
+  identifier and a 62 pt corner radius. The installed Xcode extraction contains the client framework. The matching
+  mask resource is absent. Extract the mask from the user's Xcode package, supply it through simfb, and compare the
+  clock again to establish whether that query controls the inset. The 3 px shift was applied only to the diagnostic
+  crop.
 - **Icon rims.** Icons differ only at their glass rims (icons 0.998, 1.09% of pixels by more than 4 levels).
 - **Launch speed.** Settings opened by URL takes 3 to 4 s to draw on devbox against 0.4 s on the runner; the frames
   in between are what item 5 is about.
