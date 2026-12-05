@@ -34,6 +34,10 @@ const Status = z.object({
 	cost_mb: z.number(),
 	mem_available_mb: z.number(),
 	members: z.array(z.object({ state: z.string() })),
+	// x86Sim's host limits (running devices, free memory, load): whether a boot would be let through now
+	limits: z
+		.object({ can_boot: z.boolean(), reasons: z.array(z.string()) })
+		.nullish(),
 });
 const PoolFile = z.object({
 	members: z.record(
@@ -301,6 +305,11 @@ async function acquire(options: Options) {
 		await up(Math.max(leased + 1, state.members.length));
 		const after = await status(id);
 		if (!after.free && !after.room_for) throw noRoom(model, after);
+		// `up` stops at a host limit without failing, and the take below would only say no device is free.
+		if (!after.free && after.limits?.can_boot === false)
+			throw new Error(
+				`x86Sim is not booting another ${model} now: ${after.limits.reasons.join("; ")}.`,
+			);
 	}
 	const taken = Taken.parse(
 		JSON.parse(
@@ -310,7 +319,8 @@ async function acquire(options: Options) {
 				"--holder",
 				phone ? `simyard:${phone}` : "simyard:",
 				"--wait",
-				state.members.some((m) => m.state === "resetting") ? "60" : "0",
+				// A released phone is being reset (its apps uninstalled): that has taken 110 s on a busy host.
+				state.members.some((m) => m.state === "resetting") ? "300" : "0",
 			),
 		),
 	);
