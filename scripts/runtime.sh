@@ -79,13 +79,13 @@ space_for() {
     printf '%d\n' "$writable"
 }
 
+# Apple's archive is never stored: the download, its decryption (src/aea.ts) and the unpacking run as one
+# pipeline, so an install needs room for the image inside (about the download's size) and nothing else.
 make_dmg() {
-    if [[ -s $dmg ]]; then
-        rm -rf -- "$staging"
-        return
-    fi
+    rm -rf -- "$staging"
+    if [[ -s $dmg ]]; then return; fi
     mkdir -p "$staging"
-    local query asset size have limit key url
+    local query asset size limit key url
     query=$(jq -nc --arg build "$build" --arg version "$version" '{
         AssetAudience: "02d8e57e-dd1c-4090-aa50-b4ed2aef0062",
         AssetType: "com.apple.MobileAsset.iOSSimulatorRuntime",
@@ -97,31 +97,15 @@ make_dmg() {
         jq -ce --arg build "$build" 'first(.Assets[] | select(.Build == $build))') ||
         fail "Apple GDMF returned no asset for $build"
     size=$(jq -er '._DownloadSize | select(type == "number" and . > 0 and floor == .)' <<< "$asset")
-    if [[ ! -f $staging/runtime.aa ]]; then
-        have=$(stat -c %s "$staging/runtime.aar" 2>/dev/null || echo 0)
-        (( have <= size )) || fail "staged download exceeds Apple's size for $build"
-        if (( have < size )); then
-            space_for "$((size - have + size))" > /dev/null
-            url=$(jq -er '.__BaseURL + .__RelativePath | select(startswith("https://"))' <<< "$asset")
-            printf 'Downloading iOS %s (%s), %s bytes.\n' "$version" "$build" "$size" >&2
-            time guarded curl -fsSL --retry 2 --max-filesize "$size" \
-                -C - -o "$staging/runtime.aar" "$url"
-        fi
-        [[ $(stat -c %s "$staging/runtime.aar") == "$size" ]] || fail "download size mismatch"
-        mkdir -p "$staging/decrypted"
-        rm -f -- "$staging/decrypted/runtime"
-        limit=$(space_for "$size")
-        key=$(jq -er '.ArchiveDecryptionKey' <<< "$asset")
-        time guarded prlimit --fsize="$limit:$limit" -- \
-            "$bin/ipsw" fw aea "$staging/runtime.aar" -b "$key" -o "$staging/decrypted"
-        [[ $(head -c 4 "$staging/decrypted/runtime") == AA01 ]] || fail "expected an Apple Archive"
-        mv -T -- "$staging/decrypted/runtime" "$staging/runtime.aa"
-    fi
-    rm -f -- "$staging/runtime.aar"
-    rm -rf -- "$staging/bundle"
+    url=$(jq -er '.__BaseURL + .__RelativePath | select(startswith("https://"))' <<< "$asset")
+    key=$(jq -er '.ArchiveDecryptionKey' <<< "$asset")
     limit=$(space_for "$size")
-    time guarded prlimit --fsize="$limit:$limit" -- \
-        "$app" x86sim runtime aa "$staging/runtime.aa" extract "$staging/bundle"
+    printf 'Downloading iOS %s (%s), %s bytes.\n' "$version" "$build" "$size" >&2
+    # shellcheck disable=SC2016
+    time AEA_KEY=$key guarded bash -o pipefail -c '
+        node "$1" "$2" "$3" |
+            prlimit --fsize="$4:$4" -- "$5" x86sim runtime aa /dev/stdin extract "$6"
+    ' runtime-install "$scripts/../src/aea.ts" "$url" "$size" "$limit" "$app" "$staging/bundle"
     local dmgs=("$staging"/bundle/AssetData/Restore/*.dmg)
     [[ ${#dmgs[@]} == 1 && -s ${dmgs[0]} ]] || fail "expected one runtime DMG"
     if [[ -d $runtime ]]; then
