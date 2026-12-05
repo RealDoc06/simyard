@@ -417,3 +417,36 @@ This exercised the protocol without opening or driving a phone.
 [Frame publication source](https://github.com/x86sim/x86sim/blob/v0.10.2/host/simfb/simfb.c),
 [resource scope source](https://github.com/x86sim/x86sim/blob/v0.10.2/tools/launcher/core/src/boot/container.rs),
 [pool source](https://github.com/x86sim/x86sim/blob/v0.10.2/tools/launcher/core/src/pool.rs)
+
+## Install, launch and boot waits (speed work)
+
+2026-12-05, lab VM (16 vCPU Xeon E5-2660 v3, 23 GB RAM, Debian 13, one HDD), iPhone 17 Pro, iOS 27.3 beta 2
+(24C5049d), `examples/Counter`, widgets and wallpaper on. Timed around `bin/simyard` with
+`scripts/bench-speed.ts` and a shell loop. The VM was shared with two other simulator homes all day, so every row
+carries the 1-minute load and the disk pressure (`/proc/pressure/io` "some avg10": the share of the last 10 s some
+task waited for the disk). Same machine before and after; "before" is `main` at 77ffbb4.
+
+### Install
+
+| | Samples (s) | Load | Disk pressure |
+| --- | --- | ---: | ---: |
+| Before, `main` | timed out at x86Sim's 120 s twice; 258 to 287 (setup run) | not recorded | not recorded |
+| Install-time translation, as `main` does it (`install --translate`) | 217, 281 | 5 to 8 | 0 to 57% |
+| Install-time translation, alternating with the row below | 106, 166, 45 | 8 to 11 | 18 to 29% |
+| After (default), quiet host | 9.6, 19.5, 12.6 | 2 to 8 | 1 to 21% |
+| After (default), alternating with translation | 21.5, 47.5, 62.1 | 11 to 12 | 27 to 50% |
+| After (default), busy host | 111.7, 89.7, 64.1 | 20 to 22 | 37 to 41% |
+
+What changed: x86Sim's install-time translation is off unless `install --translate` asks for it; patch 0041
+lets an install wait as long as the device needs instead of a fixed 120 s; patch 0042 keeps installd alive
+between installs.
+
+- Install-time translation rewrites the runtime's whole image for one app and gives it a new name, so every
+  process started afterwards loads a new 1.3 GB file and every recorded profile starts over. The launch after it
+  was slower, not faster: 11.3, 41.0, 18.3 and 58.1 s, against 7.9 to 12.2 s without.
+- An install is not CPU-bound. Cold, installd logs "Reboot detected" and its first install waited in preflight
+  for 11, 14, 57 and 74 s (four cold starts); warm it took 0.02 to 0.04 s (five). x86Sim killed it after 30 to
+  60 s idle, so it was cold for most installs. With patch 0042 one installd served 17 installs over 47
+  minutes, until the phone was stopped.
+- What is left is about 10 s of 2 to 5 s hand-offs between CoreSimulatorBridge, installcoordinationd, installd
+  and LaunchServices, and it stretches badly when the disk is busy.
