@@ -382,7 +382,7 @@ export const commands = {
 			),
 	),
 	install: command(
-		"Install a local .app or .ipa. Returns x86Sim's installation result. translate also translates the app's own code ahead of time: a much slower install, for a large app that starts slowly without it.",
+		"Install a local .app or .ipa. Returns x86Sim's installation result. translate also translates the app's own code ahead of time: the install takes minutes instead of seconds, so only for a large app that starts slowly without it.",
 		{
 			...target,
 			path: z.string().regex(/\.(app|ipa)\/?$/i),

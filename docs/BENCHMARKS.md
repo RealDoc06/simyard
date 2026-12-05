@@ -417,3 +417,99 @@ This exercised the protocol without opening or driving a phone.
 [Frame publication source](https://github.com/x86sim/x86sim/blob/v0.10.2/host/simfb/simfb.c),
 [resource scope source](https://github.com/x86sim/x86sim/blob/v0.10.2/tools/launcher/core/src/boot/container.rs),
 [pool source](https://github.com/x86sim/x86sim/blob/v0.10.2/tools/launcher/core/src/pool.rs)
+
+## Install, launch and boot waits (speed work)
+
+2026-12-05, lab VM (16 vCPU Xeon E5-2660 v3, 23 GB RAM, Debian 13, one HDD), iPhone 17 Pro, iOS 27.3 beta 2
+(24C5049d), `examples/Counter`, widgets and wallpaper on. Timed around `bin/simyard` with
+`scripts/bench-speed.ts` and a shell loop. The VM was shared with two other simulator homes all day, so every row
+carries the 1-minute load and the disk pressure (`/proc/pressure/io` "some avg10": the share of the last 10 s some
+task waited for the disk). Same machine before and after; "before" is `main` at 77ffbb4.
+
+### Install
+
+| | Samples (s) | Load | Disk pressure |
+| --- | --- | ---: | ---: |
+| Before, `main` | timed out at x86Sim's 120 s twice; 258 to 287 (setup run) | not recorded | not recorded |
+| Install-time translation, as `main` does it (`install --translate`) | 217, 281 | 5 to 8 | 0 to 57% |
+| Install-time translation, alternating with the row below | 106, 166, 45 | 8 to 11 | 18 to 29% |
+| After (default), quiet host | 9.6, 19.5, 12.6 | 2 to 8 | 1 to 21% |
+| After (default), alternating with translation | 21.5, 47.5, 62.1 | 11 to 12 | 27 to 50% |
+| After (default), busy host | 111.7, 89.7, 64.1 | 20 to 22 | 37 to 41% |
+
+What changed: x86Sim's install-time translation is off unless `install --translate` asks for it; patch 0041
+lets an install wait as long as the device needs instead of a fixed 120 s; patch 0042 keeps installd alive
+between installs.
+
+- Install-time translation rewrites the runtime's whole image for one app and gives it a new name, so every
+  process started afterwards loads a new 1.3 GB file and every recorded profile starts over. The launch after it
+  was slower, not faster: 11.3, 41.0, 18.3 and 58.1 s, against 7.9 to 12.2 s without (below).
+- An install is not CPU-bound. Cold, installd logs "Reboot detected" and its first install waited in preflight
+  for 11, 14, 57 and 74 s (four cold starts); warm it took 0.02 to 0.04 s (five). x86Sim killed it after 30 to
+  60 s idle, so it was cold for most installs. With patch 0042 one installd served 17 installs over 47
+  minutes, until the phone was stopped.
+- What is left is about 10 s of 2 to 5 s hand-offs between CoreSimulatorBridge, installcoordinationd, installd
+  and LaunchServices, and it stretches badly when the disk is busy.
+
+### Launch
+
+`launch` returns the app's settled screen. The app was terminated 3 s before each.
+
+| | Samples (s) | Load | Disk pressure |
+| --- | --- | ---: | ---: |
+| Before, `main` (setup run, one sample) | 38 | not recorded | not recorded |
+| After, quiet host | 7.9, 8.8, 9.2 | 2 to 8 | 1 to 21% |
+| After, alternating run | 11.0, 12.2, 9.2 | 11 to 12 | 27 to 50% |
+| After, busy host | 21.9, 11.7, 13.1 | 25 to 32 | 51 to 56% |
+
+The before number is one sample from another run, so the gain is not pinned down. Where the time goes after the
+change (Counter, 5.7 s of CPU for one launch, x86Sim's own profiler and `perf`): the process appears 2.7 to 4.4 s
+after the command starts, then runs one core for 6 to 10 s. 75% of that is already-translated code from the image
+and 2% is code translated during the launch (625 blocks against 54,104 from the image), so a bigger image has
+nothing left to give here. By function: loading the accessibility
+bundles 30% (on because the agent reads the screen), dyld's `findImageMappedAt` and its load-command walk 15 to
+18%, the translator's own dispatch 12%, Objective-C method lookup 8%.
+
+Launch zoom length (`frames`: 30 fps recording, frames from the first change to the settled app; Apple's
+simulator: 13): 197, 384, 207 at load 31 to 38, and 254, 427, 110, 184, 80, 259 earlier in the day. Not improved.
+The zoom is held open until the app has drawn, so it follows the launch time above. Patch 0040 (watch the app
+while it comes to the front instead of sleeping in fixed steps) cannot show a gain while the app itself needs
+seconds.
+
+### Take from a stopped pool, and the image
+
+| | Seconds | Load before to after | Disk pressure |
+| --- | ---: | ---: | ---: |
+| Before, `main` | 230.6 | 0.3 | not recorded |
+| After, first boot on the full image | 254 | 9 to 19 | not recorded |
+| After | 553 | not recorded | 60 to 70% |
+| After, patched launcher | 358.5 | 16 to 50 | 40 to 58% |
+| After, patched launcher | 255.8 | 13 to 33 | 67 to 70% |
+
+No boot gain is shown. Every "after" boot ran with the disk contended; one boot read 2.8 GB through `apfs-fuse`
+and used 1 to 3 cores for its first 150 to 260 s, which is a phone waiting for the disk, not for translation. It
+has to be measured again on a quiet host or an SSD before anyone counts on it.
+
+What the change does on a runtime's first use: writes a placement table from the closest shipped one when x86Sim
+ships none for the build (iOS 27.3 beta 2: 815 rows from the 27.2 table, 14 s), then, after the template's first
+boot and before the first clone, builds the image again from the whole boot's profile (129 s and 185 s with 8
+builders).
+
+| Image | Blocks | Image file | `cache/jc-24C5049d` |
+| --- | ---: | ---: | ---: |
+| x86Sim's own, built 90 s into the first boot | 559,875 | 0.85 GB (another home, same day) | 4.3 GB (another home) |
+| After placement table and full build | 4,187,242 | 1.23 GB | not recorded |
+| After a second boot's profile and full build | 4,483,263 | 1.36 GB with Counter translated in | 3.2 GB |
+
+`x86sim-aot update` was tried first and made boots slower: it rebuilds a library inside the slot its first build
+got, so 144 libraries came out cut short (UIKitCore kept 1,847 of 185,675 profiled blocks) and the next take
+took 607 s. Only a full build lays the slots out again.
+
+### Not solved
+
+- Launch needs translator work: a native shortcut for dyld's image lookup, and x86Sim's `matchesPath` dyld patch
+  does not find its pattern on iOS 27.3 beta 2 ("call not found; not patched" in every process log).
+- installd's "Reboot detected" on every start, which is what makes its first install slow.
+- Returning to Home or launching an app restarts about 15 widget extensions and daemons that x86Sim had
+  idle-killed. A lease lasts 30 minutes and use does not renew it. `record_start` gives the recorder 10 s to
+  start, which a busy disk exceeds.
