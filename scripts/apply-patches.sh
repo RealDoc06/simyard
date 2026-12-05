@@ -53,7 +53,8 @@ if [[ $action == apply && $(cat "$stamp" 2>/dev/null || true) == "$want" ]]; the
     echo "x86Sim patches are current"
     exit
 fi
-if [[ $action == revert && ! -f $stamp ]]; then
+# (a patched translator without the stamp is what an apply or a revert that stopped half way leaves: revert goes on)
+if [[ $action == revert && ! -f $stamp && ! -f $jit.orig ]]; then
     echo "x86Sim already uses the stock payload"
     exit
 fi

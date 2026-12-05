@@ -105,8 +105,9 @@ used to warm its pools.
 A phone nobody uses takes no CPU. With simyard's patches (`simyard setup patches`), a pool phone nobody holds is
 frozen after 20 seconds and a leased phone after 120 seconds without a command, a recording or a viewer. The next
 command thaws it with its memory, clocks and open apps as they were, about a second slower than on a phone that
-is awake. Apps do not run while frozen: set `X86SIM_IDLE_FREEZE=0` (or another number of seconds) when an app
-must keep working by itself between commands. `docs/SERVICES.md` says what a freeze changes.
+is awake. Apps do not run while frozen: set `X86SIM_IDLE_FREEZE=0` for the `take` that boots a phone when its
+app must keep working by itself between commands, and that phone is never frozen. A phone that is already
+running keeps what it was booted with. `docs/SERVICES.md` says what a freeze changes.
 
 ### Read and interact
 

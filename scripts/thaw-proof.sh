@@ -54,7 +54,8 @@ for _ in {1..30}; do
 done
 (( $(ticks) - seen >= 2 )) || { echo "FAIL the page does not tick"; exit 1; }
 sleep 5
-bin/simyard screenshot --phone "$phone" --path "$out/before.png" > /dev/null 2>&1
+rm -f "$out/before.png" "$out/after.png"
+bin/simyard screenshot --phone "$phone" --path "$out/before.png" > /dev/null 2>&1 || { echo "FAIL no screenshot before the freeze"; exit 1; }
 read -r wall0 _ up0 anim0 <<< "$(last_tick)"
 sb0=$(springboard)
 # past the screenshot's frame request: a frozen phone whose frames are wanted is thawed
@@ -65,7 +66,8 @@ f0=$(frozen_ns); cpu0=$(cpu); ticks0=$(ticks); t0=$(date +%s)
 if [[ ${EVICT:-1} == 1 ]]; then
     before=$(file_mb)
     echo 2G > "$cg/memory.reclaim" 2> /dev/null
-    echo "file pages pushed out while frozen: $before MB -> $(file_mb) MB"
+    after=$(file_mb)
+    (( after < before )) && ok "file pages pushed out while frozen: $before MB -> $after MB" || bad "no file page was pushed out ($before MB -> $after MB): the thaw below proves nothing about dropped pages"
 fi
 sleep $((minutes * 30))
 bin/simyard ls > /dev/null 2>&1
@@ -90,7 +92,7 @@ seen=$(ticks); sleep 10
 n=$(($(ticks) - seen))
 (( n >= 8 && n <= 12 )) && ok "timer runs at 1/s ($n ticks in 10 s)" || bad "timer: $n ticks in 10 s"
 [[ $(springboard) == "$sb0" ]] && ok "SpringBoard is the same process" || bad "SpringBoard restarted (pid $sb0 -> $(springboard))"
-bin/simyard screenshot --phone "$phone" --path "$out/after.png" > /dev/null 2>&1
+bin/simyard screenshot --phone "$phone" --path "$out/after.png" > /dev/null 2>&1 || bad "no screenshot after the thaw"
 ssim=$(ffmpeg -hide_banner -i "$out/before.png" -i "$out/after.png" -lavfi ssim -f null - 2>&1 | sed -n 's/.*All:\([0-9.]*\).*/\1/p')
 within "${ssim:-0}" 1 0.03 && ok "screenshot shows the page it was frozen on (SSIM $ssim; the three text lines differ)" || bad "screenshot SSIM ${ssim:-none}"
 reloads=$(grep -c 'GET /thaw-proof.html' "$log")

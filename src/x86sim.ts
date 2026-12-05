@@ -214,11 +214,10 @@ export async function run(
 
 // Keeps `phone` running until the returned function is called, and thaws it first if it was frozen as unused
 // (X86SIM_IDLE_FREEZE above). x86Sim's own tools do this for the commands they run; this is for code that talks
-// to a phone's files or sockets itself (the Bridge queue, the gateway's input socket). Without the patched
-// launcher nothing is ever frozen and this does nothing.
+// to a phone's files or sockets itself (the Bridge queue, the gateway's input socket). A launcher without the
+// patch freezes nothing and has no such tool: it exits at once and this does nothing.
 export async function keepAwake(phone: string) {
 	const tool = resolveToolCommand("ctl", ["idle", "hold", phone]);
-	if (tool.command === appImage) return () => {};
 	const child = spawn(tool.command, tool.args, {
 		env: tool.env,
 		stdio: ["pipe", "pipe", "ignore"],

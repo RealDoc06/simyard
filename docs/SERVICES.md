@@ -29,12 +29,15 @@ apps are kept, and the next use thaws it. To the phone it is as if the Mac had s
 30 minute thaw checks are in `docs/BENCHMARKS.md`.
 
 - A pool phone nobody holds is frozen 20 s after its reset. A leased phone is frozen after
-  `X86SIM_IDLE_FREEZE` seconds (simyard sets 120) without a command, a recording or a viewer. `0` turns it off.
+  `X86SIM_IDLE_FREEZE` seconds (simyard sets 120) without a command, a recording or a viewer. A phone booted
+  with `0` is never frozen. One watcher serves every phone and keeps the seconds it was started with, so another
+  number of seconds takes effect once no phone runs.
 - Every x86Sim command, MCP call, recording, live viewer and the pool's reset holds a shared lock on the phone
   while it runs and thaws it first. The watcher freezes only while it holds that lock exclusively, so a phone
   is never frozen under a command. Status commands (`simyard ls`) neither thaw a phone nor count as use.
-- A phone that is busy (over half a core in the last 10 s) is left running up to 5 minutes longer, and a phone
-  that is not healthy is never frozen.
+- A phone that is busy (over half a core in the last 10 s) is left running until it has gone unused for 5 times
+  its freeze time (10 minutes with simyard's 120 s, never less than 5 minutes), and a phone that is not healthy
+  is never frozen.
 - Uptime stands still while frozen (patch `0031`, in the translator): `mach_absolute_time` and every timer
   deadline built on it leave out the frozen time, as they do on a Mac that slept. Without this a thawed phone
   found every animation and uptime timer minutes late. The wall clock and `mach_continuous_time` keep counting.
@@ -42,8 +45,9 @@ apps are kept, and the next use thaws it. To the phone it is as if the Mac had s
 - Linux may drop a frozen phone's file pages when the host runs short of memory. Thawed like that, SpringBoard
   did not answer in time and iOS restarted it. The launcher notes the pages a phone had in memory when it
   freezes and reads the missing ones back before the thaw (nothing to read when nothing was dropped). A phone
-  thawed like that can still answer late for a few seconds, so the command that thawed it asks for the screen
-  again for up to 20 s instead of failing.
+  thawed like that can still answer late for a few seconds, so the x86Sim command that thawed it asks for the
+  screen again for up to 20 s instead of failing (inside x86Sim's snapshot, patch `0030`; simyard's `screen`
+  calls it once).
 - x86Sim's jetsam helper counts only time the phone ran, so no daemon is killed for time spent frozen. The
   earlier attempt in this repo raced with actions and missed all three points above.
 

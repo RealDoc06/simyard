@@ -10,15 +10,15 @@ Subject: [PATCH] idle: a phone nobody uses is frozen and takes no CPU
  tools/launcher/core/src/bin/x86sim.rs         |   2 +
  tools/launcher/core/src/boot/container.rs     |   4 +
  tools/launcher/core/src/boot/mod.rs           |   5 +-
- tools/launcher/core/src/idle.rs               | 573 ++++++++++++++++++
- tools/launcher/core/src/instance.rs           |  22 +-
+ tools/launcher/core/src/idle.rs               | 595 ++++++++++++++++++
+ tools/launcher/core/src/instance.rs           |  29 +-
  tools/launcher/core/src/key.rs                |   7 +
  tools/launcher/core/src/lib.rs                |   2 +
  tools/launcher/core/src/pool.rs               |  31 +
  tools/launcher/core/src/ring.rs               |  16 +-
  tools/launcher/core/src/services/jetsam.rs    |  33 +-
  tools/launcher/core/src/services/prefetch.rs  |  82 ++-
- 16 files changed, 805 insertions(+), 15 deletions(-)
+ 16 files changed, 832 insertions(+), 17 deletions(-)
  create mode 100644 tools/launcher/core/src/bin/ctl_parts/idle.rs
  create mode 100644 tools/launcher/core/src/idle.rs
 
@@ -164,14 +164,14 @@ index 8b01668..ca003be 100644
      if !hot.is_empty() {
          let _ = proc::spawn_detached(Command::new(&me).arg("prefetch").arg("apply").args(hot.split_whitespace()).stdout(Stdio::null()).stderr(Stdio::null()), false, false);
 diff --git a/tools/launcher/core/src/boot/mod.rs b/tools/launcher/core/src/boot/mod.rs
-index 66267db..ed60e81 100644
+index 66267db..bcdad9d 100644
 --- a/tools/launcher/core/src/boot/mod.rs
 +++ b/tools/launcher/core/src/boot/mod.rs
 @@ -430,7 +430,10 @@ impl Boot {
              });
          }
          let hot = if prefetch { hot.iter().map(|p| p.to_string_lossy()).collect::<Vec<_>>().join(" ") } else { String::new() };
-+        crate::idle::reset_clock(&dev);
++        crate::idle::reset_clock(&dev, crate::idle::after(&self.cfg.var("X86SIM_IDLE_FREEZE")).is_some());
          self.start_container(&st, &prefix, &cmdfile, &hot)?;
 +        // unused phones are frozen (crate::idle): one watcher for the install
 +        crate::idle::spawn_watcher(self.cfg.cmd(exe()), &self.cfg.var("X86SIM_IDLE_FREEZE"));
@@ -189,10 +189,10 @@ index 66267db..ed60e81 100644
          }
 diff --git a/tools/launcher/core/src/idle.rs b/tools/launcher/core/src/idle.rs
 new file mode 100644
-index 0000000..8c06e8b
+index 0000000..c5c6d2c
 --- /dev/null
 +++ b/tools/launcher/core/src/idle.rs
-@@ -0,0 +1,573 @@
+@@ -0,0 +1,595 @@
 +//! A phone nobody uses takes no CPU (X86SIM_IDLE_FREEZE=<seconds>; unset or 0: off).
 +//!
 +//! A running phone costs 10-50% of a core at its home screen (run loops, display links, daemons' timers) whether or
@@ -238,7 +238,9 @@ index 0000000..8c06e8b
 +//! it thaws (RESTORE_MAX at most; nothing is read when nothing was dropped).
 +//!
 +//! The watcher (`x86sim-ctl idle watch`) is one process for every phone of this install, in a scope of its own
-+//! (x86sim-idle-<install>), started by the first boot that has the setting and gone when no phone runs.
++//! (x86sim-idle-<install>), started by the first boot that has the setting and gone when no phone runs. It keeps
++//! the seconds it was started with: a later boot with other seconds changes nothing until no phone runs. A boot
++//! with the setting off is different: its phone gets no clock file and is never frozen.
 +use crate::boot::proc::{self, Proc};
 +use crate::instance::{self, Instance};
 +use std::collections::HashMap;
@@ -293,8 +295,14 @@ index 0000000..8c06e8b
 +    dev.join(".idle.clock")
 +}
 +
-+/// A boot starts its phone's clock at 0, before any of its processes runs (they map the file)
-+pub fn reset_clock(dev: &Path) {
++/// A boot starts its phone's clock at 0, before any of its processes runs (they map the file). A boot that asked
++/// for no freezing (`freeze` false: X86SIM_IDLE_FREEZE=0) leaves its phone without the file, and a phone without it
++/// is never frozen, whatever the watcher that other boots started was told.
++pub fn reset_clock(dev: &Path, freeze: bool) {
++    if !freeze {
++        let _ = std::fs::remove_file(clock_file(dev));
++        return;
++    }
 +    // (in place: never a shorter file under a process that still maps it)
 +    if let Ok(f) = File::options().create(true).truncate(false).write(true).open(clock_file(dev)) {
 +        let _ = f.write_all_at(&[0u8; 16], 0);
@@ -387,7 +395,16 @@ index 0000000..8c06e8b
 +    if let (Some(c), false) = (&clock, freeze) {
 +        clock_step(c, false);
 +    }
++    // (under a translator that keeps no such clock, or without the phone's clock file, a freeze would show up as a
++    // jump of the guest's uptime)
++    if freeze && (clock.is_none() || !crate::key::keeps_frozen_clock()) {
++        return false;
++    }
 +    if std::fs::write(scope.join("cgroup.freeze"), if freeze { "1" } else { "0" }).is_err() {
++        // a thaw the kernel refused: the phone is still frozen, from now on as far as its clock goes
++        if let (Some(c), false) = (&clock, freeze) {
++            clock_step(c, true);
++        }
 +        return false;
 +    }
 +    let want = if freeze { "frozen 1" } else { "frozen 0" };
@@ -575,7 +592,7 @@ index 0000000..8c06e8b
 +    if seen.retry.is_some_and(|t| Instant::now() < t) {
 +        return;
 +    }
-+    // booted by a launcher that kept no clock for it: its uptime would jump
++    // booted with X86SIM_IDLE_FREEZE=0, or by a launcher that kept no clock for it (its uptime would jump)
 +    if !clock_file(&inst.dir).exists() {
 +        return;
 +    }
@@ -700,7 +717,11 @@ index 0000000..8c06e8b
 +            let f = File::options().create(true).append(true).open(lock_file(&inst.dir))?;
 +            // SAFETY: an open descriptor
 +            anyhow::ensure!(unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0, "{} is in use", inst.name);
-+            anyhow::ensure!(set(&inst.dir, &s, true), "{} could not be frozen", inst.name);
++            if !set(&inst.dir, &s, true) {
++                // (also a freeze the kernel took but did not confirm in time: taken back)
++                set(&inst.dir, &s, false);
++                anyhow::bail!("{} could not be frozen", inst.name);
++            }
 +            drop(f);
 +            println!("frozen, {} MB of file pages noted", note_pages(&inst.state_dir, &s).unwrap_or(0));
 +        }
@@ -709,6 +730,7 @@ index 0000000..8c06e8b
 +        "hold" => {
 +            use std::io::{Read, Write};
 +            let _h = hold(inst);
++            anyhow::ensure!(!frozen(&inst.state_dir), "{} could not be thawed", inst.name);
 +            println!("ready");
 +            std::io::stdout().flush()?;
 +            let _ = std::io::stdin().read_to_end(&mut Vec::new());
@@ -767,7 +789,7 @@ index 0000000..8c06e8b
 +    }
 +}
 diff --git a/tools/launcher/core/src/instance.rs b/tools/launcher/core/src/instance.rs
-index 1cf24fb..66ecf27 100644
+index 1cf24fb..11b1697 100644
 --- a/tools/launcher/core/src/instance.rs
 +++ b/tools/launcher/core/src/instance.rs
 @@ -351,6 +351,9 @@ pub struct Summary {
@@ -780,13 +802,23 @@ index 1cf24fb..66ecf27 100644
  }
  
  /// Every phone's state; samples CPU over `sample_ms` (0: memory and state only). Probes each phone's SpringBoard
-@@ -387,7 +390,12 @@ fn summaries_with(sample_ms: u64, probe: bool) -> Vec<Summary> {
+@@ -381,13 +384,21 @@ fn summaries_with(sample_ms: u64, probe: bool) -> Vec<Summary> {
+     // SpringBoard liveness of the phones at their home screen, in parallel (a stuck one costs one probe timeout)
+     // and their input (health.rs), probed beside it
+     type Probe = (crate::liveness::Liveness, crate::health::InputState);
++    // frozen (crate::idle)? One look per phone, so the probes' stand-in and the summary speak of the same moment
++    let frozen: Vec<bool> = insts.iter().zip(&st).map(|(i, s)| s.launchd_pid.is_some() && crate::idle::frozen(&i.state_dir)).collect();
+     let live: Vec<Option<Probe>> = std::thread::scope(|sc| {
+         let hs: Vec<_> = insts
+             .iter()
              .zip(&st)
-             .map(|(i, s)| {
+-            .map(|(i, s)| {
++            .zip(&frozen)
++            .map(|((i, s), frozen)| {
                  let boot = s.boot_time.filter(|_| probe && s.phase == Phase::Running && s.home);
 -                sc.spawn(move || boot.map(|b| (crate::liveness::check(i, b), crate::health::input(i))))
-+                // a frozen phone (crate::idle) answers nothing, and was healthy when it was frozen
-+                let frozen = probe && s.launchd_pid.is_some() && crate::idle::frozen(&i.state_dir);
++                // a frozen phone answers nothing, and was healthy when it was frozen
++                let frozen = probe && *frozen;
 +                sc.spawn(move || match (boot, frozen) {
 +                    (_, true) => Some((crate::liveness::Liveness { responsive: Some(true), hung: false, why: String::new() }, crate::health::InputState::Ready)),
 +                    (boot, _) => boot.map(|b| (crate::liveness::check(i, b), crate::health::input(i))),
@@ -794,17 +826,26 @@ index 1cf24fb..66ecf27 100644
              })
              .collect();
          hs.into_iter().map(|h| h.join().ok().flatten()).collect()
-@@ -413,6 +421,9 @@ fn summaries_with(sample_ms: u64, probe: bool) -> Vec<Summary> {
+@@ -396,7 +407,8 @@ fn summaries_with(sample_ms: u64, probe: bool) -> Vec<Summary> {
+         .iter()
+         .zip(st)
+         .zip(live)
+-        .map(|((i, s), p)| {
++        .zip(frozen)
++        .map(|(((i, s), p), frozen)| {
+             let (l, input) = match p {
+                 Some((l, inp)) => (Some(l), Some(inp)),
+                 None => (None, None),
+@@ -413,6 +425,8 @@ fn summaries_with(sample_ms: u64, probe: bool) -> Vec<Summary> {
                  input.as_ref().filter(|st| matches!(st, crate::health::InputState::NoHid) || matches!(st, crate::health::InputState::Down(w) if !w.contains("did not answer"))).map(|st| format!("input {}", st.describe()))
              };
              let hung = l.as_ref().is_some_and(|l| l.hung) || stuck.is_some();
-+            // a frozen phone (crate::idle) was up when it was frozen, whatever a frame says now (a dark app in front
-+            // reads as "starting" to a monitor that never saw its home screen)
-+            let frozen = s.launchd_pid.is_some() && crate::idle::frozen(&i.state_dir);
++            // (a frozen phone was up when it was frozen, whatever a frame says now: a dark app in front reads as
++            // "starting" to a monitor that never saw its home screen)
              let hung_reason = match (&stuck, l.as_ref()) {
                  (Some(w), _) => w.clone(),
                  (None, Some(l)) => l.why.clone(),
-@@ -425,8 +436,8 @@ fn summaries_with(sample_ms: u64, probe: bool) -> Vec<Summary> {
+@@ -425,8 +439,8 @@ fn summaries_with(sample_ms: u64, probe: bool) -> Vec<Summary> {
              ios: i.ios.clone(),
              installed: i.runtime_present,
              // processes running, SpringBoard stuck (liveness): not "running", whatever the processes say
@@ -815,7 +856,7 @@ index 1cf24fb..66ecf27 100644
              memory_mb: (s.pss_mb * 10.0).round() / 10.0,
              gpu_memory_mb: s.gpu.as_ref().map(|g| (g.pss_mb * 10.0).round() / 10.0),
              gpu_shared_by: s.gpu.as_ref().map(|g| g.users),
-@@ -444,6 +455,7 @@ fn summaries_with(sample_ms: u64, probe: bool) -> Vec<Summary> {
+@@ -444,6 +458,7 @@ fn summaries_with(sample_ms: u64, probe: bool) -> Vec<Summary> {
              unavailable: i.unavailable.clone(),
              input: input.map(|st| st.describe()),
              backboardd: bbd,
@@ -823,7 +864,7 @@ index 1cf24fb..66ecf27 100644
          }})
          .collect()
  }
-@@ -740,8 +752,8 @@ impl Monitor {
+@@ -740,8 +755,8 @@ impl Monitor {
                      // goes dark), so a launcher started then would never see a home frame on the outer ring
                      let after = boot_time.unwrap_or(0.0) - 2.0;
                      let tvos = inst.platform == "tvos";
