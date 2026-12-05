@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { commands, screenshot, screenText } from "../device.ts";
+import { commands, frontApps, screenshot, screenText } from "../device.ts";
 import { agentAction, run } from "../x86sim.ts";
 import type { Artifacts } from "./artifacts.ts";
 
@@ -107,7 +107,11 @@ export function snapshotResult(input: unknown, interactiveOnly: boolean) {
 			},
 		];
 	});
-	return { nodes, viewport: { width, height }, appBundleId: snap.front[0] };
+	return {
+		nodes,
+		viewport: { width, height },
+		appBundleId: frontApps(snap.front)[0],
+	};
 }
 
 const coordinate = z.coerce.number().nonnegative();

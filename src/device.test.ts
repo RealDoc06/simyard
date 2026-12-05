@@ -90,3 +90,39 @@ test("with the keyboard up, scrolls and swipes stay above it; without it, x86Sim
 	);
 	expect(keyboardDrags(nine, { direction: "down" })).toBeUndefined();
 });
+
+test("Home is the front app with widgets drawn, and the widgets follow its icons", () => {
+	const head = "device qa · 402x874 pt · front ";
+	const widgets = [
+		"app com.apple.chrono.WidgetRenderer-Default:",
+		'@e19 text "No Events Today" (75,108)',
+	];
+	const icons = ["home screen:", '@e1 icon "Maps" (82,200)'];
+	const status = "status bar: 9:41";
+	expect(
+		screenText(
+			[
+				`${head}com.apple.chrono.WidgetRenderer-Default`,
+				...widgets,
+				...icons,
+				status,
+			].join("\n"),
+		),
+	).toBe(
+		[`${head}com.apple.springboard`, ...icons, ...widgets, status].join("\n"),
+	);
+	// Under an app the widgets are covered.
+	const settings = [
+		"app com.apple.Preferences:",
+		'@e4 button "General" (201,319)',
+	];
+	expect(
+		screenText(
+			[
+				`${head}com.apple.chrono.WidgetRenderer-Default, com.apple.Preferences`,
+				...widgets,
+				...settings,
+			].join("\n"),
+		),
+	).toBe([`${head}com.apple.Preferences`, ...settings].join("\n"));
+});
