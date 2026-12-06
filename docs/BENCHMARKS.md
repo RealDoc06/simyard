@@ -860,3 +860,26 @@ Not tested to the end: a full host disk under a sparse XFS image. With the host 
 freed, with no kernel error and the phone still at its home screen. The lab's disk was saturated by other work
 (I/O pressure above 90%), so this shows no clean failure and no clean success. Reserve the image with
 `fallocate` to stay clear of the question.
+
+### Why not the kernel's overlayfs (measured, not adopted)
+
+2026-12-07, lab VM, Linux 6.12 (Debian 13), ext4. The kernel's own overlayfs is not FUSE, and Debian's kernel lets a
+user mount it without sudo inside a user and mount namespace, such as the one x86Sim's Darling holder
+(`darling-userns.sh`) already makes. A test mount there works. x86Sim has no overlay pools of its own: the overlay pool
+was simyard's patch 0003, on fuse-overlayfs.
+
+`scripts/cow-check.py compare` (on the parked branch `perf/pool-cow-by-default`), with its mount changed to
+`mount -t overlay` and run under `unshare -Urm`, does not match a full copy:
+
+| Check | Full copy | Kernel overlay, no privileges |
+|---|---|---|
+| rename of a directory that came from the template (5 checks; 2 more fail because they follow one) | works | `EXDEV` |
+| exchange of two template directories (`RENAME_EXCHANGE`) | works | fails |
+| a hard link from the template, after one name is written | one file | two files |
+| a reader that opened or mapped a file before its first write | sees the write | keeps the template's bytes |
+| `rmdir` of a template directory, then mkdir (without `userxattr`) | works | `EIO` |
+
+The first three need overlayfs's `redirect_dir=on` and `index=on`. The kernel refuses both in a mount without
+privileges (`permission denied`; with `userxattr`, "bad option"), because they rely on `trusted.*` xattrs. A phone
+on it could get errors APFS never gives, whenever iOS or an app moves a directory that came with the template. Darwin's
+`statfs` and a boot were not tried, as the rule stopped at the first failed step.
