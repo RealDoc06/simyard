@@ -8,7 +8,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { expect, test } from "vitest";
 import { z } from "zod";
 import { commands } from "./device.ts";
-import { home, phones, run } from "./x86sim.ts";
+import { home, overlayPatchesInstalled, phones, run } from "./x86sim.ts";
 
 test.skipIf(process.env.SIMYARD_E2E !== "1")(
 	"take, drive, record and return a real phone",
@@ -117,10 +117,11 @@ test.skipIf(process.env.SIMYARD_E2E !== "1")(
 				undefined,
 				{ timeout: 10 * 60 * 1000 },
 			);
-			expect(result.isError, JSON.stringify(result.content)).toBeFalsy();
-			return z
+			const text = z
 				.object({ content: z.tuple([z.object({ text: z.string() })]) })
 				.parse(result).content[0].text;
+			expect(result.isError, text).toBeFalsy();
+			return text;
 		};
 		const ref = (screen: string, pattern: RegExp) => {
 			const line = screen.split("\n").find((l) => pattern.test(l));
@@ -152,6 +153,16 @@ test.skipIf(process.env.SIMYARD_E2E !== "1")(
 		const scrolled = topRow(screen);
 		screen = await tool("swipe", { direction: "up" });
 		expect(topRow(screen)).toBeGreaterThan(scrolled);
+		// With the launcher patches a phone frozen as unused comes back where it was at the next call.
+		if (await overlayPatchesInstalled()) {
+			const row = topRow(screen);
+			// Past the settled screen's frame request: a frozen phone whose frames are wanted is thawed.
+			await new Promise((resolve) => setTimeout(resolve, 5000));
+			await run("ctl", ["idle", "freeze", acquired]);
+			expect(await run("ctl", ["idle", "status", acquired])).toMatch(/^frozen/);
+			expect(topRow(await tool("screen", {}))).toBe(row);
+			expect(await run("ctl", ["idle", "status", acquired])).toMatch(/^awake/);
+		}
 		const probe = await promisify(execFile)("ffprobe", [
 			"-v",
 			"error",

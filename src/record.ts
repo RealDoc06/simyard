@@ -5,7 +5,7 @@ import { open, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
-import { spawnRecorder } from "./x86sim.ts";
+import { keepAwake, spawnRecorder } from "./x86sim.ts";
 
 const [dir, phone, path] = process.argv.slice(2);
 if (!dir || !phone || !process.env.X86SIM_APP)
@@ -34,6 +34,9 @@ async function startTime(pid: number) {
 if (path) {
 	if (previous)
 		throw new Error("Finish the previous recording with record_stop first");
+	// A frozen phone is thawed first (its dropped pages can take 30 s to read back), outside the recorder's own
+	// startup limit below. The recorder then keeps the phone awake itself.
+	const sleep = await keepAwake(phone);
 	const output = await open(log, "w", 0o600);
 	const child = spawnRecorder(phone, path, output.fd);
 	try {
@@ -64,6 +67,8 @@ if (path) {
 	} catch (error) {
 		child.kill("SIGTERM");
 		throw error;
+	} finally {
+		sleep();
 	}
 } else {
 	if (!previous) throw new Error(`No recording for ${phone}`);

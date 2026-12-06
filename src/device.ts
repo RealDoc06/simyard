@@ -9,7 +9,15 @@ import { build } from "./build.ts";
 import { install } from "./install.ts";
 import { listRuntimes, pick } from "./ls.ts";
 import { phoneName, release, take } from "./pool.ts";
-import { agentAction, deviceUrl, home, phones, record, run } from "./x86sim.ts";
+import {
+	agentAction,
+	deviceUrl,
+	home,
+	keepAwake,
+	phones,
+	record,
+	run,
+} from "./x86sim.ts";
 
 const phone = z
 	.string()
@@ -287,7 +295,13 @@ export async function screenshot(phone: string, path: string) {
 	const shot = () => run("x86sim", ["--phone", phone, "screenshot", path]);
 	if (existsSync(join(home, "recordings", `${phone}.json`))) return shot();
 	const device = (await run("x86sim", ["device", "path", phone])).trim();
-	return withoutIsland(device, path, shot);
+	// The island request goes to the phone's queue file, which a frozen phone would not read.
+	const sleep = await keepAwake(phone);
+	try {
+		return await withoutIsland(device, path, shot);
+	} finally {
+		sleep();
+	}
 }
 export const commands = {
 	build: command(

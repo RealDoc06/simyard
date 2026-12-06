@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import { parseRuntimeDir, resolveToolCommand } from "./x86sim.ts";
+import { holdAwake, parseRuntimeDir, resolveToolCommand } from "./x86sim.ts";
 
 test("direct commands require AppRun's active userns payload", async () => {
 	const dir = await mkdtemp(join(tmpdir(), "simyard-x86sim-"));
@@ -16,6 +16,7 @@ test("direct commands require AppRun's active userns payload", async () => {
 		await writeFile(join(app, "DARLING_ID"), "abc123\n");
 		await writeFile(join(binDir, "x86sim"), "", { mode: 0o755 });
 		await writeFile(join(binDir, "x86sim-mcp"), "", { mode: 0o755 });
+		await writeFile(join(binDir, "x86sim-ctl"), "", { mode: 0o755 });
 		await mkdir(join(app, "darling-userns/bin"), { recursive: true });
 		await writeFile(join(app, "darling-userns/bin/darling"), "", {
 			mode: 0o755,
@@ -43,6 +44,12 @@ test("direct commands require AppRun's active userns payload", async () => {
 		const mcp = resolveToolCommand("mcp", [], options);
 		expect(mcp.command).toBe(join(binDir, "x86sim-mcp"));
 		expect(mcp.args).toEqual([]);
+
+		const ctl = resolveToolCommand("ctl", ["idle", "hold", "p-1"], options);
+		expect(ctl.command).toBe(join(binDir, "x86sim-ctl"));
+		expect(ctl.env.X86SIM_IDLE_FREEZE).toBe(
+			process.env.X86SIM_IDLE_FREEZE ?? "free",
+		);
 	} finally {
 		await rm(dir, { recursive: true, force: true });
 	}
@@ -54,6 +61,14 @@ test("resolveToolCommand falls back to AppImage before payload extraction", () =
 	});
 	expect(resolved.command).toMatch(/\.AppImage$/);
 	expect(resolved.args).toEqual(["aot", "sim", "status"]);
+	// AppRun has no x86sim-ctl entry: its shell starts the payload's binary with the arguments
+	const ctl = resolveToolCommand("ctl", ["idle", "hold", "p-1"], {
+		appDir: "/nonexistent/simyard/app",
+	});
+	expect(ctl.command).toMatch(/\.AppImage$/);
+	expect(ctl.args.slice(0, 2)).toEqual(["shell", "-c"]);
+	expect(ctl.args.slice(3)).toEqual(["x86sim-ctl", "idle", "hold", "p-1"]);
+	expect(ctl.env.SHELL).toBe("/bin/sh");
 });
 
 test("parseRuntimeDir matches x86Sim naming", () => {
@@ -62,4 +77,41 @@ test("parseRuntimeDir matches x86Sim naming", () => {
 		build: "24B8117",
 	});
 	expect(parseRuntimeDir("tvos-27.2-24K150-arm64")).toBeUndefined();
+});
+
+// A stand-in for `x86sim-ctl idle hold`: a Node one-liner.
+const stub = (script: string) => ({
+	command: process.execPath,
+	args: ["-e", script],
+	env: process.env,
+});
+
+test("a hold counts only once x86Sim says the phone runs", async () => {
+	const release = await holdAwake(
+		"phone",
+		stub('console.log("ready"); process.stdin.resume()'),
+	);
+	release();
+	await expect(
+		holdAwake("phone", stub('console.error("frozen"); process.exit(23)')),
+	).rejects.toThrow("Could not wake phone: frozen");
+	await expect(
+		holdAwake(
+			"phone",
+			stub('console.log("not ready: frozen"); process.stdin.resume()'),
+		),
+	).rejects.toThrow("Could not wake phone");
+	await expect(holdAwake("phone", stub("process.exit(0)"))).rejects.toThrow(
+		"ended without an answer",
+	);
+});
+
+test("a launcher without the idle tool has nothing to hold", async () => {
+	const release = await holdAwake(
+		"phone",
+		stub(
+			`console.error('usage: x86sim-ctl <tool> (unknown tool "idle")'); process.exit(2)`,
+		),
+	);
+	release();
 });

@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { type WebSocket, WebSocketServer } from "ws";
 import { z } from "zod";
 import { commands } from "../device.ts";
-import { home } from "../x86sim.ts";
+import { home, keepAwake } from "../x86sim.ts";
 import { Artifacts } from "./artifacts.ts";
 import { displayFor, type Offer, offers, renew, take } from "./backend.ts";
 import { connectInput } from "./input.ts";
@@ -503,8 +503,15 @@ export async function serveGateway() {
 		const leaseRoute = media.exec(route);
 		if (leaseRoute) {
 			const [, id, action] = leaseRoute;
-			if (method === "GET" && action === "stream")
+			if (method === "GET" && action === "stream") {
+				// A viewer that only watches asks for frames through the ring, and only x86Sim's watcher thaws a
+				// frozen phone for that. The stream holds the phone awake itself, as the recorder does, so it
+				// never serves a frozen phone's last frame: it fails when the phone cannot be woken.
+				const sleep = await keepAwake(requireLease(id).phone);
+				if (res.destroyed) return sleep();
+				res.once("close", sleep);
 				return requireLease(id).video.add(res);
+			}
 			if (method === "POST" && action === "renew")
 				return reply(res, await heartbeat(requireLease(id)));
 			if (method === "DELETE" && !action) {
@@ -539,11 +546,20 @@ export async function serveGateway() {
 		}
 		ws.handleUpgrade(req, socket, head, (client) => {
 			lease.inputs.add(client);
+			// Touches go straight to the phone's socket: it is awake before the first one is passed on, and stays
+			// awake while a viewer can send them.
+			const sleep = keepAwake(lease.phone);
 			client.on("error", () => client.terminate());
-			client.once("close", () => lease.inputs.delete(client));
-			void connectInput(client, lease.display).catch(() =>
-				client.close(1011, "Simulator input unavailable"),
-			);
+			client.once("close", () => {
+				lease.inputs.delete(client);
+				void sleep.then(
+					(release) => release(),
+					() => {},
+				);
+			});
+			void sleep
+				.then(() => connectInput(client, lease.display))
+				.catch(() => client.close(1011, "Simulator input unavailable"));
 		});
 	});
 

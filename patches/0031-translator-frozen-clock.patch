@@ -1,0 +1,215 @@
+Subject: [PATCH] arm64jit: mach_absolute_time stands still while the phone is
+ frozen (as on a sleeping Mac)
+
+---
+ linux/arm64jit/a64.h        |   1 +
+ linux/arm64jit/handlers.cpp | 110 +++++++++++++++++++++++++++++++-----
+ linux/arm64jit/jit.cpp      |   5 +-
+ 3 files changed, 99 insertions(+), 17 deletions(-)
+
+diff --git a/linux/arm64jit/a64.h b/linux/arm64jit/a64.h
+index 67e6578..63fbaa5 100644
+--- a/linux/arm64jit/a64.h
++++ b/linux/arm64jit/a64.h
+@@ -238,6 +238,7 @@ bool strict_monitor();      // X86SIM_A64_STRICT_MONITOR=1: dynarmic's global ex
+ bool timebase_apple();       // X86SIM_A64_TIMEBASE=apple: guest mach time at 24 MHz (handlers.cpp)
+ void tb_convert_qos_changes(void *list, int n);  // kevent_qos_s timer changes: guest ticks -> ns (handlers.cpp)
+ u64 tb_ns_to_ticks(u64 ns);
++u64 tb_guest_abs_ns();  // the host's monotonic clock less the time the phone spent frozen (handlers.cpp)
+ void gsample_start(GuestThread *t);
+ void gsample_forget(GuestThread *t);  // X86SIM_A64_GSAMPLE (jit.cpp)
+ // Generic handlers: integer/pointer/fp arguments straight through (x0-x7 -> rdi..r9 + stack, d0-d7 -> xmm0-7).
+diff --git a/linux/arm64jit/handlers.cpp b/linux/arm64jit/handlers.cpp
+index cd1560e..dd1af12 100644
+--- a/linux/arm64jit/handlers.cpp
++++ b/linux/arm64jit/handlers.cpp
+@@ -17,6 +17,7 @@
+ #include <atomic>
+ #include <map>
+ #include <sys/mman.h>
++#include <sys/stat.h>
+ #include <csetjmp>
+ #include <sys/syscall.h>
+ #include <asm/prctl.h>
+@@ -873,6 +874,52 @@ bool timebase_apple() {
+     return on;
+ }
+ u64 tb_ns_to_ticks(u64 ns) { return (u64)((unsigned __int128)ns * 3 / 125); }
++// ---- frozen time ------------------------------------------------------------------------------------------------------
++// The launcher freezes a phone nobody uses (tools/launcher core idle.rs: its scope's cgroup freezer). Linux's clocks
++// run on meanwhile; a Mac's mach_absolute_time stands still while the Mac sleeps, and the simulator's code counts on
++// that: thawed after 12 minutes, Core Animation would be 12 minutes into every animation and each uptime timer and
++// watchdog deadline long past. So the guest's absolute time is the
++// host's monotonic clock less the time the phone spent frozen, as if the Mac had slept: mach_continuous_time and the
++// wall clock keep counting, as they do there.
++// The launcher keeps that time (ns) in the first word of <device>/.idle.clock, beside $X86SIM_A64_DEVICE_CONF, and
++// changes it only while every process of the phone is frozen. Absolute times read by the guest lose it
++// (mach_absolute_time and its kin, CNTVCT_EL0); absolute deadlines the guest hands to Darling gain it (mach_wait_until,
++// mk_timer_arm*, eventlinks, EVFILT_TIMER with NOTE_MACHTIME | NOTE_ABSOLUTE on the absolute clock). Durations and
++// continuous times pass unchanged. A timer armed before a freeze fires when Darling's clock says so, early by the
++// guest's: CF and libdispatch check their own clock and arm it again. Without the file (a launcher that never
++// freezes) the time is 0 and nothing changes.
++// (the launcher reads this symbol: it freezes phones only under a translator that keeps this clock, core key.rs)
++extern "C" __attribute__((visibility("default"), used)) const unsigned long long x86sim_a64_frozen_clock = 1;
++static const std::atomic<u64> *frozen_word() {
++    static const std::atomic<u64> zero{0};
++    static const std::atomic<u64> *const word = []() -> const std::atomic<u64> * {
++        const char *conf = getenv("X86SIM_A64_DEVICE_CONF");
++        const char *slash = conf ? strrchr(conf, '/') : nullptr;
++        if (!slash || !timebase_apple()) return &zero;
++        const std::string path = std::string(conf, slash - conf) + "/.idle.clock";
++        const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
++        if (fd < 0) return &zero;
++        struct stat st;
++        void *m = fstat(fd, &st) == 0 && st.st_size >= 16 ? mmap(nullptr, 4096, PROT_READ, MAP_SHARED, fd, 0) : MAP_FAILED;
++        close(fd);
++        return m == MAP_FAILED ? &zero : (const std::atomic<u64> *)m;
++    }();
++    return word;
++}
++u64 tb_frozen_ns() { return frozen_word()->load(std::memory_order_relaxed); }
++// The host's monotonic clock less the frozen time, in ns. A thread frozen between reading the two would pair an old
++// clock with the new frozen time (a step back) or the reverse (a step ahead): read again when the frozen time moved.
++u64 tb_guest_abs_ns() {
++    const std::atomic<u64> *w = frozen_word();
++    for (;;) {
++        const u64 f = w->load(std::memory_order_relaxed);
++        timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
++        if (w->load(std::memory_order_relaxed) == f) return (u64)ts.tv_sec * 1000000000ull + ts.tv_nsec - f;
++    }
++}
++// Darling's absolute ns -> the guest's ticks, and a guest deadline in ticks -> Darling's ns (0 stays 0: no deadline)
++static u64 tb_abs_out(u64 ns, u64 f) { return tb_ns_to_ticks(ns > f ? ns - f : 0); }
++static u64 tb_abs_out(u64 ns) { return tb_abs_out(ns, tb_frozen_ns()); }
+ static bool tb_debug() {  // X86SIM_A64_TB_DEBUG=1: log the first 40 converted values per process
+     static std::atomic<int> n{0};
+     static const bool on = getenv("X86SIM_A64_TB_DEBUG") != nullptr;
+@@ -882,27 +929,62 @@ static u64 tb_ticks_to_ns(u64 t) {
+     const unsigned __int128 ns = (unsigned __int128)t * 125 / 3;
+     return ns > ~0ull ? ~0ull : (u64)ns;
+ }
++static u64 tb_abs_in(u64 ticks) {
++    const u64 ns = tb_ticks_to_ns(ticks), f = tb_frozen_ns();
++    return ticks == 0 ? 0 : ns > ~0ull - f ? ~0ull : ns + f;
++}
+ static void h_tb_ret(GuestThread &t, u32 i) { h_generic(t, i); t.set_x(0, tb_ns_to_ticks(t.x(0))); }
++// The clock reads (no arguments, or only places to write to): asked again when the frozen time moved meanwhile, as in
++// tb_guest_abs_ns. A thread frozen between Darling's clock read and ours of the frozen time would else return a time
++// earlier, by the whole freeze, than one it returned before.
++static void h_tb_ret_abs(GuestThread &t, u32 i) {
++    for (;;) {
++        const u64 f = tb_frozen_ns();
++        h_generic(t, i);
++        if (tb_frozen_ns() == f) { t.set_x(0, tb_abs_out(t.x(0), f)); return; }
++    }
++}
+ static void h_tb_info(GuestThread &t, u32) {  // mach_timebase_info(_trap)(mach_timebase_info_t)
+     if (auto *p = (uint32_t *)t.x(0)) { p[0] = 125; p[1] = 3; }
+     t.set_x(0, 0);
+ }
+ static void h_tb_get_times(GuestThread &t, u32 i) {  // mach_get_times(u64 *abs, u64 *cont, timespec *)
+     u64 *a = (u64 *)t.x(0), *c = (u64 *)t.x(1);
+-    h_generic(t, i);
+-    if (a) *a = tb_ns_to_ticks(*a);
+-    if (c) *c = tb_ns_to_ticks(*c);
++    const u64 ts = t.x(2);
++    for (;;) {
++        const u64 f = tb_frozen_ns();
++        t.set_x(0, (u64)a); t.set_x(1, (u64)c); t.set_x(2, ts);
++        h_generic(t, i);
++        if (tb_frozen_ns() != f) continue;
++        if (a) *a = tb_abs_out(*a, f);
++        if (c) *c = tb_ns_to_ticks(*c);
++        return;
++    }
+ }
+ template <int Arg> static void h_tb_out(GuestThread &t, u32 i) {  // a u64* result (mk_timer_cancel's result_time)
+     u64 *p = (u64 *)t.x(Arg);
+     h_generic(t, i);
+-    if (p && t.x(0) == 0) *p = tb_ns_to_ticks(*p);
++    if (p && t.x(0) == 0) *p = *p ? tb_abs_out(*p) : 0;
+ }
+-template <int... Args> static void h_tb_in(GuestThread &t, u32 i) {  // mach-time arguments
++template <int... Args> static void h_tb_in(GuestThread &t, u32 i) {  // mach-time arguments: durations
+     if (tb_debug()) logf("tb: %s x%d %#lx", g_thunks[i].name.c_str(), (int)(sizeof...(Args)), (unsigned long)t.x(0));
+     ((t.set_x(Args, tb_ticks_to_ns(t.x(Args)))), ...);
+     h_generic(t, i);
+ }
++// An absolute deadline in argument Abs, then durations (a leeway)
++template <int Abs, int... Durations> static void h_tb_in_abs(GuestThread &t, u32 i) {
++    if (tb_debug()) logf("tb: %s deadline x%d %#lx", g_thunks[i].name.c_str(), Abs, (unsigned long)t.x(Abs));
++    t.set_x(Abs, tb_abs_in(t.x(Abs)));
++    ((t.set_x(Durations, tb_ticks_to_ns(t.x(Durations)))), ...);
++    h_generic(t, i);
++}
++// An EVFILT_TIMER's data, guest ticks -> Darling's ns: with NOTE_ABSOLUTE on the absolute clock (not
++// NOTE_MACH_CONTINUOUS_TIME) it is a deadline, else an interval or a deadline on a clock that counts frozen time too
++static int64_t tb_timer_data(int64_t d, uint32_t fflags) {
++    constexpr uint32_t kAbsolute = 0x8, kContinuous = 0x80;
++    const u64 ns = (fflags & (kAbsolute | kContinuous)) == kAbsolute ? tb_abs_in((u64)d) : tb_ticks_to_ns((u64)d);
++    return (int64_t)std::min<u64>(ns, (u64)INT64_MAX);
++}
+ // EVFILT_TIMER with NOTE_MACHTIME: data (and the NOTE_LEEWAY leeway in ext[1]) are mach ticks. The changelist is
+ // copied (callers may reuse theirs). Layouts are the same on both architectures.
+ template <size_t Size, size_t FflagsOff, size_t DataOff, int ExtLeewayOff>
+@@ -934,7 +1016,7 @@ static void h_tb_kevent(GuestThread &t, u32 i) {
+             logf("tb: %s ident %#lx flags %#x fflags %#x data %ld now %lu", g_thunks[i].name.c_str(), (unsigned long)*(u64 *)e, fl, ff, (long)d,
+                  (unsigned long)tb_ns_to_ticks(GuestThread::self().GetCNTPCT() * 125 / 3));
+         }
+-        if (d > 0) { d = (int64_t)std::min<u64>(tb_ticks_to_ns((u64)d), (u64)INT64_MAX); memcpy(e + DataOff, &d, 8); }
++        if (d > 0) { d = tb_timer_data(d, ff); memcpy(e + DataOff, &d, 8); }
+         if (ExtLeewayOff >= 0 && (ff & kLeeway)) {
+             u64 l; memcpy(&l, e + ExtLeewayOff, 8); l = tb_ticks_to_ns(l); memcpy(e + ExtLeewayOff, &l, 8);
+         }
+@@ -958,7 +1040,7 @@ void tb_convert_qos_changes(void *list, int n) {
+         if (f != kTimer || !(ff & kMachTime)) continue;
+         int64_t d; memcpy(&d, e + 32, 8);
+         if (tb_debug()) logf("tb: workq return ident %#lx fflags %#x data %ld", (unsigned long)*(u64 *)e, ff, (long)d);
+-        if (d > 0) { d = (int64_t)std::min<u64>(tb_ticks_to_ns((u64)d), (u64)INT64_MAX); memcpy(e + 32, &d, 8); }
++        if (d > 0) { d = tb_timer_data(d, ff); memcpy(e + 32, &d, 8); }
+         if (ff & kLeeway) { u64 l; memcpy(&l, e + 48, 8); l = tb_ticks_to_ns(l); memcpy(e + 48, &l, 8); }
+     }
+ }
+@@ -1005,19 +1087,19 @@ static Handler timebase_handler(const std::string &n) {
+     // struct kevent (32 B): fflags +12, data +16. kevent64_s (48 B): fflags +12, data +16, ext[1] +40.
+     // kevent_qos_s (72 B): qos +12, udata +16, fflags +24, xflags +28, data +32, ext[4] +40 (leeway ext[1] +48).
+     static const std::map<std::string, Handler> m = {
+-        {"_mach_absolute_time", h_tb_ret}, {"_mach_absolute_time_kernel", h_tb_ret}, {"_mach_continuous_time", h_tb_ret},
+-        {"_mach_continuous_time_kernel", h_tb_ret}, {"_mach_approximate_time", h_tb_ret},
+-        {"_mach_continuous_approximate_time", h_tb_ret}, {"_kdebug_timestamp", h_tb_ret},
++        {"_mach_absolute_time", h_tb_ret_abs}, {"_mach_absolute_time_kernel", h_tb_ret_abs}, {"_mach_continuous_time", h_tb_ret},
++        {"_mach_continuous_time_kernel", h_tb_ret}, {"_mach_approximate_time", h_tb_ret_abs},
++        {"_mach_continuous_approximate_time", h_tb_ret}, {"_kdebug_timestamp", h_tb_ret_abs},
+         // the calling thread's CPU time in mach time (clock_gettime(CLOCK_THREAD_CPUTIME_ID) scales it by the timebase):
+         // unconverted it read 125/3 times too much (issue #17)
+         {"___thread_selfusage", h_tb_ret},
+         {"_mach_timebase_info", h_tb_info}, {"_mach_timebase_info_trap", h_tb_info}, {"_mach_get_times", h_tb_get_times},
+-        {"_mk_timer_cancel", h_tb_out<1>}, {"_mach_wait_until", h_tb_in<0>}, {"_mk_timer_arm", h_tb_in<1>},
+-        {"_mk_timer_arm_leeway", h_tb_in<2, 3>},
++        {"_mk_timer_cancel", h_tb_out<1>}, {"_mach_wait_until", h_tb_in_abs<0>}, {"_mk_timer_arm", h_tb_in_abs<1>},
++        {"_mk_timer_arm_leeway", h_tb_in_abs<2, 3>},
+         // x86Sim: mach eventlink deadlines (os_eventlink: AUAudioUnit's out-of-process render pipe); unconverted, the
+         // 24 MHz guest deadline was already past in Darling's ns clock and every render wait timed out at once
+-        {"_mach_eventlink_wait_until", h_tb_in<4>}, {"_mach_eventlink_signal_wait_until", h_tb_in<5>},
+-        {"___mach_eventlink_wait_until", h_tb_in<2>}, {"___mach_eventlink_signal_wait_until", h_tb_in<3>},
++        {"_mach_eventlink_wait_until", h_tb_in_abs<4>}, {"_mach_eventlink_signal_wait_until", h_tb_in_abs<5>},
++        {"___mach_eventlink_wait_until", h_tb_in_abs<2>}, {"___mach_eventlink_signal_wait_until", h_tb_in_abs<3>},
+         {"_proc_pid_rusage", h_tb_rusage},
+         {"_kevent", h_tb_kevent<32, 12, 16, -1>}, {"_kevent64", h_tb_kevent<48, 12, 16, 40>},
+         {"_kevent_qos", h_tb_kevent<72, 24, 32, 48>}, {"_kevent_id", h_tb_kevent<72, 24, 32, 48>},
+diff --git a/linux/arm64jit/jit.cpp b/linux/arm64jit/jit.cpp
+index 0ca8e03..dedce74 100644
+--- a/linux/arm64jit/jit.cpp
++++ b/linux/arm64jit/jit.cpp
+@@ -1595,9 +1595,8 @@ void GuestThread::ExceptionRaised(u64 pc, Dynarmic::A64::Exception e) {
+     die_with_signal(dsig == 5 ? SIGTRAP : dsig == 11 ? SIGSEGV : SIGILL);
+ }
+ 
+-u64 GuestThread::GetCNTPCT() {
+-    timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
+-    const u64 ns = ts.tv_sec * 1000000000ull + ts.tv_nsec;
++u64 GuestThread::GetCNTPCT() {  // the guest's mach_absolute_time: it does not count time the phone was frozen
++    const u64 ns = tb_guest_abs_ns();
+     return timebase_apple() ? tb_ns_to_ticks(ns) : ns;
+ }
+ 
