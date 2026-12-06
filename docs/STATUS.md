@@ -172,6 +172,11 @@ Doc's instruction on 2026-12-04: finish everything still open.
       launch animation start to settled app 18.8% shorter, `launch` returns 13.5% sooner, app CPU 12.6%
       less. The four review findings are fixed (f979dbe). The numbers after the fixes are patched-only:
       x86Sim deletes the unused stock translation image about 90 s into a boot.
+      Re-check (GPT Sol): merge after fixes. The four findings hold fixed for the tested cases. Left: a
+      failed rollback in `apply-patches.sh` can lose the stock translator; the translation image's key does
+      not change with the switch or the fix, so old images can be reused; and the timing must be rerun on
+      the final build, measuring launch command to first app frame on one clock with the right image
+      proven mapped. The rule stays: at least 10% on that number or the PR is closed. Back with the author.
     - **Disk: #23, #32, #33 ready, in review by GPT Sol.** The disk agent checked Neon's rebase (same
       commits, plus sound edits to `scripts/runtime.sh`) and re-ran its claims with logs: installing a
       second runtime 6 min 23 s and +8.27 GB; `runtime rm` of it while a phone of the other runtime booted
