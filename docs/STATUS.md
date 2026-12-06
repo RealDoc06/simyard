@@ -198,6 +198,10 @@ Doc's instruction on 2026-12-04: finish everything still open.
       Smaller version pushed (cf22ec0), last check by GPT Sol running: one marker beside the phone's folder,
       repair only in `pool up` under the pool lock for stopped phones nobody holds, the copy dies with its
       parent. Live on the lab: a stale phone does not start, `pool up` replaces it before any lease.
+      Last check (GPT Sol): ship the fallback. The automatic repair can still race the erase worker and
+      clear the marker of a running phone, and a late copy can write into the replacement. So: no automatic
+      repair. A phone with a stale marker refuses to boot and names the command that recreates the pool;
+      only deleting the pool removes a marker. The author is cutting it down to that.
     - First install after a boot, what is left with #35: 21 to 52 s. installd reads the Info.plist of every
       built-in framework and app once per boot (237,000 file calls, 7 to 31 s). Leads, untested: the
       runtime mount's 1 s lookup cache; a tiny warm-up install at pool boot.
