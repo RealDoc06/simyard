@@ -2,9 +2,9 @@
 # Build the pinned launchers in scratch space. Exchange the entire release
 # directory only after every binary is built and its stock copy is staged.
 # A patch that touches linux/arm64jit makes this build the translator too
-# (libarm64jit.so, against the dynarmic commit pinned in upstream.json); it
-# is installed before the launchers and put back after them on revert, so a
-# launcher never runs on a translator older than the one it was built for.
+# (libarm64jit.so, against the dynarmic commit pinned in upstream.json); both
+# swaps are staged ahead of time and rolled back if the second exchange fails,
+# so launchers and translator stay matched.
 set -euo pipefail
 
 scripts=$(dirname "$(realpath "$0")")
@@ -36,10 +36,18 @@ want=$(
 )
 want="simyard-v1:$(printf '%s\n' "$want" | sha256sum | cut -d ' ' -f 1)"
 
+jit_state_matches() {
+    if $builds_jit; then
+        [[ -f $jit.orig && ! -f $jit.new ]]
+    else
+        [[ ! -f $jit.orig && ! -f $jit.new ]]
+    fi
+}
+
 if [[ $action == status ]]; then
     have=$(cat "$stamp" 2>/dev/null || echo stock)
     printf 'x86Sim %s, patch set %s\n' "$tag" "$have"
-    [[ $have == "$want" ]]
+    [[ $have == "$want" ]] && jit_state_matches
     exit
 fi
 
@@ -49,12 +57,12 @@ if [[ $action != check ]]; then
     exec 9>"$base/x86sim/.patch.lock"
     flock 9
 fi
-if [[ $action == apply && $(cat "$stamp" 2>/dev/null || true) == "$want" ]]; then
+if [[ $action == apply && $(cat "$stamp" 2>/dev/null || true) == "$want" ]] && jit_state_matches; then
     echo "x86Sim patches are current"
     exit
 fi
 # (a patched translator without the stamp is what an apply or a revert that stopped half way leaves: revert goes on)
-if [[ $action == revert && ! -f $stamp && ! -f $jit.orig ]]; then
+if [[ $action == revert && ! -f $stamp && ! -f $jit.orig && ! -f $jit.new ]]; then
     echo "x86Sim already uses the stock payload"
     exit
 fi
@@ -120,9 +128,15 @@ build_jit() {
 mkdir -p "$base/tmp"
 build=
 stage=
+jit_new=
+jit_orig_tmp=
+rollback_jit_orig=false
 cleanup() {
     if [[ -n $build ]]; then rm -rf -- "$build"; fi
     if [[ -n $stage ]]; then rm -rf -- "$stage"; fi
+    if [[ -n $jit_new ]]; then rm -f -- "$jit_new"; fi
+    if [[ -n $jit_orig_tmp ]]; then rm -f -- "$jit_orig_tmp"; fi
+    if $rollback_jit_orig; then rm -f -- "$jit.orig"; fi
 }
 trap cleanup EXIT
 
@@ -180,15 +194,33 @@ if [[ $action == revert ]]; then
 else
     printf '%s\n' "$want" > "$stage/.simyard-patches"
 fi
-require_stopped
 if [[ $action == apply ]] && $builds_jit; then
-    if [[ ! -f $jit.orig ]]; then cp -a -- "$jit" "$jit.orig"; fi
-    cp -- "$build/jit/libarm64jit.so" "$jit.new"
-    mv -f -- "$jit.new" "$jit"
-fi
-mv --exchange --no-copy -T -- "$stage" "$release"
-# The stock translator again: on revert, or when the patch set no longer touches it.
-if [[ -f $jit.orig ]] && { [[ $action == revert ]] || ! $builds_jit; }; then
-    mv -f -- "$jit.orig" "$jit"
+    if [[ ! -f $jit.orig ]]; then
+        jit_orig_tmp=$jit.orig.tmp
+        "$scripts/disk-guard.sh" "$base" cp -a -- "$jit" "$jit_orig_tmp"
+        mv -f -- "$jit_orig_tmp" "$jit.orig"
+        jit_orig_tmp=
+        rollback_jit_orig=true
+    fi
+    jit_new=$jit.new
+    "$scripts/disk-guard.sh" "$base" cp -- "$build/jit/libarm64jit.so" "$jit_new"
+    require_stopped
+    mv --exchange --no-copy -T -- "$jit_new" "$jit"
+    if ! mv --exchange --no-copy -T -- "$stage" "$release"; then
+        mv --exchange --no-copy -T -- "$jit_new" "$jit" || true
+        exit 1
+    fi
+    rollback_jit_orig=false
+else
+    require_stopped
+    mv --exchange --no-copy -T -- "$stage" "$release"
+    # The stock translator again: on revert, or when the patch set no longer touches it.
+    if [[ -f $jit.orig ]]; then
+        if ! mv -f -- "$jit.orig" "$jit"; then
+            mv --exchange --no-copy -T -- "$stage" "$release" || true
+            exit 1
+        fi
+    fi
+    rm -f -- "$jit.new"
 fi
 echo "x86Sim $action complete"

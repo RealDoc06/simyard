@@ -4,14 +4,12 @@ Subject: [PATCH] arm64jit: dyld_sim's matchesPath shortcut finds its call on
 iOS 27.3 beta 2 (24C5049d) calls Loader::header and passes the result on the stack, where 27.2 called
 Loader::image: x86Sim's pattern does not match and it logs 'dyld_sim matchesPath: call not found; not
 patched', so every dlopen walks the load commands of every loaded image through Header::installName.
-The second pattern covers the new sequence (one match in that dyld_sim, at 0x1f678); the routine and its
+The second pattern covers the new sequence (one match in that dyld_sim, at 0x1f678), gated on the
+verified dyld_sim LC_UUID for 24C5049d so other runtimes take the stock path; the routine and its
 place in __TEXT's padding are unchanged.
 ---
- linux/arm64jit/dyldsim.cpp | 13 ++++++++++++-
- 1 file changed, 12 insertions(+), 1 deletion(-)
-
 diff --git a/linux/arm64jit/dyldsim.cpp b/linux/arm64jit/dyldsim.cpp
-index f74e6f2..c7c0065 100644
+index 3f37437..d84b958 100644
 --- a/linux/arm64jit/dyldsim.cpp
 +++ b/linux/arm64jit/dyldsim.cpp
 @@ -51,7 +51,7 @@ static const uint32_t kInstallName[] = {
@@ -23,15 +21,16 @@ index f74e6f2..c7c0065 100644
  
  // Speed 28: the loaded-image scans themselves. JustInTimeLoader::loadDependents (one per dependent path) and
  // Loader::getLoader (one per path variant) walk the whole loaded-loader vector calling Loader::matchesPath on each:
-@@ -364,6 +364,16 @@ void dyld_sim_patches(u64 slide) {
+@@ -411,6 +411,17 @@ void dyld_sim_patches(u64 slide) {
              && q[-1] == 0xaa1503e1u)
              p = q;
      }
-+    // simyard: iOS 27.3 has no Loader::image there. "mov x0, x19; mov x1, x21; bl Loader::header; stp x0, x1, [sp];
-+    // mov x0, sp; bl Header::installName": four instructions take the place of three, with the same result
-+    // registers (x0 the name, x1 its length), so the same routine serves and one more nop follows it.
++    // simyard: iOS 27.3 (24C5049d, gated by dyld_sim UUID) has no Loader::image there. "mov x0, x19; mov x1, x21;
++    // bl Loader::header; stp x0, x1, [sp]; mov x0, sp; bl Header::installName": four instructions take the place of
++    // three, with the same result registers (x0 the name, x1 its length), so the same routine serves and one more nop
++    // follows it.
 +    bool four = false;
-+    for (u64 a = kSearchLo + 8; a < kSearchHi && !p; a += 4) {
++    for (u64 a = kSearchLo + 8; is_24c5049d && a < kSearchHi && !p; a += 4) {
 +        auto *q = (uint32_t *)(slide + a);
 +        if ((q[0] >> 26) == 0x25 && q[1] == 0xa90007e0u && q[2] == 0x910003e0u && (q[3] >> 26) == 0x25 && q[-2] == 0xaa1303e0u
 +            && q[-1] == 0xaa1503e1u && q[4] == 0xaa0003f5u && q[5] == 0xaa0103f6u)
@@ -40,7 +39,7 @@ index f74e6f2..c7c0065 100644
      auto *pad = (uint32_t *)(slide + kTextPad);
      if (!p) {
          logf("dyld_sim matchesPath: call not found; not patched");
-@@ -380,6 +390,7 @@ void dyld_sim_patches(u64 slide) {
+@@ -427,6 +438,7 @@ void dyld_sim_patches(u64 slide) {
      p[0] = 0x94000000u | (uint32_t)(((kTextPad - call) >> 2) & 0x3ffffff);  // bl
      p[1] = 0xd503201fu;  // nop
      p[2] = 0xd503201fu;  // nop
@@ -48,6 +47,3 @@ index f74e6f2..c7c0065 100644
  }
  
  }  // namespace a64
--- 
-2.47.3
-
