@@ -235,6 +235,11 @@ Doc's instruction on 2026-12-04: finish everything still open.
       the pool). Lab, plain pool: a stale phone refuses to start and names `simyard pool rm <pool>`; rm
       leaves no marker, folder or state; the next take works. Known: the first take on a stale pool adds
       one member before it fails. Timing pairs on the final build: 4 of 5 done.
+      Narrow check (GPT Sol, 3b78b4d): do not merge. `pool rm` matches phones by display name, so a
+      renamed running phone can be deleted, and it follows a linked `var` folder out of the home; a
+      delete that fails half way can strand a stale phone on retry; the gate lets a dangling marker link
+      through and a saved and restored clone loses its marker; patch 0046 no longer applies on main (idle
+      freeze). All bounded, so one fix pass on exactly these, then one last narrow re-check.
     - First install after a boot, what is left with #35: 21 to 52 s. installd reads the Info.plist of every
       built-in framework and app once per boot (237,000 file calls, 7 to 31 s). Leads, untested: the
       runtime mount's 1 s lookup cache; a tiny warm-up install at pool boot.
