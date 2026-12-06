@@ -9,7 +9,11 @@ fail() { echo "runtime: $*" >&2; exit 1; }
 action=$1 build=$2
 case $action in install|mount|unmount|rm) ;; *) usage ;; esac
 
-base=${SIMYARD_HOME:-$HOME/.local/share/simyard}
+# simyard passes its home resolved; unset means the default, as there. Empty or relative is refused: it would
+# name a different folder here than in the caller.
+base=${SIMYARD_HOME-$HOME/.local/share/simyard}
+[[ $base == /* ]] || fail "SIMYARD_HOME must be an absolute path (it is '$base')"
+base=$(realpath -m -- "$base")
 x86sim=$base/x86sim
 scripts=$(dirname "$(realpath "$0")")
 x86sim_version=$(jq -er '.x86sim.release | ltrimstr("v")' "$scripts/../upstream.json")
@@ -23,6 +27,14 @@ store=$X86SIM_DATA/runtimes
 staging=$store/.install-$build
 guard=$scripts/disk-guard.sh
 catalogue=https://devimages-cdn.apple.com/downloads/xcode/simulators/index2.dvtdownloadableindex
+
+# rm acts through these folders. Each must be itself, not a symbolic link or behind one, before anything changes:
+# a linked one would hand another home's runtime, mounts or holders to the removal.
+if [[ $action == rm ]]; then
+    for dir in "$x86sim" "$X86SIM_DATA" "$store" "$X86SIM_CACHE" "$X86SIM_CACHE/simyard-userns" "$TMPDIR"; do
+        [[ $(realpath -m -- "$dir") == "$dir" ]] || fail "refusing to remove through $dir: it is a symbolic link or behind one"
+    done
+fi
 
 mkdir -p "$TMPDIR" "$store"
 # Serialize runtime changes on this filesystem, including their disk-space checks.
@@ -206,16 +218,53 @@ print(f"Verified {checked} symlinks, with {changed} repairs in the overlay.")
 ' "$runtime/extracted"
 }
 
+# Darling's namespace holders (scripts/userns/bin/darling keeps one per mounted runtime) have their own copy of
+# this runtime's mounts. That copy keeps the FUSE daemons alive and the image busy after the unmount below. With
+# the runtime's phones stopped nothing uses a holder, and Darling starts a new one when it needs one.
+stop_holders() {
+    local pidfile pid
+    for pidfile in "$X86SIM_CACHE"/simyard-userns/"${runtime##*/}"-*/userns-*.pid; do
+        pid=$(cat "$pidfile" 2>/dev/null) || continue
+        [[ $pid =~ ^[0-9]+$ && -r /proc/$pid/cmdline ]] || continue
+        [[ $(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null) == "sleep 2147483647 " ]] || continue
+        grep -qF " $runtime/" "/proc/$pid/mountinfo" 2>/dev/null || continue
+        kill "$pid" 2>/dev/null || true
+    done
+}
+
+# This runtime's apfs-fuse and fuse-overlayfs: their mount point is an argument of their own.
+stop_daemons() {
+    local pid
+    for pid in $(pgrep -x 'apfs-fuse|fuse-overlayfs' || true); do
+        if tr '\0' '\n' < "/proc/$pid/cmdline" 2>/dev/null | grep -qxF -e "$runtime/apfs" -e "$runtime/extracted"; then
+            kill "$pid" 2>/dev/null || true
+        fi
+    done
+}
+
 unmount_runtime() {
-    if mountpoint -q "$runtime/extracted"; then fusermount3 -u "$runtime/extracted"; fi
+    local attempt unmounted=0
+    stop_holders
+    if mountpoint -q "$runtime/extracted"; then
+        if ! fusermount3 -u "$runtime/extracted" 2>/dev/null; then
+            fusermount3 -u -z "$runtime/extracted"
+        fi
+    fi
     if mountpoint -q "$runtime/apfs"; then
         # The overlay daemon can hold the lower mount briefly after unmounting.
         for attempt in 1 2 3 4 5; do
-            if fusermount3 -u "$runtime/apfs" 2>/dev/null; then return; fi
+            if fusermount3 -u "$runtime/apfs" 2>/dev/null; then unmounted=1; break; fi
             sleep 1
         done
-        fusermount3 -u "$runtime/apfs"
+        if (( !unmounted )); then
+            # Still busy: a mount namespace made while this runtime was mounted (a phone or holder of another
+            # runtime) has its own copy of the overlay, which keeps the daemons and the image open. Detach here and
+            # stop this runtime's daemons; the copies elsewhere go dead, and nothing there uses them.
+            fusermount3 -u -z "$runtime/apfs"
+        fi
     fi
+    # Also when nothing is mounted any more: a removal stopped after its detach left them running.
+    stop_daemons
 }
 
 case $action in
@@ -229,5 +278,13 @@ case $action in
         printf '%s\n' "$runtime/RuntimeRoot"
         ;;
     unmount) unmount_runtime ;;
-    rm) unmount_runtime; rm -rf -- "$runtime" "$staging" ;;
+    rm)
+        # The folders above are checked; these are what rm acts through below them (the mounts, the holders).
+        doomed=("$runtime" "$staging" "$X86SIM_CACHE/simyard-userns/${runtime##*/}"-*)
+        for path in "${doomed[@]}"; do
+            [[ ! -L $path ]] || fail "refusing to remove through $path: it is a symbolic link"
+        done
+        unmount_runtime
+        rm -rf -- "${doomed[@]}"
+        ;;
 esac
