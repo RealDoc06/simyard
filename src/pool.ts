@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readFile } from "node:fs/promises";
@@ -16,6 +16,7 @@ import {
 	home,
 	installedRuntimes,
 	mountRuntime,
+	phones,
 	poolNames,
 	run,
 } from "./x86sim.ts";
@@ -390,16 +391,70 @@ async function acquire(options: Options, deadline: number) {
 		throw error;
 	}
 }
+// The phones of pool `pool` in `list` (from `phones()`) that run or are starting: `pool rm` refuses while any do.
+export function runningIn(
+	pool: string,
+	list: readonly { name: string; running: boolean }[],
+) {
+	return list
+		.filter((p) => p.running && p.name.startsWith(`${pool}-`))
+		.map((p) => p.name);
+}
+
+// `simyard pool rm POOL`: removes the pool through x86Sim (its phones, their watches, its template and its state);
+// the next take builds them again. The way out after a host restart leaves phones that skipped their sync calls
+// unbootable (patch 0046). Holds take's lock throughout, like `runtime rm`.
+export async function removePool(pool: string) {
+	const dir = join(home, "pool");
+	await mkdir(dir, { recursive: true });
+	await new Promise<void>((resolve, reject) => {
+		const child = spawn(
+			"flock",
+			[
+				"--close",
+				"--timeout",
+				String(takeWait),
+				join(dir, "take.lock"),
+				process.execPath,
+				fileURLToPath(import.meta.url),
+				"rm",
+				pool,
+			],
+			{ stdio: ["ignore", "inherit", "inherit"] },
+		);
+		child.on("error", reject);
+		child.on("exit", (code) =>
+			code === 0
+				? resolve()
+				: reject(new Error(`Removing pool ${pool} failed (see above)`)),
+		);
+	});
+}
+
+// The removal, under take's lock. Refuses while a phone of the pool runs or is starting, since it may be someone's
+// working phone. A lease on a stopped phone does not block it (x86Sim's --force), since nobody can use that phone.
+async function removePoolLocked(pool: string) {
+	if (!(await poolNames()).includes(pool)) throw new Error(`No pool ${pool}`);
+	const running = runningIn(pool, await phones());
+	if (running.length)
+		throw new Error(
+			`Pool ${pool} has phones running or starting: ${running.join(", ")}. It is removed only when none of its phones runs.`,
+		);
+	await run("x86sim", ["pool", "down", "--delete", "--force", "--pool", pool]);
+}
+
 if (import.meta.main) {
 	try {
-		console.log(
-			JSON.stringify(
-				await acquire(
-					Selector.parse(JSON.parse(process.argv[2] ?? "{}")),
-					Number(process.argv[3]) || Date.now() + resetWait * 1000,
+		if (process.argv[2] === "rm") await removePoolLocked(process.argv[3] ?? "");
+		else
+			console.log(
+				JSON.stringify(
+					await acquire(
+						Selector.parse(JSON.parse(process.argv[2] ?? "{}")),
+						Number(process.argv[3]) || Date.now() + resetWait * 1000,
+					),
 				),
-			),
-		);
+			);
 	} catch (error) {
 		console.error(error instanceof Error ? error.message : error);
 		process.exitCode = 1;

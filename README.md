@@ -133,10 +133,9 @@ slow disk a boot spent most of its time there. It is off by default because apps
 closed file returns success, and a disk write error those calls would report is hidden (docs/SERVICES.md). The data
 still reaches the disk, just not at once, so the price is a host restart: after any restart, clean or not, no pool
 phone that ran this way boots again, and `take` fails with a message naming its pool and the command that recreates
-it, `x86sim pool down --delete --force --pool <pool>`. Run that command after every host restart while the switch
-was on, with simyard's environment (for example from a simyard checkout:
-`node -e 'import("./src/x86sim.ts").then((m) => m.run("x86sim", ["pool", "down", "--delete", "--force", "--pool", "<pool>"]))'`);
-the next `take` builds the pool again. The template always syncs. The switch takes effect at a phone's next boot.
+it: `simyard pool rm <pool>`. That removes the pool's phones and its template (the next `take` builds them again)
+and refuses while any phone of the pool runs. The template always syncs. The switch takes effect at a phone's next
+boot.
 
 ### Read and interact
 

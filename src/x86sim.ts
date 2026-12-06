@@ -212,11 +212,14 @@ export async function run(
 }
 
 // The boot gate of patch 0046: a pool clone that skipped its sync calls before the host restarted may be torn and
-// never boots. Its message names the command that recreates the pool, so callers get it alone and unchanged.
+// never boots. Callers get its message alone, with x86Sim's command replaced by the one a simyard user runs.
 export function gateMessage(stderr: string) {
-	return /\S+ cannot boot: .* (?:Recreate pool \S+|Delete it): .*$/m.exec(
-		stderr,
-	)?.[0];
+	return /\S+ cannot boot: .* (?:Recreate pool \S+|Delete it): .*$/m
+		.exec(stderr)?.[0]
+		.replace(
+			/x86sim pool down --delete --force --pool (\S+)$/,
+			"simyard pool rm $1",
+		);
 }
 
 // x86Sim names a runtime's folder `<platform>-<version>-<build>-<arch>`, e.g. ios-27.2-24B8117-arm64.

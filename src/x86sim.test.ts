@@ -64,11 +64,13 @@ test("parseRuntimeDir matches x86Sim naming", () => {
 	expect(parseRuntimeDir("tvos-27.2-24K150-arm64")).toBeUndefined();
 });
 
-test("a torn clone's boot gate message reaches the caller alone and unchanged", () => {
-	const gate =
-		"se841c81-1 cannot boot: it ran without waiting for sync calls before this host restarted, so its data may be torn. Recreate pool se841c81: x86sim pool down --delete --force --pool se841c81";
+test("a torn clone's boot gate message reaches the caller alone, naming simyard's command", () => {
+	const why =
+		"se841c81-1 cannot boot: it ran without waiting for sync calls before this host restarted, so its data may be torn.";
 	expect(
-		gateMessage(`pool: stopping device-a64-se841c81-2\nx86sim pool: ${gate}\n`),
-	).toBe(gate);
+		gateMessage(
+			`pool: stopping device-a64-se841c81-2\nx86sim pool: ${why} Recreate pool se841c81: x86sim pool down --delete --force --pool se841c81\n`,
+		),
+	).toBe(`${why} Recreate pool se841c81: simyard pool rm se841c81`);
 	expect(gateMessage("x86sim pool: no free phone")).toBeUndefined();
 });
