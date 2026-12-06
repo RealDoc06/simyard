@@ -196,24 +196,30 @@ export async function* decryptAea(source: Bytes, key: Uint8Array) {
 }
 
 // The bytes at `url`, `size` in all. A dropped connection continues from where it stopped, up to five times
-// in a row without progress.
-export async function* download(url: string, size: number) {
+// in a row without progress, `pause` ms longer each time; an answer that brings no bytes counts as one of those.
+export async function* download(url: string, size: number, pause = 2000) {
 	let received = 0;
 	for (let failures = 0; received < size; ) {
+		const before = received;
 		try {
 			const res = await fetch(url, {
 				headers: received ? { range: `bytes=${received}-` } : {},
 			});
 			if (res.status !== (received ? 206 : 200) || !res.body)
 				throw new Error(`${url}: HTTP ${res.status}`);
+			const range = res.headers.get("content-range");
+			if (received && range !== `bytes ${received}-${size - 1}/${size}`)
+				throw new Error(`${url}: resumed at the wrong place (${range})`);
 			for await (const chunk of res.body) {
 				received += chunk.length;
-				failures = 0;
 				yield chunk;
 			}
+			if (received === before) throw new Error(`${url}: no data`);
+			failures = 0;
 		} catch (error) {
+			if (received > before) failures = 0;
 			if (++failures > 5) throw error;
-			await new Promise((resolve) => setTimeout(resolve, failures * 2000));
+			await new Promise((resolve) => setTimeout(resolve, failures * pause));
 		}
 	}
 	if (received !== size)

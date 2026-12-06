@@ -5,8 +5,10 @@ import {
 	hkdfSync,
 	randomBytes,
 } from "node:crypto";
+import { createServer, type RequestListener } from "node:http";
+import type { AddressInfo } from "node:net";
 import { expect, test } from "vitest";
-import { decryptAea } from "./aea.ts";
+import { decryptAea, download } from "./aea.ts";
 
 // A minimal writer of the same format (profile 1, stored segments, SHA-256 checksums), built from the format
 // description in aea.ts. Real proof is Apple's own archive: see docs/BENCHMARKS.md.
@@ -158,5 +160,61 @@ test("a changed byte or a wrong key is refused", async () => {
 	await expect(decrypt(archive, randomBytes(32))).rejects.toThrow("damaged");
 	await expect(decrypt(archive.subarray(0, 200), key)).rejects.toThrow(
 		"ends early",
+	);
+});
+
+// Serves `handler` on a local port for one test; returns the URL and the number of requests seen.
+async function serve(handler: RequestListener) {
+	let requests = 0;
+	const server = createServer((req, res) => {
+		requests++;
+		handler(req, res);
+	});
+	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+	const { port } = server.address() as AddressInfo;
+	return {
+		url: `http://127.0.0.1:${port}/runtime`,
+		requests: () => requests,
+		[Symbol.asyncDispose]: () =>
+			new Promise<void>((resolve) => server.close(() => resolve())),
+	};
+}
+
+const drain = async (chunks: AsyncIterable<Uint8Array>) => {
+	let bytes = 0;
+	for await (const chunk of chunks) bytes += chunk.length;
+	return bytes;
+};
+
+test("answers without data use up the retries", async () => {
+	await using server = await serve((_, res) => res.end());
+	await expect(drain(download(server.url, 10, 0))).rejects.toThrow("no data");
+	expect(server.requests()).toBe(6);
+});
+
+test("a dropped download resumes at the byte it stopped at, and only there", async () => {
+	const body = Buffer.from("0123456789");
+	await using good = await serve((req, res) => {
+		const from = Number(req.headers.range?.match(/^bytes=(\d+)-$/)?.[1] ?? 0);
+		if (!from) {
+			res.writeHead(200, { "content-length": 10 });
+			res.write(body.subarray(0, 4), () => res.destroy());
+			return;
+		}
+		res.writeHead(206, { "content-range": `bytes ${from}-9/10` });
+		res.end(body.subarray(from));
+	});
+	expect(await drain(download(good.url, 10, 0))).toBe(10);
+	await using wrong = await serve((req, res) => {
+		if (!req.headers.range) {
+			res.writeHead(200, { "content-length": 10 });
+			res.write(body.subarray(0, 4), () => res.destroy());
+			return;
+		}
+		res.writeHead(206, { "content-range": "bytes 0-9/10" });
+		res.end(body);
+	});
+	await expect(drain(download(wrong.url, 10, 0))).rejects.toThrow(
+		"resumed at the wrong place",
 	);
 });
