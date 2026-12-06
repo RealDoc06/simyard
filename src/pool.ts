@@ -285,7 +285,14 @@ export async function take(options: Options) {
 			throw new Error(
 				`Another take has been working on this pool for ${takeWait} s. Try again.`,
 			);
-		throw error;
+		// the take's own message (acquire prints it), not flock's command line
+		const stderr =
+			error instanceof Error &&
+			"stderr" in error &&
+			typeof error.stderr === "string"
+				? error.stderr.trim()
+				: "";
+		throw stderr ? new Error(stderr) : error;
 	});
 	return Taken.parse(JSON.parse(stdout));
 }
