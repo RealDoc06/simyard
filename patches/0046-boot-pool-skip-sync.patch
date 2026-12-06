@@ -17,8 +17,10 @@ so:
   into every clone;
 - such a clone is marked with the host boot it runs under, on disk before
   the container starts. A clone marked under an earlier host boot, or whose
-  marker cannot be read, never boots (every boot checks) and is never
-  leased; pool up and take clone it again from its template;
+  marker cannot be read or is empty, never boots (every boot checks) and is
+  never leased; pool up and take clone it again from its template;
+- a clone is a member (or a member's watch) the pool's state records, not
+  any phone named like one;
 - a re-clone holds <folder>.reclone, beside the folder, from before the old
   folder is touched until the new clone is whole: it is the lock and the
   record, so nothing boots the folder in between and an interrupted re-clone
@@ -200,17 +202,22 @@ index 66267db..cc44e40 100644
              c.env(k, v);
          }
 diff --git a/tools/launcher/core/src/pool.rs b/tools/launcher/core/src/pool.rs
-index 87ba70c..39d6288 100644
+index 87ba70c..6063b65 100644
 --- a/tools/launcher/core/src/pool.rs
 +++ b/tools/launcher/core/src/pool.rs
-@@ -191,6 +191,123 @@ fn member_dir(name: &str) -> PathBuf {
+@@ -191,6 +191,128 @@ fn member_dir(name: &str) -> PathBuf {
      repo_root().join("var").join(format!("device-a64-{name}"))
  }
  
-+/// A pool's clone, phone or watch ("device-a64-<P>-<n>", "device-a64-<P>-<n>-watch"): disposable, made again from the
-+/// template at any time
++/// A pool's clone, phone or watch ("device-a64-<P>-<n>", "device-a64-<P>-<n>-watch") that the pool's state records as
++/// a member or a member's watch (a phone created with such a name on its own is not one): disposable, made again from
++/// the template at any time
 +pub fn is_clone(id: &str) -> bool {
 +    clone_of(id).is_some()
++        && pools().iter().any(|p| {
++            let st = std::fs::read(dir().join(format!("{p}.json"))).ok().and_then(|b| serde_json::from_slice::<State>(&b).ok());
++            st.is_some_and(|st| st.members.values().any(|m| m.id == id || m.watch.as_deref() == Some(id)))
++        })
 +}
 +
 +/// The template folder name a clone was copied from
@@ -262,7 +269,7 @@ index 87ba70c..39d6288 100644
 +        return Some("a re-clone of it has not finished".into());
 +    }
 +    match std::fs::read_to_string(unsynced_marker(dev)) {
-+        Ok(b) if b.trim() == host_boot() => None,
++        Ok(b) if !b.trim().is_empty() && b.trim() == host_boot() => None,
 +        Ok(_) => Some("it ran without waiting for sync calls before this host boot".into()),
 +        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
 +        Err(e) => Some(format!("its sync marker cannot be read ({e})")),
@@ -327,7 +334,7 @@ index 87ba70c..39d6288 100644
  /// A pool's template (phone or watch): kept for cloning, never offered for pairing
  pub fn is_template(id: &str) -> bool {
      pools().iter().any(|p| id == format!("device-a64-{}", template_name(p)) || id == format!("device-a64-{}", watch_template_name(p)))
-@@ -233,9 +350,8 @@ pub fn ensure_watch(pool: &str, id: &str, log: &mut dyn FnMut(&str)) -> Result<S
+@@ -233,9 +355,8 @@ pub fn ensure_watch(pool: &str, id: &str, log: &mut dyn FnMut(&str)) -> Result<S
      prepare_template(&tpl, log)?;
      wait_gone(&tpl.dir, 30)?;
      let wname = watch_name_of(id);
@@ -339,7 +346,7 @@ index 87ba70c..39d6288 100644
          log(&format!("{wname}: cloned from {} in {:.1} s", tpl.name, t0.elapsed().as_secs_f64()));
      }
      let w = instance::find(&format!("device-a64-{wname}")).context("the new watch vanished")?;
-@@ -270,6 +386,11 @@ pub fn ensure_watch(pool: &str, id: &str, log: &mut dyn FnMut(&str)) -> Result<S
+@@ -270,6 +391,11 @@ pub fn ensure_watch(pool: &str, id: &str, log: &mut dyn FnMut(&str)) -> Result<S
  /// since its boot is restarted for it (crate::pairs::apply).
  fn bring_up(id: &str, watch: Option<&str>) -> Result<()> {
      let dev = repo_root().join("var").join(id);
@@ -351,7 +358,7 @@ index 87ba70c..39d6288 100644
      if !running(id) {
          crate::sim::start(&dev)?;
      } else {
-@@ -711,10 +832,10 @@ pub fn up(pool: &str, n: usize, o: &UpOpts, log: &mut dyn FnMut(&str)) -> Result
+@@ -711,10 +837,10 @@ pub fn up(pool: &str, n: usize, o: &UpOpts, log: &mut dyn FnMut(&str)) -> Result
          let name = format!("{pool}-{i}");
          let id = format!("device-a64-{name}");
          let dev = member_dir(&name);
@@ -366,7 +373,7 @@ index 87ba70c..39d6288 100644
              let kind = if reflink { "reflink" } else if pool_overlay::has_overlay(&dev) { "fuse-overlayfs" } else { "full copy" };
              log(&format!("{name}: cloned from {} in {:.1} s ({kind})", tpl.name, t0.elapsed().as_secs_f64()));
          }
-@@ -850,7 +971,8 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
+@@ -850,7 +976,8 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
          let got = with_state(pool, |st| {
              reap(st);
              recycle_hung(st, &lv);
@@ -376,7 +383,7 @@ index 87ba70c..39d6288 100644
              let watch_ready = |m: &Member| m.watch.as_ref().is_some_and(|w| ready(lv.get(w)));
              let id = if o.paired_watch {
                  st.members.values().filter(free).find(|m| watch_ready(m)).map(|m| m.id.clone())
-@@ -1072,13 +1194,7 @@ pub fn reset_worker(pool: &str, id: &str, mode: &str, apps_at_take: &[String], w
+@@ -1072,13 +1199,7 @@ pub fn reset_worker(pool: &str, id: &str, mode: &str, apps_at_take: &[String], w
              }
              // the same folders again: the same UDIDs (crate::mksimdevice), so the pair still names them
              for (d, t) in std::iter::once((&inst, &tpl)).chain(watch.as_ref().zip(wtpl.as_ref())) {
@@ -391,7 +398,7 @@ index 87ba70c..39d6288 100644
              }
              bring_up(id, watch.as_ref().map(|w| w.id.as_str()))?;
              say("erased (fresh clone of the template) and booted");
-@@ -1355,6 +1471,25 @@ mod tests {
+@@ -1355,6 +1476,27 @@ mod tests {
          let _ = std::fs::remove_file(&p);
      }
  
@@ -404,6 +411,8 @@ index 87ba70c..39d6288 100644
 +        assert_eq!(torn(&dev), None, "same host boot: the page cache has it all");
 +        std::fs::write(unsynced_marker(&dev), "an-earlier-boot").unwrap();
 +        assert!(torn(&dev).is_some(), "stale marker");
++        std::fs::write(unsynced_marker(&dev), "").unwrap();
++        assert!(torn(&dev).is_some(), "empty marker");
 +        std::fs::remove_file(unsynced_marker(&dev)).unwrap();
 +        std::fs::create_dir(unsynced_marker(&dev)).unwrap();
 +        assert!(torn(&dev).is_some(), "a marker that cannot be read counts as torn");
