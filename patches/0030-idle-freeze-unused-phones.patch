@@ -14,7 +14,7 @@ first; a stop holds the same lock. A freeze or a thaw counts once the
 kernel confirms it, a freeze it does not confirm in time is taken back,
 and the time spent frozen is recorded in one write for the translator.
 ---
- tools/launcher/core/src/ax.rs                 |  11 +
+ tools/launcher/core/src/ax.rs                 |  17 +
  tools/launcher/core/src/bin/ctl.rs            |   3 +-
  tools/launcher/core/src/bin/ctl_parts/idle.rs |  12 +
  tools/launcher/core/src/bin/ctl_parts/mod.rs  |   1 +
@@ -27,19 +27,32 @@ and the time spent frozen is recorded in one write for the translator.
  tools/launcher/core/src/key.rs                |   7 +
  tools/launcher/core/src/lib.rs                |   2 +
  tools/launcher/core/src/liveness.rs           |   6 +-
- tools/launcher/core/src/pool.rs               | 171 +++-
+ tools/launcher/core/src/pool.rs               | 182 +++-
  tools/launcher/core/src/ring.rs               |  16 +-
  tools/launcher/core/src/services/jetsam.rs    |  33 +-
  tools/launcher/core/src/services/prefetch.rs  |  82 +-
- 17 files changed, 1236 insertions(+), 54 deletions(-)
+ 17 files changed, 1253 insertions(+), 54 deletions(-)
  create mode 100644 tools/launcher/core/src/bin/ctl_parts/idle.rs
  create mode 100644 tools/launcher/core/src/idle.rs
 
 diff --git a/tools/launcher/core/src/ax.rs b/tools/launcher/core/src/ax.rs
-index 9d12cf7..bd7bb95 100644
+index 9d12cf7..f6f0d74 100644
 --- a/tools/launcher/core/src/ax.rs
 +++ b/tools/launcher/core/src/ax.rs
-@@ -931,6 +931,17 @@ fn s(v: &Value) -> Option<String> {
+@@ -33,6 +33,12 @@ const XR_HOME: &str = "com.apple.RealityLauncher";
+ const XR_HUD: &str = "com.apple.RealityHUD";
+ const TV_SYSTEM_UI: &str = "com.apple.TVSystemUIService";
+ 
++/// The home screen's own processes: the shell, its widgets' renderer (iOS 27 lists it in front on the home screen)
++/// and the wallpaper. For the pool's reset, which leaves a phone at Home.
++pub fn is_home(bundle: &str) -> bool {
++    is_shell(bundle) || bundle.contains("WidgetRenderer")
++}
++
+ fn is_shell(bundle: &str) -> bool {
+     SHELLS.contains(&bundle) || [TV_HOME, TV_SYSTEM_UI, WATCH_FACE, XR_HOME, XR_HUD].contains(&bundle) || is_wallpaper(bundle)
+ }
+@@ -931,6 +937,17 @@ fn s(v: &Value) -> Option<String> {
  }
  
  pub fn snapshot(inst: &Instance, opt: SnapOpts) -> Result<Snapshot> {
@@ -1232,7 +1245,7 @@ index 28af20d..8d92fc1 100644
  
  /// Does an error read as a phone that did not answer in time (a snapshot, tap, launch or wait that timed out)?
 diff --git a/tools/launcher/core/src/pool.rs b/tools/launcher/core/src/pool.rs
-index 87ba70c..590f271 100644
+index 87ba70c..7654906 100644
 --- a/tools/launcher/core/src/pool.rs
 +++ b/tools/launcher/core/src/pool.rs
 @@ -85,6 +85,10 @@ pub struct Member {
@@ -1487,7 +1500,7 @@ index 87ba70c..590f271 100644
              m.note = "released (no reset)".into();
          } else {
              spawn_reset(st, &id, &mode, "released")?;
-@@ -1006,20 +1088,29 @@ pub fn reset_worker(pool: &str, id: &str, mode: &str, apps_at_take: &[String], w
+@@ -1006,23 +1088,44 @@ pub fn reset_worker(pool: &str, id: &str, mode: &str, apps_at_take: &[String], w
      opt_in_ksm();
      let inst = instance::find(id).context("device vanished")?;
      let watch = with_state(pool, |st| Ok(st.members.get(id).and_then(|m| m.watch.clone())))?.and_then(|w| instance::find(&w));
@@ -1505,7 +1518,7 @@ index 87ba70c..590f271 100644
 +        say(&format!("{}: restarting", stuck.as_deref().unwrap_or("SpringBoard does not answer")));
      }
      let mode = if hung && mode == "apps" { "restart" } else { mode };
-+    // an app of the last holder that could not be removed: the phone is not reset
++    // an app of the last holder that could not be removed, or one left in front: the phone is not reset
 +    let left = std::cell::Cell::new(false);
      // the apps installed on a device during the lease go (it is running)
      let uninstall_new = |d: &Instance, before: &[String]| {
@@ -1521,16 +1534,30 @@ index 87ba70c..590f271 100644
              }
          }
          crate::hid::Hid::new(&d.sock).press_for("home", 100);
-@@ -1085,7 +1176,19 @@ pub fn reset_worker(pool: &str, id: &str, mode: &str, apps_at_take: &[String], w
++        // and Home is in front: nothing on screen but the home screen's own processes. Right after Home the app it
++        // closed is still listed for a moment. A phone left with an app in front is not reset.
++        let at_home = || crate::ax::snapshot(d, Default::default()).is_ok_and(|s| !s.front.is_empty() && s.front.iter().all(|b| crate::ax::is_home(b)));
++        let t0 = std::time::Instant::now();
++        while !at_home() {
++            if t0.elapsed() > std::time::Duration::from_secs(20) {
++                left.set(true);
++                say(&format!("{}: not at Home 20 s after it", d.name));
++                break;
++            }
++            std::thread::sleep(std::time::Duration::from_millis(500));
++        }
+     };
+     match mode {
+         "apps" => {
+@@ -1085,7 +1188,18 @@ pub fn reset_worker(pool: &str, id: &str, mode: &str, apps_at_take: &[String], w
          }
          _ => {}
      }
 -    Ok(())
-+    // Done, unless an app of its last holder is still installed: crate::idle may freeze it as a free phone. (Home
-+    // is sent, not checked: a preinstalled app left in front is as much the next holder's to find on a frozen
-+    // phone as on one that ran on.)
++    // Done, unless an app of its last holder is still installed or something other than Home is in front:
++    // crate::idle may freeze it as a free phone.
 +    if left.get() {
-+        say("an app could not be removed: not reset");
++        say("an app could not be removed, or Home is not in front: not reset");
 +        return Ok(());
 +    }
 +    with_state(pool, |st| {
