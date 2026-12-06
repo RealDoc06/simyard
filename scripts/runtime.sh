@@ -9,7 +9,11 @@ fail() { echo "runtime: $*" >&2; exit 1; }
 action=$1 build=$2
 case $action in install|mount|unmount|rm) ;; *) usage ;; esac
 
-base=${SIMYARD_HOME:-$HOME/.local/share/simyard}
+# simyard passes its home resolved; unset means the default, as there. Empty or relative is refused: it would
+# name a different folder here than in the caller.
+base=${SIMYARD_HOME-$HOME/.local/share/simyard}
+[[ $base == /* ]] || fail "SIMYARD_HOME must be an absolute path (it is '$base')"
+base=$(realpath -m -- "$base")
 x86sim=$base/x86sim
 scripts=$(dirname "$(realpath "$0")")
 x86sim_version=$(jq -er '.x86sim.release | ltrimstr("v")' "$scripts/../upstream.json")
@@ -211,7 +215,8 @@ print(f"Verified {checked} symlinks, with {changed} repairs in the overlay.")
 # the runtime's phones stopped nothing uses a holder, and Darling starts a new one when it needs one.
 stop_holders() {
     local pidfile pid
-    for pidfile in "$X86SIM_CACHE"/userns-*.pid "$X86SIM_CACHE"/simyard-userns/"${runtime##*/}"-*/userns-*.pid; do
+    in_home "$X86SIM_CACHE/simyard-userns/x" || return 0
+    for pidfile in "$X86SIM_CACHE"/simyard-userns/"${runtime##*/}"-*/userns-*.pid; do
         pid=$(cat "$pidfile" 2>/dev/null) || continue
         [[ $pid =~ ^[0-9]+$ && -r /proc/$pid/cmdline ]] || continue
         [[ $(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null) == "sleep 2147483647 " ]] || continue
@@ -220,13 +225,31 @@ stop_holders() {
     done
 }
 
+# Whether each PATH is inside this home with no symbolic link on the way (the last part may be one: rm removes
+# a link, not what it points to).
+in_home() {
+    local path
+    for path; do
+        [[ $path == "$base"/* && $(realpath -m -- "$(dirname -- "$path")") == "$(dirname -- "$path")" ]] || return 1
+    done
+}
+
+# This runtime's apfs-fuse and fuse-overlayfs: their mount point is an argument of their own.
+stop_daemons() {
+    local pid
+    for pid in $(pgrep -x 'apfs-fuse|fuse-overlayfs' || true); do
+        if tr '\0' '\n' < "/proc/$pid/cmdline" 2>/dev/null | grep -qxF -e "$runtime/apfs" -e "$runtime/extracted"; then
+            kill "$pid" 2>/dev/null || true
+        fi
+    done
+}
+
 unmount_runtime() {
-    local attempt pid detached=0 unmounted=0
+    local attempt unmounted=0
     stop_holders
     if mountpoint -q "$runtime/extracted"; then
         if ! fusermount3 -u "$runtime/extracted" 2>/dev/null; then
             fusermount3 -u -z "$runtime/extracted"
-            detached=1
         fi
     fi
     if mountpoint -q "$runtime/apfs"; then
@@ -240,14 +263,10 @@ unmount_runtime() {
             # runtime) has its own copy of the overlay, which keeps the daemons and the image open. Detach here and
             # stop this runtime's daemons; the copies elsewhere go dead, and nothing there uses them.
             fusermount3 -u -z "$runtime/apfs"
-            detached=1
         fi
     fi
-    if (( detached )); then
-        for pid in $(pgrep -x 'apfs-fuse|fuse-overlayfs' || true); do
-            if grep -qaF "$runtime/" "/proc/$pid/cmdline" 2>/dev/null; then kill "$pid" 2>/dev/null || true; fi
-        done
-    fi
+    # Also when nothing is mounted any more: a removal stopped after its detach left them running.
+    stop_daemons
 }
 
 case $action in
@@ -261,5 +280,10 @@ case $action in
         printf '%s\n' "$runtime/RuntimeRoot"
         ;;
     unmount) unmount_runtime ;;
-    rm) unmount_runtime; rm -rf -- "$runtime" "$staging" "$X86SIM_CACHE/simyard-userns/${runtime##*/}"-* ;;
+    rm)
+        unmount_runtime
+        doomed=("$runtime" "$staging" "$X86SIM_CACHE/simyard-userns/${runtime##*/}"-*)
+        in_home "${doomed[@]}" || fail "refusing to remove a path outside $base or behind a symbolic link"
+        rm -rf -- "${doomed[@]}"
+        ;;
 esac

@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { mkdir, readdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -20,7 +20,8 @@ import { parseUpstreamPins } from "./upstream.ts";
 
 // Everything simyard keeps on disk: x86Sim, its data, Apple's runtimes, caches.
 export const defaultHome = join(homedir(), ".local/share/simyard");
-export const home = process.env.SIMYARD_HOME ?? defaultHome;
+// SIMYARD_HOME, absolute (an empty one means the default); scripts get this exact path.
+export const home = resolve(process.env.SIMYARD_HOME || defaultHome);
 
 const pins = parseUpstreamPins(
 	JSON.parse(
@@ -430,16 +431,28 @@ export async function poolNames() {
 		.map((n) => n.slice(0, -5));
 }
 
-// The pools whose template boots runtime `build`.
+// The pools whose phones boot runtime `build`, read from the template's `runtime` file or, without one, a
+// member's. A pool where neither is readable is an error: it may be on `build`.
 export async function poolsOn(build: string) {
 	const names = await poolNames();
+	const dirs = await readdir(join(data, "var"));
 	const builds = await Promise.all(
 		names.map(async (name) => {
-			const template = join(data, "var", `device-a64-${name}-template`);
-			const dir = await readFile(join(template, "runtime"), "utf8").catch(
-				() => "",
+			const devices = [
+				`device-a64-${name}-template`,
+				...dirs.filter((d) => d.startsWith(`device-a64-${name}-`)),
+			];
+			for (const device of devices) {
+				const dir = await readFile(
+					join(data, "var", device, "runtime"),
+					"utf8",
+				).catch(() => "");
+				const found = parseRuntimeDir(dir)?.build;
+				if (found) return found;
+			}
+			throw new Error(
+				`Pool ${name} has no phone that says which runtime it boots. Remove it first: x86sim pool down --delete --pool ${name}`,
 			);
-			return parseRuntimeDir(dir)?.build;
 		}),
 	);
 	return names.filter((_, index) => builds[index] === build);
