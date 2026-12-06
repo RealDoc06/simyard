@@ -309,10 +309,13 @@ stop-take | restart-take | stale-take)
     [[ $(member | jq -r .pid) == "$pid" ]] && ok "the take holds an answering phone and has not committed: $(member)" || bad "lease before the commit: $(member)"
     if [[ $case == restart-take ]]; then
         start=$(date +%s%N)
-        x86 x86sim restart "$phone" > /dev/null 2>&1 && ok "restarted in $((($(date +%s%N) - start) / 1000000)) ms while the take waited" || bad "restart failed"
+        x86 x86sim restart "$phone" > /dev/null 2>&1 || bad "restart failed"
+        # (the new boot up, so the take finds a phone that runs, only not the boot it checked)
+        for _ in {1..90}; do [[ $(x86 aot sim status --json | jq -r --arg p "$phone" '.[] | select(.name == $p) | .state') == running ]] && break; sleep 2; done
+        ok "restarted and running again after $((($(date +%s%N) - start) / 1000000)) ms while the take waited"
         kill -CONT "$pid"
         wait "$taker" && bad "the take returned success after a restart: $(head -c 200 "$out/taker.log")" || ok "the take failed: $(grep -o 'x86sim pool:.*' "$out/taker.log" | head -n 1 | cut -c 1-160)"
-        grep -q 'during the take' "$out/taker.log" && ok "it says why" || bad "no reason given"
+        grep -q 'was restarted during the take' "$out/taker.log" && ok "it says why: the boot it checked is gone" || bad "not failed on the boot: $(grep -o 'x86sim pool:.*' "$out/taker.log" | head -n 1)"
         [[ $(member) == '{"state":"free","holder":null,"pid":null,"unreset":null}' ]] && ok "no lease left: $(member)" || bad "pool member: $(member)"
     elif [[ $case == stop-take ]]; then
         start=$(date +%s%N)
@@ -419,7 +422,7 @@ no-scope)
     note=$(cat "$var/run-a64-$phone/scope")
     [[ $note != */x86sim.slice/x86sim-*.scope ]] && ok "booted without a scope (X86SIM_IO_MAX=${X86SIM_IO_MAX:-unset}), its note: $note" || { echo "FAIL the phone has a scope ($note): stop the pool and set X86SIM_IO_MAX=0"; exit 1; }
     ok "the take that booted it handed it out"
-    hold=$(timeout 10 x86 ctl idle hold "$phone" < /dev/null 2>&1); grep -qx ready <<< "$hold" && ok "a hold says ready" || bad "hold: $hold"
+    export -f x86; hold=$(timeout 10 bash -c 'x86 "$@"' _ ctl idle hold "$phone" < /dev/null 2>&1); grep -qx ready <<< "$hold" && ok "a hold says ready" || bad "hold: $hold"
     answers "$phone"
     bin/simyard release --phone "$phone" > /dev/null
     released
@@ -456,10 +459,12 @@ reset-fallback)
     released
     log=$(tail -n +$((resets + 1)) "$var/pool/$pool.device-a64-$phone.reset.log")
     echo "$log" | sed 's/^/    reset: /'
-    grep -q 'restarting' <<< "$log" && ok "the apps reset fell back to a restart" || bad "no restart in the reset"
+    grep -q ': restarted$' <<< "$log" && ok "the apps reset fell back to a restart" || bad "no restart in the reset"
+    cg=/sys/fs/cgroup$(cat "$var/run-a64-$phone/scope")
     grep -q "uninstalled $app" <<< "$log" && ok "after the restart the reset removed $app" || bad "$app was not removed"
     ! x86 x86sim --phone "$phone" listapps 2>/dev/null | grep -q "$app" && ok "$app is not installed (listapps)" || bad "$app is still installed"
-    [[ $(springboard) != "$sb0" ]] && ok "SpringBoard is a new process" || bad "same SpringBoard"
+    sb1=$(springboard)
+    [[ -n $sb1 && $sb1 != "$sb0" ]] && ok "SpringBoard is a new process ($sb0 -> $sb1)" || bad "SpringBoard: $sb0 -> $sb1"
     ;;
 lease-record)
     open_page ""

@@ -594,6 +594,30 @@ under the default; taken and released again through simyard, it was frozen 34 s 
 
 The cold live suite (`SIMYARD_E2E=1 pnpm test`) on this head: 54 tests passed in 380 s.
 
+After the fourth review, same phone and runtime, load 4 to 14:
+
+| Case | What happened |
+| --- | --- |
+| `restart-take`: a `take` stopped before it commits, the phone restarted and running again (101.6 s), the take let go on | The take failed: "was restarted during the take" (the boot it checked is gone). No lease left. |
+| `no-lock`: the phone's lock file made unreadable | A hold failed ("its lock file: Permission denied") and did not say `ready`; the take failed the same way and left no lease. With the lock back the next take worked, screen read and a tap on Settings. |
+| `no-scope`: a phone booted with `X86SIM_IO_MAX=0` (no scope of its own) | A take booted and handed it out, a hold said `ready`, screen read and tap worked. Free and reset for 40 s it was not frozen; the next take took 2.4 s. |
+| `reset-fallback`: Counter installed during a lease, SpringBoard stopped, the lease released | The pool called the phone hung, the apps reset fell back to a restart, then removed Counter (gone from `listapps`); a new SpringBoard. The AOT image was not refreshed after that uninstall (a chunk missing from the translation cache, placement unchanged); this is the uninstall's AOT step, not the reset. |
+| `lease-record`: a recording started, the lease cut to 10 s, 8 pool commands over 40 s, the recording stopped | Not reset ("in use, reset once it is not"). The video: 1,494 frames over 49.77 s (1,493 at 30 fps), longest gap 0.033 s, longest run of identical frames 0.067 s. Freed once the recording ended. |
+
+`stop-take`, `stale-take`, `expired-hold`, `taker` (37.18 s counted against 37.21 s), `paused-thaw` (14.05 s
+against 14.11 s), `host-crash` (booted again and handed out in 124 s) and `unreset` (frozen 32 s after a reset)
+passed again on this head.
+
+App launch on a held phone, default settings (`scripts/fidelity-capture.sh`, iOS 27.2, Settings opened from Home,
+recorded at 30 fps): 569 frames over 18.93 s, longest gap 0.033 s, longest run of identical frames 0.033 s. The
+same recording on `main` without the idle patches (`after-27.2`): 576 frames over 19.17 s, 0.033 s and 0.067 s.
+Against Apple's reference both fail the same way (`scripts/fidelity-compare.ts`): the status bar, and a launch
+that moves over 58 frames (57 and 70 on `main`) against the reference's 6, minimum motion SSIM 0.889 (0.871 and
+0.873 on `main`). One new failing region: Home's icons, 1.1 % of pixels differ (0.37 % on `main`), all in the
+calendar icon, which shows today's date. No baseline was recorded again for this head.
+
+The cold live suite after it: 54 tests passed in 366 s.
+
 ### Take from a stopped pool
 
 2026-12-05 and 06, same lab VM, home on `main`'s patch set, a pool of two stopped phones. The VM was shared, so
