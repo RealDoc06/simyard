@@ -55,7 +55,7 @@ running `setup` again is safe and quick.
 | `simyard setup` | Downloads the pinned [x86Sim](https://github.com/x86sim/x86sim) release AppImage (about 290 MB) and checks it against the release's `SHA256SUMS`; builds apfs-fuse and lzfse and unpacks fuse-overlayfs into `SIMYARD_HOME/tools` (`scripts/setup-tools.sh`; it names the system packages to ask an admin for if any are missing); installs the newest runtime; prints `setup status`. `setup x86sim` and `setup tools` run one step alone. |
 | `simyard setup status [--json]` | What is ready and what is missing, each with the command that fixes it: x86Sim, mount helpers, runtimes, Apple's simulator input parts, the Apple ID session, Swift, xtool, the iOS SDK, Swift Build. |
 | `simyard runtime install [BUILD\|VERSION\|latest]` | Downloads an iOS runtime from Apple (about 9 GB), decrypting and unpacking it as it arrives, and serves it from its read-only image (`scripts/runtime.sh`). An interrupted install starts over. `latest` is the newest Apple offers, betas included. The first `take` on a new runtime then needs about 12 minutes (code placement, ahead-of-time translation, first boot); later takes reuse that work. |
-| `simyard runtime rm BUILD` | Removes a runtime, the pools of phones on it and the code translated for it (several GB). Refused while a phone on it runs. |
+| `simyard runtime rm BUILD` | Removes a runtime, the pools of phones on it and the code translated for it (several GB). Refused while a phone on it runs or is leased, and when a folder it acts through is a symbolic link. |
 | `simyard setup toolchain` | Swift, xtool, rcodesign, ipsw and the rest of x86Sim's app toolchain, under `SIMYARD_HOME/toolchain`. `setup xcode` runs it first. |
 | `simyard setup xcode [VERSION]` | For a person at a terminal: asks for the Apple ID, the password (no echo) and the two-factor code, then downloads Xcode (default: the newest release matching the toolchain), checks Apple's signature, builds the iOS SDK, extracts Apple's simulator input parts and deletes the archive. Skipped when the SDK and input parts are in place and no VERSION is given. |
 
@@ -96,7 +96,7 @@ simyard screen --phone tablet
 simyard release --phone tablet
 ```
 
-The optional name is a lease alias. Device actions also accept an explicit x86Sim device name. With one lease, omit `--phone`. x86Sim leases expire after 30 minutes. Release returns the device to the warm pool with x86Sim's app reset. `take` mounts the runtime's image when it is not mounted (after a reboot, for example). x86Sim's own commands (`x86sim pool up`) do not: after a reboot, run `scripts/runtime.sh mount BUILD` before calling x86Sim directly.
+The optional name is a lease alias. Device actions also accept an explicit x86Sim device name. With one lease, omit `--phone`. x86Sim leases expire after 30 minutes. Release returns the device to the warm pool with x86Sim's app reset. x86Sim's own `pool down --force` drops leases, so use simyard's commands on a pool that is in use. `take` mounts the runtime's image when it is not mounted (after a reboot, for example). x86Sim's own commands (`x86sim pool up`) do not: after a reboot, run `scripts/runtime.sh mount BUILD` before calling x86Sim directly.
 
 New default pools boot with Home Screen widgets and live wallpaper enabled. Existing templates have a widget-free layout,
 so the first default `take` after upgrading prepares a fresh template. Set `SIMYARD_LEAN=1` for the CLI, MCP server, or

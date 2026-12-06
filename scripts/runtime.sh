@@ -28,6 +28,14 @@ staging=$store/.install-$build
 guard=$scripts/disk-guard.sh
 catalogue=https://devimages-cdn.apple.com/downloads/xcode/simulators/index2.dvtdownloadableindex
 
+# rm acts through these folders. Each must be itself, not a symbolic link or behind one, before anything changes:
+# a linked one would hand another home's runtime, mounts or holders to the removal.
+if [[ $action == rm ]]; then
+    for dir in "$x86sim" "$X86SIM_DATA" "$store" "$X86SIM_CACHE" "$X86SIM_CACHE/simyard-userns" "$TMPDIR"; do
+        [[ $(realpath -m -- "$dir") == "$dir" ]] || fail "refusing to remove through $dir: it is a symbolic link or behind one"
+    done
+fi
+
 mkdir -p "$TMPDIR" "$store"
 # Serialize runtime changes on this filesystem, including their disk-space checks.
 exec 9>"$TMPDIR/runtime.lock"
@@ -215,22 +223,12 @@ print(f"Verified {checked} symlinks, with {changed} repairs in the overlay.")
 # the runtime's phones stopped nothing uses a holder, and Darling starts a new one when it needs one.
 stop_holders() {
     local pidfile pid
-    in_home "$X86SIM_CACHE/simyard-userns/x" || return 0
     for pidfile in "$X86SIM_CACHE"/simyard-userns/"${runtime##*/}"-*/userns-*.pid; do
         pid=$(cat "$pidfile" 2>/dev/null) || continue
         [[ $pid =~ ^[0-9]+$ && -r /proc/$pid/cmdline ]] || continue
         [[ $(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null) == "sleep 2147483647 " ]] || continue
         grep -qF " $runtime/" "/proc/$pid/mountinfo" 2>/dev/null || continue
         kill "$pid" 2>/dev/null || true
-    done
-}
-
-# Whether each PATH is inside this home with no symbolic link on the way (the last part may be one: rm removes
-# a link, not what it points to).
-in_home() {
-    local path
-    for path; do
-        [[ $path == "$base"/* && $(realpath -m -- "$(dirname -- "$path")") == "$(dirname -- "$path")" ]] || return 1
     done
 }
 
@@ -281,9 +279,12 @@ case $action in
         ;;
     unmount) unmount_runtime ;;
     rm)
-        unmount_runtime
+        # The folders above are checked; these are what rm acts through below them (the mounts, the holders).
         doomed=("$runtime" "$staging" "$X86SIM_CACHE/simyard-userns/${runtime##*/}"-*)
-        in_home "${doomed[@]}" || fail "refusing to remove a path outside $base or behind a symbolic link"
+        for path in "${doomed[@]}"; do
+            [[ ! -L $path ]] || fail "refusing to remove through $path: it is a symbolic link"
+        done
+        unmount_runtime
         rm -rf -- "${doomed[@]}"
         ;;
 esac

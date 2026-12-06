@@ -59,6 +59,7 @@ export async function installRuntime(query?: string) {
 // that boot it, and the code x86Sim translated for it (cache/jc-BUILD, several GB). Holds take's lock
 // (src/pool.ts) throughout, so no take provisions or leases a phone on it meanwhile.
 export async function removeRuntime(build: string) {
+	await refuseLinkedFolders();
 	const dir = join(home, "pool");
 	await mkdir(dir, { recursive: true });
 	await new Promise<void>((resolve, reject) => {
@@ -106,10 +107,30 @@ async function removeLocked(build: string) {
 	for (const pool of pools)
 		await run("x86sim", ["pool", "down", "--delete", "--pool", pool]);
 	await runtimeScript("rm", build);
-	const jc = join(cache, `jc-${build}`);
-	if ((await realpath(cache).catch(() => cache)) !== cache)
-		throw new Error(`${cache} is a symbolic link; not removing ${jc}`);
-	await rm(jc, { recursive: true, force: true });
+	await rm(join(cache, `jc-${build}`), { recursive: true, force: true });
+}
+
+// The folders a removal acts through (take's lock, the pools, the runtime, the cache) must each be themselves,
+// not a symbolic link or behind one, before anything changes: a linked one would hand another home's pool or
+// cache to the removal. scripts/runtime.sh checks its own the same way.
+async function refuseLinkedFolders() {
+	const real = await realpath(home).catch(() => home);
+	for (const folder of [
+		"pool",
+		"tmp",
+		"x86sim",
+		"x86sim/data",
+		"x86sim/data/var",
+		"x86sim/data/runtimes",
+		"x86sim/cache",
+	]) {
+		const path = join(home, folder);
+		const resolved = await realpath(path).catch(() => undefined);
+		if (resolved !== undefined && resolved !== join(real, folder))
+			throw new Error(
+				`Refusing to remove through ${path}: it is a symbolic link or behind one.`,
+			);
+	}
 }
 
 if (import.meta.main) {
