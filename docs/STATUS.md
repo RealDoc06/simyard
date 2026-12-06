@@ -330,10 +330,13 @@ Doc's instruction on 2026-12-04: finish everything still open.
       717 MB Siri asset itself), and re-clone on release (a full boot per release, and the phone has the
       assets back within minutes; a release keeps them anyway, only an erase or a fresh clone downloads).
       Experiment (lab): a phone made from a phone that already holds the 717 MB asset does not download
-      it again (20 min at its home screen, sizes and change times steady). So the idea lives. Being
-      tested: the template boots a second time and waits for the asset then (cap 20 min, the pool comes
-      up without it when the cap runs out). If 2 of 2 runs work it becomes an opt-in PR
-      (`SIMYARD_POOL_TEMPLATE_ASSETS=1`), reviewed by GPT Sol; the default is Doc's call.
+      it again (20 min at its home screen, sizes and change times steady).
+      Second-boot test (lab): the template's second boot did not get the asset in 20 min (126 MB), and
+      this time its clone did not download either. The download looks timed, about an hour after a
+      phone first runs (a reading, not proven). A free phone is paused, so most phones in agent use
+      never download it. Closed: not adopted, entry in `docs/BENCHMARKS.md` coming as a docs PR.
+      Next for the disk agent: phones that share blocks on ext4 through the kernel's own overlayfs
+      (the parked finding in PR #24 was about FUSE only). One bounded probe, a proposal if it passes.
       For upstream: x86Sim's own `pool status` writes a predictable `.reflink-probe` file and follows a
       symlink there.
     - Asked Doc: phones on an XFS volume on devbox (one sudo loop mount) would save about 1.4 GB per phone.
