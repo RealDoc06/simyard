@@ -21,3 +21,16 @@ Work in progress kept so it survives the lab VM. Never merge this branch. The sc
 
 The apps: `~/apps/Counter.app` is `examples/Counter` built on devbox and copied over (the lab has no Swift
 toolchain).
+
+Added in the second round (sync elision, #30, first install):
+
+| Script | What it does |
+| --- | --- |
+| `sync-pair.sh TAG MODE...` | `sy/base`: per mode (`stock` = `X86SIM_FSYNC=1`, `elide`), pool down, take, filter check on SpringBoard, two installs with installd's own preflight time |
+| `sc.py SECONDS` | each second, every thread of the `sy/base` phones: threads in disk wait by system call, threads inside a sync call |
+| `sct.py FILE FROM TO` | `sc.py` totals between two times |
+| `build46.sh`, `test46.sh` | build and install `~/wt/base`'s patch set into `sy/base`; the Rust unit tests of patch 0046 (needs the home's cmake from `tools/debian`) |
+| `verify46.sh` | live checks of 0046: re-clone after a marker from another host boot, screenshots with and without, strace of sync calls, the template |
+| `inst-trace.sh TAG` | `sy/base`: take, then strace of installd during the first install |
+| `pair3.sh`, `pair3.py` | `sy/b`: stock and fixed #30 translator alternating, then the off switch through `a64-penv` |
+| `offsw.sh` | `sy/b`: five launches with `X86SIM_A64_DYLD_CONTAINS=0`, each with a tap and a screen read |
