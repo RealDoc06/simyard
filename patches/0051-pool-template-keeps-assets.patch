@@ -1,0 +1,66 @@
+Subject: [PATCH] pool: a template keeps Apple's assets for its clones
+
+A pool template was stopped as soon as it reached its home screen, before MobileAsset had downloaded Apple's
+assets (Siri and language data and the like: 0.7 to 0.9 GB for iOS 27.3, most of it in the first half hour). Each
+clone then downloaded its own copy. The template now stays up until its asset folder has not changed for 10
+minutes, at most X86SIM_POOL_TEMPLATE_ASSET_WAIT seconds (default 2700; 0 turns it off), so on a reflink volume
+every clone shares one copy. This costs the first boot of a pool up to that long, once.
+
+A template that ran on needs the repath fixes of the previous patch to be cloned.
+
+---
+ tools/launcher/core/src/pool.rs | 35 +++++++++++++++++++++++++++++++++++
+ 1 file changed, 35 insertions(+)
+diff --git a/tools/launcher/core/src/pool.rs b/tools/launcher/core/src/pool.rs
+index 87ba70c..93f8e07 100644
+--- a/tools/launcher/core/src/pool.rs
++++ b/tools/launcher/core/src/pool.rs
+@@ -615,6 +615,9 @@ pub fn prepare_template(tpl: &Instance, log: &mut dyn FnMut(&str)) -> Result<()>
+     opt_in_ksm();
+     crate::sim::start(&tpl.dir)?;
+     let r = wait_home(&tpl.id, 1200);
++    if r.is_ok() {
++        settle_assets(&tpl.dir, log);
++    }
+     crate::sim::stop(&tpl.dir)?;
+     r?;
+     // its stop must be complete before it is copied
+@@ -627,6 +630,38 @@ pub fn prepare_template(tpl: &Instance, log: &mut dyn FnMut(&str)) -> Result<()>
+     wait_gone(&tpl.dir, 90)
+ }
+ 
++/// Keeps a template at its home screen while MobileAsset downloads Apple's assets into it (Siri and language data
++/// and the like, 0.7 to 0.9 GB for iOS 27.3): until its asset folder has not changed for 10 minutes, at most
++/// X86SIM_POOL_TEMPLATE_ASSET_WAIT seconds (default 2700; 0: not at all). Its clones then share them, where each
++/// phone would otherwise download its own copy in its first half hour.
++fn settle_assets(dev: &Path, log: &mut dyn FnMut(&str)) {
++    let max = std::env::var("X86SIM_POOL_TEMPLATE_ASSET_WAIT").ok().and_then(|s| s.parse::<u64>().ok()).unwrap_or(2700);
++    if max == 0 {
++        return;
++    }
++    let dir = dev.join("data/private/var/MobileAsset");
++    log(&format!("{}: waiting for Apple's assets (until they stop changing for 10 minutes, at most {max} s)", dev.display()));
++    let t0 = std::time::Instant::now();
++    let (mut last, mut since) = (tree_bytes(&dir), std::time::Instant::now());
++    while t0.elapsed().as_secs() < max && since.elapsed().as_secs() < 600 {
++        std::thread::sleep(std::time::Duration::from_secs(30));
++        let now = tree_bytes(&dir);
++        if now != last {
++            (last, since) = (now, std::time::Instant::now());
++        }
++    }
++    log(&format!("{}: {} MB of assets after {} s", dev.display(), last >> 20, t0.elapsed().as_secs()));
++}
++
++/// The bytes of the files under `dir` (links not followed)
++fn tree_bytes(dir: &Path) -> u64 {
++    std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| match e.file_type() {
++        Ok(t) if t.is_dir() => tree_bytes(&e.path()),
++        Ok(t) if t.is_file() => e.metadata().map(|m| m.len()).unwrap_or(0),
++        _ => 0,
++    }).sum()
++}
++
+ #[derive(Debug, Clone, Default)]
+ pub struct UpOpts {
+     pub model: String,
