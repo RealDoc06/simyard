@@ -724,8 +724,28 @@ Per build:
 
 These runs do not settle the gain: three pairs on the earlier build and two on the later one, where one pair was
 slower skipped, and one failed install (run 2, counted as failed). The
-disk is a shared hard disk, and the runtime's FUSE mounts may add to the wait. A rerun on the final build alone
-follows. Until then, and until an SSD host has numbers too, real syncs stay the default.
+disk is a shared hard disk, and the runtime's FUSE mounts may add to the wait.
+
+Rerun, 2026-12-06, same VM, `~/sy/b`, pool se841c81 (two stopped phones, member 1 taken each time), five pairs
+with the opt-in off (`SIMYARD_POOL_SKIP_SYNC=0`) and on (`=1`), the side going first alternating, each a take from
+a stopped pool, then a first and a second install of Counter. Pairs 1 to 3 in one quiet window, pair 4 in a second,
+pair 5 in a third. The filter is the same in both builds used: pairs 1 to 4 on cf22ec0, pair 5 on 6f23ea1 (the
+marker and recovery changed between them, not the filter). Load is the 1-minute average, io the disk pressure
+(some avg10) at the start and end of each take. No step failed.
+
+| Pair | Take off (s) | Take on (s) | Install 1 off | Install 1 on | Install 2 off | Install 2 on | Load, io during the takes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 1 | 128 | 78 | 102 | 56 | 42 | 10 | 6 to 22, 0.5 to 45% |
+| 2 | 96 | 63 | 51 | 26 | 53 | 7 | 13 to 19, 4 to 37% |
+| 3 | 107 | 61 | 51 | 25 | 73 | 7 | 14 to 24, 12 to 40% |
+| 4 | 201 | 355 | 110 | 91 | 41 | 19 | 8 to 21, 11 to 47% |
+| 5 | 484 | 143 | 395 | 119 | 47 | 14 | 4 to 30, 8 to 70% |
+| Median | 128 | 78 | 102 | 56 | 47 | 10 | |
+
+With the opt-in on, the take was shorter in four pairs of five (median 78 s against 128 s, 39% shorter), the
+first install in all five (56 s against 102 s) and the second install in all five (10 s against 47 s). Pair 4 went
+the other way at about the same load. Other agents shared the disk during every window, so single pairs swing by
+minutes. This is one hard disk; an SSD host has no numbers yet, so real syncs stay the default.
 
 What a boot with real syncs waits for (one sample a second of every thread of the phone: its state and the system
 call it is in):
