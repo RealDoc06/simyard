@@ -166,7 +166,9 @@ Doc's instruction on 2026-12-04: finish everything still open.
       a thaw. Decision: three rounds each found new races in newly added code, so the next round makes it
       correct by removing what is not needed (the watcher's lease clean-up, the automatic restart, maybe
       the frozen-time clock) rather than adding guards.
-    - **PR #21 at 68a998e, fourth check by GPT Sol running live on devbox.** The author fixed by removing:
+    - **PR #21 at 68a998e, fourth check by GPT Sol running live on devbox** (second try: the first
+      session was stopped by the provider's own content filter after confirming the installed set and the
+      removals; the brief is reworded). The author fixed by removing:
       the watcher no longer cleans up leases (it only freezes and thaws), no automatic restart after a
       timed-out take, the reset worker starts no watcher. Kept: the frozen-time clock. Its proofs on devbox
       all pass: a take against a stop fails cleanly and leaves no lease; a held phone was still untouched
@@ -237,6 +239,11 @@ Doc's instruction on 2026-12-04: finish everything still open.
       an empty `SIMYARD_HOME`), #33 merge after fixes (the probe file can overwrite a file through a
       symlink; wording). Back with the disk agent, fixes before new savings, then two live runs and a
       re-check.
+      Fixes pushed (#23 831994d, #32 09c170c, #33 6b1b3e3), both live runs pass on the lab, re-check by
+      GPT Sol running. #23: an install stopped at 2.1 GB leaves no writer behind; the retry clears the
+      staging and the image matches the old installer's byte for byte. #32: `runtime rm` refuses and names
+      a leased phone, waits for a take in flight and then refuses, and a removal interrupted half way
+      finishes on retry without touching the other runtime or other homes.
     - Asked Doc: phones on an XFS volume on devbox (one sudo loop mount) would save about 1.4 GB per phone.
   - PR #29 (actions, stacked on #21): a tap through MCP 1.5 to 1.6 s against 2.5 s, a screen read 0.5 s
     against 1.3 s. Not reviewed yet; waits for #21.
