@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { mkdir, readdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -331,6 +331,8 @@ export async function phones() {
 			);
 			return {
 				name: s.name,
+				// The device folder's name (device-a64-...): unlike `name`, it cannot be renamed.
+				id: basename(s.path),
 				model: s.model,
 				build: parseRuntimeDir(dir)?.build,
 				running: s.state !== "off",

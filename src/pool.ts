@@ -9,6 +9,7 @@ import { promisify } from "node:util";
 import { z } from "zod";
 import { compareVersions } from "./catalogue.ts";
 import { trimPhoneLogs } from "./logstore.ts";
+import { refuseLinkedFolders } from "./runtime.ts";
 import {
 	checkPoolPath,
 	data,
@@ -401,13 +402,15 @@ async function acquire(options: Options, deadline: number) {
 		throw error;
 	}
 }
-// The phones of pool `pool` in `list` (from `phones()`) that run or are starting: `pool rm` refuses while any do.
+// The phones of pool `pool` in `list` (from `phones()`) that run, are starting or are frozen, matched by device
+// folder (a phone's name can be changed). x86Sim's delete refuses the same under the pool's own lock; this check
+// only gives the message first.
 export function runningIn(
 	pool: string,
-	list: readonly { name: string; running: boolean }[],
+	list: readonly { id: string; name: string; running: boolean }[],
 ) {
 	return list
-		.filter((p) => p.running && p.name.startsWith(`${pool}-`))
+		.filter((p) => p.running && p.id.startsWith(`device-a64-${pool}-`))
 		.map((p) => p.name);
 }
 
@@ -445,6 +448,7 @@ export async function removePool(pool: string) {
 // working phone. A lease on a stopped phone does not block it (x86Sim's --force), since nobody can use that phone.
 async function removePoolLocked(pool: string) {
 	if (!(await poolNames()).includes(pool)) throw new Error(`No pool ${pool}`);
+	await refuseLinkedFolders();
 	const running = runningIn(pool, await phones());
 	if (running.length)
 		throw new Error(

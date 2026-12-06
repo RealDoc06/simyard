@@ -173,15 +173,19 @@ test("a take after `pool up` waits for a phone being reset instead of refusing",
 	).toMatch(/^No room to boot another iPhone 17 Pro/);
 });
 
-test("pool rm refuses while a phone of the pool runs, whoever holds it", () => {
+test("pool rm refuses while a phone of the pool runs, matched by device folder, not by name", () => {
 	const list = [
-		{ name: "se841c81-1", running: false },
-		{ name: "se841c81-2", running: true },
-		{ name: "se841c81-template", running: true },
-		{ name: "s1234567-1", running: true },
+		{ id: "device-a64-se841c81-1", name: "se841c81-1", running: false },
+		{ id: "device-a64-se841c81-2", name: "my phone", running: true },
+		{
+			id: "device-a64-se841c81-template",
+			name: "se841c81-template",
+			running: true,
+		},
+		{ id: "device-a64-s1234567-1", name: "se841c81-9", running: true },
 	];
 	expect(runningIn("se841c81", list)).toEqual([
-		"se841c81-2",
+		"my phone",
 		"se841c81-template",
 	]);
 	expect(runningIn("se841c81", list.slice(0, 1))).toEqual([]);

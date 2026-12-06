@@ -751,10 +751,9 @@ What the patch does and what it costs:
   host crash or power loss a phone can hold files it believed synced that are missing or half written (a
   database behind its journal, for example). So only pool clones run this way. A marker beside the clone folder
   holds the host boot id, on disk before the first boot that skips syncs. No device whose marker holds anything
-  else boots, whoever starts it. `pool up` (which a cold take runs) copies a stopped, unleased member again under
-  the pool's lock; a leased one stays refused until its taker releases it. Every copy of a clone marks the folder
-  "copying" until it is whole and synced, so a crash during a copy leaves nothing that boots. A clean host restart
-  cannot be told from a crash, so it costs the same copy. The template always uses real syncs.
+  else boots, whoever starts it, and nothing copies it again on its own: `simyard pool rm <pool>` removes the pool
+  and the next take builds it. A clean host restart cannot be told from a crash, so it costs the same. The template
+  always uses real syncs.
 - What an app can see is listed in docs/SERVICES.md: success for a pipe, a socket or a closed descriptor, and a
   disk write error that these calls would have reported is hidden from the app.
 - The translator's shared cache files (`.live` and `.bin` in the AOT cache folder, outside the clone) do not change

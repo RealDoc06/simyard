@@ -112,19 +112,20 @@ async function removeLocked(build: string) {
 
 // The folders a removal acts through (take's lock, the pools, the runtime, the cache) must each be themselves,
 // not a symbolic link or behind one, before anything changes: a linked one would hand another home's pool or
-// cache to the removal. scripts/runtime.sh checks its own the same way.
-async function refuseLinkedFolders() {
-	const real = await realpath(home).catch(() => home);
+// cache to the removal. scripts/runtime.sh checks its own the same way. Also used by `pool rm` (src/pool.ts).
+export async function refuseLinkedFolders(root = home) {
+	const real = await realpath(root).catch(() => root);
 	for (const folder of [
 		"pool",
 		"tmp",
 		"x86sim",
 		"x86sim/data",
 		"x86sim/data/var",
+		"x86sim/data/var/pool",
 		"x86sim/data/runtimes",
 		"x86sim/cache",
 	]) {
-		const path = join(home, folder);
+		const path = join(root, folder);
 		const resolved = await realpath(path).catch(() => undefined);
 		if (resolved !== undefined && resolved !== join(real, folder))
 			throw new Error(
