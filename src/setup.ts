@@ -46,24 +46,32 @@ import {
 // Free space every download leaves on SIMYARD_HOME's disk, as scripts/runtime.sh does.
 const DISK_FLOOR = 9e9;
 
-// Whether the file system that holds the phones can share blocks between files (XFS, btrfs). x86Sim then clones
-// a phone from its template without copying it; elsewhere every phone is a full copy. Probed with a real clone,
-// as x86Sim does. Used by `setup status`.
+// Whether new phones can share blocks with their template: the file system that holds them has reflinks (XFS,
+// btrfs), so x86Sim clones a phone without copying it; elsewhere every new phone is a full copy. Probed with a
+// real clone, as x86Sim does, in a fresh folder of its own. "unknown" when there is no phone folder yet or the
+// probe fails for another reason. Used by `setup status`.
 async function phonesShareBlocks() {
 	const phones = join(data, "var");
-	const probe = join(
-		existsSync(phones) ? phones : home,
-		`.simyard-clone-probe-${process.pid}`,
-	);
+	if (!existsSync(phones)) return "unknown";
+	let dir: string | undefined;
 	try {
-		await writeFile(probe, "x");
-		await copyFile(probe, `${probe}.clone`, constants.COPYFILE_FICLONE_FORCE);
-		return true;
-	} catch {
-		return false;
+		dir = await mkdtemp(join(phones, ".simyard-clone-probe-"));
+		await writeFile(join(dir, "a"), "x");
+		await copyFile(
+			join(dir, "a"),
+			join(dir, "b"),
+			constants.COPYFILE_FICLONE_FORCE,
+		);
+		return "yes";
+	} catch (error) {
+		const code = error instanceof Error && "code" in error ? error.code : "";
+		return ["ENOTSUP", "EOPNOTSUPP", "EXDEV", "EINVAL", "ENOSYS"].includes(
+			String(code),
+		)
+			? "no"
+			: "unknown";
 	} finally {
-		await rm(probe, { force: true });
-		await rm(`${probe}.clone`, { force: true });
+		if (dir) await rm(dir, { recursive: true, force: true });
 	}
 }
 
@@ -454,10 +462,13 @@ export async function checks(): Promise<Check[]> {
 	const shared = await phonesShareBlocks();
 	add(
 		"phones",
-		shared,
-		shared
-			? "share the template's blocks (reflink)"
-			: "each phone is a full copy of its template (0.5 to 1.5 GB)",
+		shared === "yes",
+		{
+			yes: "new phones share the template's blocks (reflink); phones made before keep their copy",
+			no: "each new phone is a full copy of its template (0.5 to 1.5 GB)",
+			unknown:
+				"unknown whether new phones can share blocks (no phone folder yet, or the probe failed)",
+		}[shared],
 		"keep SIMYARD_HOME/x86sim/data/var on XFS or btrfs (README, Disk)",
 		true,
 	);

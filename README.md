@@ -75,10 +75,12 @@ Notes on `setup xcode`:
 
 x86Sim clones a phone from its pool's template. On a file system with reflinks (XFS, btrfs) the clone shares the
 template's blocks and only what the phone changes takes space; on ext4 every phone is a full copy.
-`simyard setup status` says which one applies in its `phones` row. Nothing else changes: same phones, same files.
+`simyard setup status` says which one applies to new phones in its `phones` row. Nothing else changes: same phones, same files.
 
-On an ext4 machine an admin can give the phones an XFS volume kept in a file. Stop all phones first; existing
-pools are not moved (`simyard runtime rm` and a new `take` recreate them).
+On an ext4 machine an admin can give the phones an XFS volume kept in a file. Only phones cloned after that
+share blocks. Stop all phones first. The mount hides the phones already in that folder, and they keep their disk
+space underneath; to free it remove them before with `simyard runtime rm BUILD`, which also removes the runtime,
+so run `simyard runtime install` again before the next `take`.
 
 ```sh
 fallocate -l 32G ~/.local/share/simyard/phones.img
