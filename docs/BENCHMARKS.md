@@ -538,25 +538,39 @@ not answer for about 10 s after the thaw and was restarted (150 s frozen); witho
 every animation jump ahead by the time spent frozen. Four freeze, drop, thaw cycles 50 s apart also kept
 SpringBoard (first screen 4.8, 2.9, 0.8 and 0.8 s).
 
-### A process that dies in the middle of a freeze or a thaw (2026-12-05)
+### A process that dies in the middle of a freeze or a thaw (2026-12-06)
 
 `scripts/idle-crash-proof.sh CASE OUT`, devbox, iPhone 17 Pro, iOS 27.3 beta 2, default phone, patches `0030`
-and `0031` as merged. x86Sim stops itself at a named step (`X86SIM_IDLE_TEST_STOP`) and the script kills it
-there with SIGKILL. "Counted" is the frozen time in the phone's clock record, which the translator takes off the
-guest's uptime; "held" is the time from the freeze to the moment `cgroup.events` said the phone runs again.
+and `0031` at this PR's head (after the third review), load 4 to 12 from the phone itself. x86Sim stops itself at
+a named step (`X86SIM_IDLE_TEST_STOP`); the script kills it there with SIGKILL, or lets it go on later. "Counted"
+is the frozen time in the phone's clock record, which the translator takes off the guest's uptime; "held" is the
+time from the freeze to the moment `cgroup.events` said the phone runs again.
 
-| Case | What the next command found | Frozen time, counted against held | Lease |
+| Case | What happened | Counted against held | Lease |
 | --- | --- | --- | --- |
-| Watcher killed right after its freeze request (held phone, opt-in 10 s, Safari on the proof page) | The kernel finished the freeze, 0 usec and no timer tick in 45 s, no watcher alive. The screen read that thawed it took 2.3 s; a tap reloaded the page; same SpringBoard; uptime and the animation went on from where they stopped; wall clock right. | 49.33 s against 49.40 s | The holder's, then free after the release. The reset started a watcher again. |
-| `take` killed after it counted the frozen time, before the thaw (free pool phone, no watcher running) | The phone stayed frozen (0 usec in 30 s) under a lease in the dead taker's name. The next `take` freed that lease, reset the phone and handed it out in 3.7 s; screen read and a tap on Settings worked; same SpringBoard. | 36.79 s against 36.81 s | None left |
-| The same with the phone's file pages pushed out (1811 MB to 95 MB), then a `take`, a screen read and a stop of that phone at once | The stop won in 2 s. The screen read failed after 32 s with "is off", and the `take` gave up after its 300 s wait with "no free device (1 not booted)". An earlier run of the same race went the other way: the screen read thawed the phone and answered in 1 s, then the stop took it down. | 38.61 s against 38.65 s (36.66 against 36.70 in the earlier run) | None left. The next `take` booted the phone again (139 s) and its screen read worked. |
+| `watcher`: watcher killed right after its freeze request (held phone, opt-in 10 s, Safari on the proof page) | The kernel finished the freeze, 0 usec and no timer tick in 45 s, no watcher alive. The screen read that thawed it took 4.7 s; a tap reloaded the page; same SpringBoard; uptime and the animation went on from where they stopped; wall clock right. | 51.56 s against 51.60 s | The holder's, free after the release |
+| `taker`: `take` killed after it counted the frozen time, before the thaw (free pool phone, no watcher) | The phone stayed frozen (0 usec in 30 s) under a lease in the dead taker's name. The next `take` freed that lease, reset the phone and handed it out in 3.7 s; screen read and a tap on Settings worked; same SpringBoard. | 36.90 s against 36.93 s | None left |
+| `race`: the same with the file pages pushed out (1178 MB to 105 MB), then a `take`, a screen read and a stop of that phone at once | The screen read thawed it and answered in 1 s, then the stop took it down in 1 s. The racing `take` booted the phone again and was then refused by the room rule (below). | 38.67 s against 38.71 s | None left. The next `take` took 2 s; screen read and a tap on Settings worked. |
+| `paused-thaw`: a thaw stopped for 6 s after it counted, then let go on | The phone stayed frozen while the thaw stood still; the screen read after it worked. | 12.43 s against 12.50 s | None left |
+| `stop-take`: a `take` stopped right before it commits its lease, the phone stopped, the take let go on | The stop finished in 1.3 s while the take waited. The take failed: "was stopped during the take". A hold of the stopped phone failed ("is not running") and did not say `ready`. | | None left |
+| `stale-take`: a `take` stopped before it commits, its phone released and taken by someone else, the take let go on | The first take failed: "the phone was taken away during the take". The other's lease untouched, the phone not reset or restarted, the new holder's screen read worked. | | The new holder's |
+| `expired-hold`: a lease of 5 s runs out under a live hold (as a recording's) | 19 s past the lease's end and 8 pool commands later the phone was not reset ("in use, reset once it is not"). Once the hold ended, the next pool command reset and freed it. | | Freed after the hold |
+| `host-crash`: a free phone frozen in its pool, then every process of it (`cgroup.kill` on its scope) and the watcher killed at once, as a power cut leaves it | Nothing says frozen: `idle status` and x86Sim's status say `off`. The pool file still said `resetting` (a reset that had ended, not yet settled); the next pool command read `free` with no holder. Nothing blocked the next `take`: the room rule refused the boot on memory (cost 4016 MB measured while the phone ran, 6960 MB available), so it was booted with the 2 GB reserve the cost re-measure uses, and the take handed it out 109 s after the first attempt. The new boot's clock started at 0 with no open record; screen read and a tap on Settings worked. | | None left |
 
-With a watcher running, the dead taker's lease does not wait for the next command: in one run the watcher had
-the pool reset the phone 10 s after the kill (16.70 s counted in all).
+Two watchers: a second `x86sim-ctl idle watch` started next to the running one exited 0 in 551 ms, one watcher
+left.
 
-In the third row the script's tap check after the fresh boot failed in both runs, and that was the script: the
-first screen text after a cold `take` listed only Home's page control, so it found no Settings icon to tap. The
-check now waits for the icon. That version has not been run again.
+The real host restart of devbox (09:05, the same power event as the lab's) left the same kind of state: after it
+no phone was listed frozen and no lease blocked a take. The one thing to redo was the runtime's FUSE mount, which
+`simyard take` does itself and x86Sim's own `pool up` does not.
+
+The racing `take` in `race` failed with "No room to boot another iPhone 17 Pro" in both runs: it booted the
+stopped phone (`pool up`), then read the pool again, found no free phone yet and gave up on the room rule (cost
+3963 and 4083 MB plus a 3 GB reserve, against 4236 and 4108 MB available) instead of waiting. In the first run
+that `pool up` also made a second clone (`s41120f3-2`, 1.4 GB on disk). This is `src/pool.ts` on main, not the
+freeze. Three other failures in the first runs were the script's and are fixed in it: it read the counted time
+after the racing take's boot had started the clock again at 0, it read every member of the pool once there were
+two, and its `x86` helper printed a hold's `ready` only when the hold ended.
 
 First frames and a countdown, against the same phone when it stayed awake (`frames`: Safari on the proof page
 with a square crossing every 2 s and a countdown driven by a 1 s timer; an 8 s recording at 30 fps started 30 s
@@ -565,17 +579,19 @@ thaws it):
 
 | | Stayed awake | Frozen 33 s, thawed by the recording |
 | --- | --- | --- |
-| Countdown | 578 to 535 in 43.6 s of host time | 513 to 501 in 45.8 s of host time, 33.2 s of them frozen |
+| Countdown | 578 to 534 in 43.3 s of host time | 512 to 500 in 45.9 s of host time, 33.5 s of them frozen |
 | First new frame in the recording | 0.03 s | 0.03 s |
-| New frames in the first 5 s (150 possible) | 133 | 149 |
-| Longest stall after the first frame | 0.37 s | 0.03 s |
+| New frames in the first 5 s (150 possible) | 147 | 147 |
+| Longest stall after the first frame | 0.03 s | 0.03 s |
 
 The countdown loses exactly the time the phone was frozen and nothing else, which is what the opt-in costs an
-app with a timer. A second pair of recordings gave 149 and 141 new frames and stalls of 0.07 and 0.10 s, so the
-differences between the columns are noise.
+app with a timer. The round before gave 133 and 149 new frames and stalls of 0.37 and 0.03 s, so differences
+between the columns are noise.
 
-A phone given back without a reset (`x86sim pool release --reset none`) was still awake 120 s later under the
-default; taken and released again through simyard, it was frozen 32 s after the release.
+`unreset`: a phone given back without a reset (`x86sim pool release --reset none`) was still awake 120 s later
+under the default; taken and released again through simyard, it was frozen 34 s after the release.
+
+The cold live suite (`SIMYARD_E2E=1 pnpm test`) on this head: 54 tests passed in 380 s.
 
 ### Take from a stopped pool
 
