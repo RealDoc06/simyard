@@ -166,6 +166,13 @@ Doc's instruction on 2026-12-04: finish everything still open.
       a thaw. Decision: three rounds each found new races in newly added code, so the next round makes it
       correct by removing what is not needed (the watcher's lease clean-up, the automatic restart, maybe
       the frozen-time clock) rather than adding guards.
+    - **PR #21 at 68a998e, fourth check by GPT Sol running live on devbox.** The author fixed by removing:
+      the watcher no longer cleans up leases (it only freezes and thaws), no automatic restart after a
+      timed-out take, the reset worker starts no watcher. Kept: the frozen-time clock. Its proofs on devbox
+      all pass: a take against a stop fails cleanly and leaves no lease; a held phone was still untouched
+      19 s past its lease's end; a paused thaw counted 12.43 of 12.50 s; a pool whose host died comes back
+      with nothing frozen or held; cold live suite 54 of 54. A take now waits up to 30 s for SpringBoard
+      (was 10 s). Neon's branch was not used. PR #29 is being rebased meanwhile, code only.
     - Neon agents: speed and disk on the lab, devbox (PR #21, then #29) started after the third check.
       All three stopped on Neon's quota; back with the Fable agents (see Decisions).
     - **Boot without sync waits: PR #35 (patch 0046), verified, in review by GPT Sol.** Neon's finding
