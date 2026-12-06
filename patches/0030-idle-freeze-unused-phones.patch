@@ -23,7 +23,7 @@ and the time spent frozen is recorded in one write for the translator.
  tools/launcher/core/src/boot/container.rs     |   3 +
  tools/launcher/core/src/boot/mod.rs           |   6 +-
  tools/launcher/core/src/idle.rs               | 879 ++++++++++++++++++
- tools/launcher/core/src/instance.rs           |  36 +-
+ tools/launcher/core/src/instance.rs           |  38 +-
  tools/launcher/core/src/key.rs                |   7 +
  tools/launcher/core/src/lib.rs                |   2 +
  tools/launcher/core/src/liveness.rs           |   6 +-
@@ -31,7 +31,7 @@ and the time spent frozen is recorded in one write for the translator.
  tools/launcher/core/src/ring.rs               |  16 +-
  tools/launcher/core/src/services/jetsam.rs    |  33 +-
  tools/launcher/core/src/services/prefetch.rs  |  82 +-
- 17 files changed, 1253 insertions(+), 54 deletions(-)
+ 17 files changed, 1255 insertions(+), 54 deletions(-)
  create mode 100644 tools/launcher/core/src/bin/ctl_parts/idle.rs
  create mode 100644 tools/launcher/core/src/idle.rs
 
@@ -219,7 +219,7 @@ index 66267db..88b91e2 100644
          }
 diff --git a/tools/launcher/core/src/idle.rs b/tools/launcher/core/src/idle.rs
 new file mode 100644
-index 0000000..bedbfad
+index 0000000..669a350
 --- /dev/null
 +++ b/tools/launcher/core/src/idle.rs
 @@ -0,0 +1,879 @@
@@ -761,8 +761,8 @@ index 0000000..bedbfad
 +
 +/// A look at the phone that is no use of it (status, the pool's health probes): the lock, shared and not stamped.
 +/// While it is held the phone is not frozen under the probe, and a freeze in progress is waited for, so the caller
-+/// sees the phone either awake or frozen, never in between. None only when the lock file cannot be made or locked:
-+/// then the watcher cannot lock it either (`lock_now`, the same file made the same way) and freezes nothing.
++/// sees the phone either awake or frozen, never in between. None when the lock file cannot be made or locked: the
++/// caller then does not probe.
 +pub fn look(inst: &Instance) -> Option<File> {
 +    let f = File::options().create(true).append(true).open(lock_file(&inst.dir)).ok()?;
 +    // SAFETY: an open descriptor; waits only while the watcher freezes the phone
@@ -1103,7 +1103,7 @@ index 0000000..bedbfad
 +    }
 +}
 diff --git a/tools/launcher/core/src/instance.rs b/tools/launcher/core/src/instance.rs
-index 1cf24fb..12a65dd 100644
+index 1cf24fb..e466b93 100644
 --- a/tools/launcher/core/src/instance.rs
 +++ b/tools/launcher/core/src/instance.rs
 @@ -351,6 +351,9 @@ pub struct Summary {
@@ -1116,7 +1116,7 @@ index 1cf24fb..12a65dd 100644
  }
  
  /// Every phone's state; samples CPU over `sample_ms` (0: memory and state only). Probes each phone's SpringBoard
-@@ -381,22 +384,36 @@ fn summaries_with(sample_ms: u64, probe: bool) -> Vec<Summary> {
+@@ -381,22 +384,38 @@ fn summaries_with(sample_ms: u64, probe: bool) -> Vec<Summary> {
      // SpringBoard liveness of the phones at their home screen, in parallel (a stuck one costs one probe timeout)
      // and their input (health.rs), probed beside it
      type Probe = (crate::liveness::Liveness, crate::health::InputState);
@@ -1132,7 +1132,9 @@ index 1cf24fb..12a65dd 100644
 -                sc.spawn(move || boot.map(|b| (crate::liveness::check(i, b), crate::health::input(i))))
 +                let up = s.launchd_pid.is_some();
 +                sc.spawn(move || {
-+                    let _awake = boot.and_then(|_| crate::idle::look(i));
++                    // (no probe without the lock: unknown is better than a phone frozen under its probe and called hung)
++                    let awake = boot.and_then(|_| crate::idle::look(i));
++                    let boot = boot.filter(|_| awake.is_some());
 +                    let frozen = up && crate::idle::frozen(&i.state_dir);
 +                    let p = match (boot, probe && frozen) {
 +                        // a frozen phone answers nothing, and was healthy when it was frozen
@@ -1157,7 +1159,7 @@ index 1cf24fb..12a65dd 100644
              let (l, input) = match p {
                  Some((l, inp)) => (Some(l), Some(inp)),
                  None => (None, None),
-@@ -413,6 +430,8 @@ fn summaries_with(sample_ms: u64, probe: bool) -> Vec<Summary> {
+@@ -413,6 +432,8 @@ fn summaries_with(sample_ms: u64, probe: bool) -> Vec<Summary> {
                  input.as_ref().filter(|st| matches!(st, crate::health::InputState::NoHid) || matches!(st, crate::health::InputState::Down(w) if !w.contains("did not answer"))).map(|st| format!("input {}", st.describe()))
              };
              let hung = l.as_ref().is_some_and(|l| l.hung) || stuck.is_some();
@@ -1166,7 +1168,7 @@ index 1cf24fb..12a65dd 100644
              let hung_reason = match (&stuck, l.as_ref()) {
                  (Some(w), _) => w.clone(),
                  (None, Some(l)) => l.why.clone(),
-@@ -425,8 +444,8 @@ fn summaries_with(sample_ms: u64, probe: bool) -> Vec<Summary> {
+@@ -425,8 +446,8 @@ fn summaries_with(sample_ms: u64, probe: bool) -> Vec<Summary> {
              ios: i.ios.clone(),
              installed: i.runtime_present,
              // processes running, SpringBoard stuck (liveness): not "running", whatever the processes say
@@ -1177,7 +1179,7 @@ index 1cf24fb..12a65dd 100644
              memory_mb: (s.pss_mb * 10.0).round() / 10.0,
              gpu_memory_mb: s.gpu.as_ref().map(|g| (g.pss_mb * 10.0).round() / 10.0),
              gpu_shared_by: s.gpu.as_ref().map(|g| g.users),
-@@ -444,6 +463,7 @@ fn summaries_with(sample_ms: u64, probe: bool) -> Vec<Summary> {
+@@ -444,6 +465,7 @@ fn summaries_with(sample_ms: u64, probe: bool) -> Vec<Summary> {
              unavailable: i.unavailable.clone(),
              input: input.map(|st| st.describe()),
              backboardd: bbd,
@@ -1185,7 +1187,7 @@ index 1cf24fb..12a65dd 100644
          }})
          .collect()
  }
-@@ -740,8 +760,8 @@ impl Monitor {
+@@ -740,8 +762,8 @@ impl Monitor {
                      // goes dark), so a launcher started then would never see a home frame on the outer ring
                      let after = boot_time.unwrap_or(0.0) - 2.0;
                      let tvos = inst.platform == "tvos";
