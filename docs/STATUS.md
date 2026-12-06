@@ -157,10 +157,21 @@ Doc's instruction on 2026-12-04: finish everything still open.
       the frozen-time clock) rather than adding guards.
     - Neon agents: speed and disk on the lab, devbox (PR #21, then #29) started after the third check.
       All three stopped on Neon's quota; back with the Fable agents (see Decisions).
-    - **Neon's finding, not yet verified: the long quiet stretch of a boot on the lab is the phone waiting
-      on `fsync` to the slow disk.** With sync calls answered at once inside the phone, one take from a
-      stopped pool took 134 s against 379 to 480 s. The speed agent is checking it paired and judging what
-      it costs (a phone's data after a host crash; the template must stay safe).
+    - **Boot without sync waits: PR #35 (patch 0046), verified, in review by GPT Sol.** Neon's finding
+      holds: the long quiet stretch of a boot on the lab is the phone waiting on sync calls to the slow disk
+      (one process sat in a single `sync` for 668 s). Paired on the lab, five runs each, one launcher: take
+      from a stopped pool 186 s against 81 s (median), first install 93 s against 34 s, second 40 s against
+      12 s. Only pool clones skip syncs; the template keeps them. Price: after a host crash a clone may be
+      torn, so a clone marked under an earlier host boot is thrown away and cloned again before it boots.
+      Open: a clean host reboot also re-clones (a full copy without reflinks); one first install failed
+      once and passed on retry.
+    - First install after a boot, what is left with #35: 21 to 52 s. installd reads the Info.plist of every
+      built-in framework and app once per boot (237,000 file calls, 7 to 31 s). Leads, untested: the
+      runtime mount's 1 s lookup cache; a tiny warm-up install at pool boot.
+    - **PR #30 (launch) kept by the 10% rule, ready, re-check by GPT Sol running.** Six pairs on the lab:
+      launch animation start to settled app 18.8% shorter, `launch` returns 13.5% sooner, app CPU 12.6%
+      less. The four review findings are fixed (f979dbe). The numbers after the fixes are patched-only:
+      x86Sim deletes the unused stock translation image about 90 s into a boot.
     - Disk: Neon rebased #23, #32, #33 and marked them ready, and says `runtime rm` works with two runtimes
       in one home. Not yet checked by the Fable agent; review by GPT Sol follows that check.
     - Asked Doc: phones on an XFS volume on devbox (one sudo loop mount) would save about 1.4 GB per phone.
