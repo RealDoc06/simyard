@@ -2,9 +2,10 @@
 # Build the pinned launchers in scratch space. Exchange the entire release
 # directory only after every binary is built and its stock copy is staged.
 # A patch that touches linux/arm64jit makes this build the translator too
-# (libarm64jit.so, against the dynarmic commit pinned in upstream.json); both
-# swaps are staged ahead of time and rolled back if the second exchange fails,
-# so launchers and translator stay matched.
+# (libarm64jit.so, against the dynarmic commit pinned in upstream.json). Both
+# are staged first and exchanged under a marker file: an apply or revert that
+# stops between the exchanges leaves the marker, `status` then fails, and the
+# next apply or revert puts the stock payload back from the .orig copies first.
 set -euo pipefail
 
 scripts=$(dirname "$(realpath "$0")")
@@ -32,22 +33,27 @@ case $action in
 esac
 want=$(
     printf '%s\n' "$tag"
+    # the translator is built against the pinned dynarmic: a new pin is a new install
+    if $builds_jit; then jq -er '.dynarmic.repo, .dynarmic.sha' "$repo/upstream.json"; fi
     for patch in "${patches[@]}"; do sha256sum < "$patch"; done
 )
 want="simyard-v1:$(printf '%s\n' "$want" | sha256sum | cut -d ' ' -f 1)"
 
-jit_state_matches() {
-    if $builds_jit; then
-        [[ -f $jit.orig && ! -f $jit.new ]]
-    else
-        [[ ! -f $jit.orig && ! -f $jit.new ]]
-    fi
+# Present from the first exchange of an apply or revert to its last: launchers and translator may not match.
+partial=$payload/.simyard-patches-partial
+
+# Whether the install is whole and the translator is the one this patch set wants (patched with a stock copy kept,
+# or stock).
+installed_whole() {
+    [[ ! -e $partial ]] || return 1
+    if $builds_jit; then [[ -f $jit.orig ]]; else [[ ! -f $jit.orig ]]; fi
 }
 
 if [[ $action == status ]]; then
     have=$(cat "$stamp" 2>/dev/null || echo stock)
+    if [[ -e $partial ]]; then have="$have (an apply or revert did not finish: run apply or revert)"; fi
     printf 'x86Sim %s, patch set %s\n' "$tag" "$have"
-    [[ $have == "$want" ]] && jit_state_matches
+    [[ $have == "$want" ]] && installed_whole
     exit
 fi
 
@@ -57,12 +63,11 @@ if [[ $action != check ]]; then
     exec 9>"$base/x86sim/.patch.lock"
     flock 9
 fi
-if [[ $action == apply && $(cat "$stamp" 2>/dev/null || true) == "$want" ]] && jit_state_matches; then
+if [[ $action == apply && $(cat "$stamp" 2>/dev/null || true) == "$want" ]] && installed_whole; then
     echo "x86Sim patches are current"
     exit
 fi
-# (a patched translator without the stamp is what an apply or a revert that stopped half way leaves: revert goes on)
-if [[ $action == revert && ! -f $stamp && ! -f $jit.orig && ! -f $jit.new ]]; then
+if [[ $action == revert && ! -f $stamp && ! -f $jit.orig && ! -e $partial ]]; then
     echo "x86Sim already uses the stock payload"
     exit
 fi
@@ -129,14 +134,11 @@ mkdir -p "$base/tmp"
 build=
 stage=
 jit_new=
-jit_orig_tmp=
-rollback_jit_orig=false
 cleanup() {
     if [[ -n $build ]]; then rm -rf -- "$build"; fi
     if [[ -n $stage ]]; then rm -rf -- "$stage"; fi
+    # a staged translator that was not installed, or the one it replaced (the stock one stays as .orig)
     if [[ -n $jit_new ]]; then rm -f -- "$jit_new"; fi
-    if [[ -n $jit_orig_tmp ]]; then rm -f -- "$jit_orig_tmp"; fi
-    if $rollback_jit_orig; then rm -f -- "$jit.orig"; fi
 }
 trap cleanup EXIT
 
@@ -177,50 +179,56 @@ if [[ $action == revert ]] && compgen -G "$base/x86sim/data/var/device-a64-*/dat
     exit 1
 fi
 
+# The stock launchers and translator again, from their .orig copies, under the marker. Run again after an
+# interruption it goes on: whatever is already back has no .orig left.
+restore_stock() {
+    : > "$partial"
+    stage=$(mktemp -d "$(dirname "$release")/.simyard-release.XXXXXX")
+    "$scripts/disk-guard.sh" "$base" cp -a --reflink=auto "$release/." "$stage/"
+    for bin in "${bins[@]}"; do
+        if [[ -f $stage/$bin.orig ]]; then mv -f -- "$stage/$bin.orig" "$stage/$bin"; fi
+    done
+    rm -f -- "$stage/.simyard-patches"
+    require_stopped
+    mv --exchange --no-copy -T -- "$stage" "$release"
+    if [[ -f $jit.orig ]]; then mv -f -- "$jit.orig" "$jit"; fi
+    rm -f -- "$partial"
+}
+
+if [[ $action == revert ]]; then
+    restore_stock
+    echo "x86Sim revert complete"
+    exit
+fi
+if [[ -e $partial ]]; then
+    echo "An earlier apply or revert did not finish: putting the stock payload back first." >&2
+    restore_stock
+    rm -rf -- "$stage"
+fi
+
 stage=$(mktemp -d "$(dirname "$release")/.simyard-release.XXXXXX")
 "$scripts/disk-guard.sh" "$base" cp -a --reflink=auto "$release/." "$stage/"
 for bin in "${bins[@]}"; do
     dest=$stage/$bin
-    if [[ $action == revert ]]; then
-        if [[ -f $dest.orig ]]; then mv -f -- "$dest.orig" "$dest"; fi
-    else
-        [[ -x $build/target/release/$bin && -x $dest ]]
-        if [[ ! -f $dest.orig ]]; then cp -a -- "$dest" "$dest.orig"; fi
-        cp -a -- "$build/target/release/$bin" "$dest"
-    fi
+    [[ -x $build/target/release/$bin && -x $dest ]]
+    if [[ ! -f $dest.orig ]]; then cp -a -- "$dest" "$dest.orig"; fi
+    cp -a -- "$build/target/release/$bin" "$dest"
 done
-if [[ $action == revert ]]; then
-    rm -f -- "$stage/.simyard-patches"
-else
-    printf '%s\n' "$want" > "$stage/.simyard-patches"
-fi
-if [[ $action == apply ]] && $builds_jit; then
+printf '%s\n' "$want" > "$stage/.simyard-patches"
+if $builds_jit; then
+    # no .orig: the installed translator is the stock one (restore_stock and the end of an apply keep that true)
     if [[ ! -f $jit.orig ]]; then
-        jit_orig_tmp=$jit.orig.tmp
-        "$scripts/disk-guard.sh" "$base" cp -a -- "$jit" "$jit_orig_tmp"
-        mv -f -- "$jit_orig_tmp" "$jit.orig"
-        jit_orig_tmp=
-        rollback_jit_orig=true
+        "$scripts/disk-guard.sh" "$base" cp -a -- "$jit" "$jit.orig.tmp"
+        mv -f -- "$jit.orig.tmp" "$jit.orig"
     fi
     jit_new=$jit.new
     "$scripts/disk-guard.sh" "$base" cp -- "$build/jit/libarm64jit.so" "$jit_new"
-    require_stopped
-    mv --exchange --no-copy -T -- "$jit_new" "$jit"
-    if ! mv --exchange --no-copy -T -- "$stage" "$release"; then
-        mv --exchange --no-copy -T -- "$jit_new" "$jit" || true
-        exit 1
-    fi
-    rollback_jit_orig=false
-else
-    require_stopped
-    mv --exchange --no-copy -T -- "$stage" "$release"
-    # The stock translator again: on revert, or when the patch set no longer touches it.
-    if [[ -f $jit.orig ]]; then
-        if ! mv -f -- "$jit.orig" "$jit"; then
-            mv --exchange --no-copy -T -- "$stage" "$release" || true
-            exit 1
-        fi
-    fi
-    rm -f -- "$jit.new"
 fi
+require_stopped
+: > "$partial"
+if $builds_jit; then mv --exchange --no-copy -T -- "$jit_new" "$jit"; fi
+mv --exchange --no-copy -T -- "$stage" "$release"
+# the stock translator again when this patch set does not touch it
+if ! $builds_jit && [[ -f $jit.orig ]]; then mv -f -- "$jit.orig" "$jit"; fi
+rm -f -- "$partial"
 echo "x86Sim $action complete"

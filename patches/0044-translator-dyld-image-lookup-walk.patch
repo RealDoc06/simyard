@@ -12,13 +12,15 @@ The loop head is read as an svc, like the two loader scans (Speed 28),
 gated on the verified dyld_sim LC_UUID for iOS 27.3 beta 2 (24C5049d) so
 other runtimes take the stock path. The handler clears its segment cache
 whenever dyld's loaded-vector generation changes (dlopen/dlclose) and
-validates each cached image's LC_UUID. Setting X86SIM_A64_DYLD_CONTAINS=0
-safely emulates the head instruction even when an existing AOT image
-already contains the svc.
+validates each cached image's LC_UUID. X86SIM_A64_DYLD_CONTAINS is read
+by the handler at run time (=0 runs the overwritten head instruction and
+dyld's own loop), so translated code is the same for every setting and
+one AOT image serves them all. The walk counters run only with =stats.
 
 kCodegenVersion changes (dyld_sim's chunk has to be translated from the
 new words): bit 15 marks a simyard translator, so the value cannot meet
-one of x86Sim's.
+one of x86Sim's. Code version 2 leaves out every image of an earlier
+build of this patch.
 ---
 diff --git a/linux/arm64jit/a64.h b/linux/arm64jit/a64.h
 index 67e6578..6f5750e 100644
@@ -42,7 +44,7 @@ index 67e6578..6f5750e 100644
  void lzfse_step(GuestThread &t, bool lzfse_entry);
  void lzfse_stream_step(GuestThread &t, u32 swi);
 diff --git a/linux/arm64jit/dyldsim.cpp b/linux/arm64jit/dyldsim.cpp
-index 037c88b..3f37437 100644
+index 037c88b..02c2e47 100644
 --- a/linux/arm64jit/dyldsim.cpp
 +++ b/linux/arm64jit/dyldsim.cpp
 @@ -9,6 +9,7 @@
@@ -91,7 +93,7 @@ index 037c88b..3f37437 100644
  constexpr uint32_t kJitLoaderMagic = 0x6c347964u;  // 'l4yd'
  
  u64 find_loop(u64 slide, const uint32_t *w, size_t n) {
-@@ -153,12 +185,126 @@ int matches(u64 ld, const char *path, size_t plen, u64 ph) {
+@@ -153,12 +185,129 @@ int matches(u64 ld, const char *path, size_t plen, u64 ph) {
  }
  }  // namespace
  
@@ -161,7 +163,7 @@ index 037c88b..3f37437 100644
  std::optional<uint32_t> dyld_scan_read_code(u64 a) {
      if (a == g_loop_a && a) return 0xd4000001u | (kDyldScanSvcA << 5);
      if (a == g_loop_b && a) return 0xd4000001u | (kDyldScanSvcB << 5);
-+    if (g_loop_c_enabled && a == g_loop_c && a) return 0xd4000001u | (kDyldScanSvcC << 5);
++    if (a == g_loop_c && a) return 0xd4000001u | (kDyldScanSvcC << 5);
      return std::nullopt;
  }
  
@@ -173,8 +175,9 @@ index 037c88b..3f37437 100644
 +void dyld_contains_step(GuestThread &t) {
 +    const u64 head = g_loop_c, state = t.x(20);
 +    if (!g_loop_c_enabled || !head) {
-+        // An existing AOT image can still emit svc #0xfff8 when X86SIM_A64_DYLD_CONTAINS=0. Run the overwritten
-+        // head instruction ("ldr w8, [x20, #0x40]") and continue at PC (already head+4) through dyld's own loop.
++        // X86SIM_A64_DYLD_CONTAINS=0: the code is the same either way (svc #0xfff8 at the head), the switch is read
++        // here. Run the overwritten head instruction ("ldr w8, [x20, #0x40]") and continue at PC (already head+4)
++        // through dyld's own loop.
 +        t.set_x(8, *(const uint32_t *)(state + 0x40));
 +        return;
 +    }
@@ -183,8 +186,8 @@ index 037c88b..3f37437 100644
 +    const u64 addr = *(const u64 *)(blk + 0x30);
 +    const uint32_t in_cache = *(const uint8_t *)(blk + 0x70);
 +    u64 cur = t.x(22), left = t.x(24);
-+    static std::atomic<u64> calls{0}, passed{0}, handed{0};
-+    u64 off = 0x58;
++    static std::atomic<u64> calls{0}, passed{0}, handed{0};  // only with =stats
++    u64 off = 0x58, n_passed = 0;
 +    {
 +        std::lock_guard<std::mutex> lk(g_ld_mu);
 +        if (gen != g_segs_gen) {
@@ -199,10 +202,9 @@ index 037c88b..3f37437 100644
 +            const u64 ld = *(const u64 *)cur;
 +            if (((*(const uint16_t *)(ld + 4) >> 1) & 1u) == in_cache && may_contain(ld, addr)) {
 +                off = 0xc;
-+                handed.fetch_add(1, std::memory_order_relaxed);
 +                break;
 +            }
-+            passed.fetch_add(1, std::memory_order_relaxed);
++            n_passed++;
 +            cur += 8;
 +            left -= 8;
 +            if (!left) break;
@@ -210,7 +212,10 @@ index 037c88b..3f37437 100644
 +    }
 +    t.set_x(22, cur), t.set_x(24, left);
 +    t.jit->SetPC(head + off);
-+    if (g_loop_c_stats && !(calls.fetch_add(1, std::memory_order_relaxed) & 0x3ff))
++    if (!g_loop_c_stats) return;
++    passed.fetch_add(n_passed, std::memory_order_relaxed);
++    if (off == 0xc) handed.fetch_add(1, std::memory_order_relaxed);
++    if (!(calls.fetch_add(1, std::memory_order_relaxed) & 0x3ff))
 +        logf("dyld_sim findImageMappedAt: %llu walks, %llu loaders passed over, %llu handed to dyld", (unsigned long long)calls.load(),
 +             (unsigned long long)passed.load(), (unsigned long long)handed.load());
 +}
@@ -218,13 +223,14 @@ index 037c88b..3f37437 100644
  // loop A: x25 state (vector at +0x28, generation +0x40), x26 cursor, w27 generation, x28 bytes left, x21 path,
  // x19 block (state at +0x38). found -> head+0x84 (cbnz x23 ...), end -> head+0x88, invalidated -> head+0x30.
  // loop B: x26 vector (generation +0x20), x27 cursor, w28 generation, x22 bytes left, x19 path, x20 block.
-@@ -237,6 +383,22 @@ void dyld_sim_patches(u64 slide) {
+@@ -237,6 +386,23 @@ void dyld_sim_patches(u64 slide) {
          g_loop_b = find_loop(slide, kLoopB, sizeof kLoopB / 4);
          if (!g_loop_a || !g_loop_b) logf("dyld_sim loader scan: loops not found (%#llx %#llx)", (unsigned long long)g_loop_a, (unsigned long long)g_loop_b);
      }
 +    // simyard, loop C: gated on the verified iOS 27.3 beta 2 dyld_sim UUID so unknown runtimes take the stock path.
-+    // X86SIM_A64_DYLD_CONTAINS=0 disables the shortcut safely even with an existing AOT image (dyld_contains_step
-+    // emulates the head instruction and continues at head+4); =stats logs counts every 1024 walks.
++    // Translated code does not depend on X86SIM_A64_DYLD_CONTAINS, so one AOT image serves every setting:
++    // dyld_contains_step reads it at run time (=0 runs dyld's own loop; =stats logs counts every 1024 walks). Other
++    // runtimes (27.2 has another UUID) keep dyld's loop as it is, with no svc.
 +    const bool is_24c5049d = dyld_sim_matches_uuid(slide, kDyldSimUuid24C5049d);
 +    if (is_24c5049d) {
 +        const char *e = getenv("X86SIM_A64_DYLD_CONTAINS");
@@ -254,17 +260,18 @@ index 0ca8e03..63dae3e 100644
      if (swi == kAstcSvc) { astc_step(*this); return; }
      if (swi == kLzfseSvcA || swi == kLzfseSvcB) { lzfse_step(*this, swi == kLzfseSvcB); return; }
 diff --git a/linux/arm64jit/jitcache.cpp b/linux/arm64jit/jitcache.cpp
-index 81fc149..2410207 100644
+index 81fc149..9da90c3 100644
 --- a/linux/arm64jit/jitcache.cpp
 +++ b/linux/arm64jit/jitcache.cpp
-@@ -107,7 +107,9 @@ constexpr u64 kCacheHi = 0x300000000ull;
+@@ -107,7 +107,10 @@ constexpr u64 kCacheHi = 0x300000000ull;
  //   0x18 RSB on
  //   0x17 Swift scan steps found per runtime
  //   0x15 Speed 20: lock-free exclusive monitor
 -constexpr u64 kCodegenVersion = 0x00000047ull;
 +// simyard: bit 15 marks a translator built with simyard's patches, the next bits their code version (0x8100 + x86Sim's
 +// 0x47). 1: dyld_sim's findImageMappedAt walk is read as an svc (dyldsim.cpp loop C), so its chunk must be rebuilt.
-+constexpr u64 kCodegenVersion = 0x00008147ull;
++// 2: that svc only where dyld_sim's UUID is iOS 27.3 beta 2's, whatever X86SIM_A64_DYLD_CONTAINS says.
++constexpr u64 kCodegenVersion = 0x00008247ull;
  // kCodegenVersion (bits 0-15), code-shaping env flags (16-18), placement table hash (32-63) xor the host CPU's
  // features (below). The load base is not part of it (relocations cover every base; a mapped image is keyed by its
  // layout instead, see LoadPersistentCache).

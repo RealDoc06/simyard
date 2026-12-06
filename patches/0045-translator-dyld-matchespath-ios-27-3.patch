@@ -9,7 +9,7 @@ verified dyld_sim LC_UUID for 24C5049d so other runtimes take the stock path; th
 place in __TEXT's padding are unchanged.
 ---
 diff --git a/linux/arm64jit/dyldsim.cpp b/linux/arm64jit/dyldsim.cpp
-index 3f37437..d84b958 100644
+index 02c2e47..a156646 100644
 --- a/linux/arm64jit/dyldsim.cpp
 +++ b/linux/arm64jit/dyldsim.cpp
 @@ -51,7 +51,7 @@ static const uint32_t kInstallName[] = {
@@ -21,7 +21,7 @@ index 3f37437..d84b958 100644
  
  // Speed 28: the loaded-image scans themselves. JustInTimeLoader::loadDependents (one per dependent path) and
  // Loader::getLoader (one per path variant) walk the whole loaded-loader vector calling Loader::matchesPath on each:
-@@ -411,6 +411,17 @@ void dyld_sim_patches(u64 slide) {
+@@ -415,6 +415,17 @@ void dyld_sim_patches(u64 slide) {
              && q[-1] == 0xaa1503e1u)
              p = q;
      }
@@ -39,7 +39,7 @@ index 3f37437..d84b958 100644
      auto *pad = (uint32_t *)(slide + kTextPad);
      if (!p) {
          logf("dyld_sim matchesPath: call not found; not patched");
-@@ -427,6 +438,7 @@ void dyld_sim_patches(u64 slide) {
+@@ -431,6 +442,7 @@ void dyld_sim_patches(u64 slide) {
      p[0] = 0x94000000u | (uint32_t)(((kTextPad - call) >> 2) & 0x3ffffff);  // bl
      p[1] = 0xd503201fu;  // nop
      p[2] = 0xd503201fu;  // nop
