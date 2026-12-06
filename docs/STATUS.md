@@ -253,7 +253,16 @@ Doc's instruction on 2026-12-04: finish everything still open.
       Fixes and proofs pushed (d8e611f), last narrow re-check by GPT Sol running. Lab, plain pool: a
       stale phone refuses at start, take and save within 1 s and names `simyard pool rm`; rm refuses
       while a phone runs or is being reset (x86Sim's own delete refuses too); a delete that fails half
-      way keeps folder, marker and state, and the retry leaves nothing. Five clean pairs on the lab, option
+      way keeps folder, marker and state, and the retry leaves nothing.
+      Re-check (GPT Sol, d8e611f): do not merge. Closed: the linked folder, the patch order, the docs.
+      Open, mostly in x86Sim's own surface around our code: a start by hand can overlap the delete; the
+      delete can pick a phone by display name when the template is missing; an unreadable state file is
+      treated as an empty pool; x86Sim's own `clone` copies a stale phone without asking the gate.
+      Decision: no further review round. One final small pass (six items, a few lines each, the rest
+      written up as known limits), and the option is measured on devbox's SSD. Under 20% gain there on
+      both take and first install: #35 is closed as "measured, not adopted". 20% or more on either: I
+      read the pass myself and merge it, opt-in, off by default, against the reviewer's last verdict,
+      and say so in the PR. Five clean pairs on the lab, option
       on against off, medians: take from a stopped pool 78 s against 128 s (shorter in 4 of 5), first
       install 56 s against 102 s, second install 10 s against 47 s.
     - First install after a boot, what is left with #35: 21 to 52 s. installd reads the Info.plist of every
