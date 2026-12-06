@@ -21,6 +21,9 @@
 #            the take goes on: it must fail and leave the other's phone and lease alone.
 #   expired-hold  A lease of 5 s runs out while a hold of the phone is live (as a recording's): pool commands
 #            must not reset the phone until the hold ends.
+#   host-crash  A free phone frozen in its pool dies with everything of it at once (cgroup.kill on its scope, the
+#            watcher killed), as in a power cut of the host: what is left on disk must not show it frozen, block a
+#            take or carry frozen time into its next boot.
 #   unreset  Given back without a reset (x86Sim's `pool release --reset none`): not frozen under the default
 #            setting. Taken and released through simyard (a reset): frozen.
 #
@@ -30,7 +33,7 @@
 # accessibility (a screen read) and input (a tap), the frozen time x86Sim counted is the time the kernel held the
 # phone frozen, and no lease is left behind. Exits 1 when a check failed.
 set -uo pipefail
-case=${1:?Usage: idle-crash-proof.sh watcher|taker|frames|paused-thaw|stop-take|stale-take|expired-hold|unreset OUTPUT_DIR [take arguments]}
+case=${1:?Usage: idle-crash-proof.sh watcher|taker|frames|paused-thaw|stop-take|stale-take|expired-hold|unreset|host-crash OUTPUT_DIR [take arguments]}
 out=$(realpath -m "${2:?}")
 shift 2
 cd "$(dirname "$0")/.."
@@ -321,6 +324,30 @@ expired-hold)
     x86 x86sim pool status --pool "$pool" --json > /dev/null 2>&1
     sleep 2
     [[ $(member | jq -r .state) != leased ]] && ok "the hold gone, the next pool command frees the lease: $(member)" || bad "still leased after the hold ended: $(member)"
+    released
+    ;;
+host-crash)
+    bin/simyard release --phone "$phone" > /dev/null
+    for _ in {1..150}; do sleep 2; kernel 1 && break; done
+    kernel 1 || { echo "FAIL the free phone was not frozen: $(member)"; exit 1; }
+    sleep 3
+    (( $(clock 8) > 0 )) && ok "frozen, its freeze open in the clock's record ($(x86 ctl idle status "$phone" | tail -n 1 | cut -d , -f 1))" || bad "no open freeze in the record"
+    stop_watcher
+    echo 1 > "$cg/cgroup.kill"
+    for _ in {1..60}; do grep -qx 'populated 0' "$cg/cgroup.events" 2> /dev/null && break; [[ -d $cg ]] || break; sleep 1; done
+    echo "every process of the phone killed while frozen, its watcher too"
+    st=$(x86 ctl idle status "$phone" | tail -n 1)
+    [[ $st == off* ]] && ok "idle status: $st" || bad "idle status after the crash: $st"
+    state=$(x86 aot sim status --json | jq -r --arg p "$phone" '.[] | select(.name == $p) | .state')
+    [[ $state == off ]] && ok "x86Sim's status: $state" || bad "x86Sim's status after the crash: $state"
+    [[ $(member) == '{"state":"free","holder":null,"pid":null,"unreset":null}' ]] && ok "the pool still lists it free, nothing held: $(member)" || bad "pool member: $(member)"
+    start=$(date +%s)
+    phone2=$(bin/simyard take "$@" --json | jq -er .phone) && ok "the next take booted it again and handed it out in $(($(date +%s) - start)) s" || { bad "the next take failed"; exit 1; }
+    [[ $phone2 == "$phone" ]] || echo "(took $phone2)"
+    (( $(clock 0) == 0 && $(clock 8) == 0 )) && ok "the new boot's clock starts at 0 frozen, no open record" || bad "clock of the new boot: $(clock 0) ns frozen, open since $(clock 8)"
+    cg=/sys/fs/cgroup$(cat "$var/run-a64-$phone2/scope")
+    answers "$phone2"
+    bin/simyard release --phone "$phone2" > /dev/null
     released
     ;;
 unreset)
