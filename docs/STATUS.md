@@ -250,7 +250,10 @@ Doc's instruction on 2026-12-04: finish everything still open.
       delete that fails half way can strand a stale phone on retry; the gate lets a dangling marker link
       through and a saved and restored clone loses its marker; patch 0046 no longer applies on main (idle
       freeze). All bounded, so one fix pass on exactly these, then one last narrow re-check.
-      Fixes pushed (4a341c1), lab proofs running, then the re-check. Five clean pairs on the lab, option
+      Fixes and proofs pushed (d8e611f), last narrow re-check by GPT Sol running. Lab, plain pool: a
+      stale phone refuses at start, take and save within 1 s and names `simyard pool rm`; rm refuses
+      while a phone runs or is being reset (x86Sim's own delete refuses too); a delete that fails half
+      way keeps folder, marker and state, and the retry leaves nothing. Five clean pairs on the lab, option
       on against off, medians: take from a stopped pool 78 s against 128 s (shorter in 4 of 5), first
       install 56 s against 102 s, second install 10 s against 47 s.
     - First install after a boot, what is left with #35: 21 to 52 s. installd reads the Info.plist of every
@@ -276,7 +279,8 @@ Doc's instruction on 2026-12-04: finish everything still open.
       Rerun (12 pinned pairs, one quiet window): launch command to first app frame 6.18 s stock against
       5.66 s, 8.5% shorter; warm pairs 8.4%. Under 10% on both, so closed. Its cost would have been 520 s
       more setup, a retranslation of the runtime and a gain tied to one runtime build. Written up in
-      `docs/BENCHMARKS.md` (PR #40, merged). PR #31 was stacked on it and has to stand on main alone.
+      `docs/BENCHMARKS.md` (PR #40, merged). PR #31 stands on main without it (rebased, edc6ff3, draft).
+      Next for the speed agent: the first install after a boot (kept only if at least 30% shorter).
     - **Disk: #23, #32, #33 ready, in review by GPT Sol.** The disk agent checked Neon's rebase (same
       commits, plus sound edits to `scripts/runtime.sh`) and re-ran its claims with logs: installing a
       second runtime 6 min 23 s and +8.27 GB; `runtime rm` of it while a phone of the other runtime booted
@@ -497,4 +501,9 @@ Doc's instruction on 2026-12-04: finish everything still open.
   `sudo -n kill -9 <its own launcher pids>` (x86Sim `boot/container.rs`, meant for setuid Darling installs).
   It only ever killed simyard's own processes, but it was never logged and the earlier "no sudo beyond apt"
   statements were wrong. Blocked since PR #15 by `scripts/no-sudo/sudo`.
-- KSM is still on (`run` = 1, `pages_to_scan` = 100) until the next reboot or the undo command above.
+- KSM is off again since devbox restarted on 2026-12-06 09:09 (`run` = 0, read 18:10). The setting does not
+  survive a reboot, so the 1.5 GB it saved across four phones is not there now. Not turned back on yet: it
+  goes into the final re-measure, logged here first.
+- Lab VM (simyard-lab, not devbox), 2026-12-06: `apt-get install -y strace` and `fuse-overlayfs` (speed
+  agent, for the install and mount measurements); `mount -o loop` and `umount` of the disk agent's own XFS
+  test image `~/sy/c/phones-xfs.img`.
