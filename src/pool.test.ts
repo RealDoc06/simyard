@@ -7,6 +7,7 @@ import {
 	readPoolLeases,
 	refused,
 	refusedAfterUp,
+	runningIn,
 	upTo,
 } from "./pool.ts";
 import { defaultHome } from "./x86sim.ts";
@@ -170,4 +171,22 @@ test("a take after `pool up` waits for a phone being reset instead of refusing",
 			members: [{ phone: "s41120f3-1", state: "leased", ready: true }],
 		})?.message,
 	).toMatch(/^No room to boot another iPhone 17 Pro/);
+});
+
+test("pool rm refuses while a phone of the pool runs, matched by device folder, not by name", () => {
+	const list = [
+		{ id: "device-a64-se841c81-1", name: "se841c81-1", running: false },
+		{ id: "device-a64-se841c81-2", name: "my phone", running: true },
+		{
+			id: "device-a64-se841c81-template",
+			name: "se841c81-template",
+			running: true,
+		},
+		{ id: "device-a64-s1234567-1", name: "se841c81-9", running: true },
+	];
+	expect(runningIn("se841c81", list)).toEqual([
+		"my phone",
+		"se841c81-template",
+	]);
+	expect(runningIn("se841c81", list.slice(0, 1))).toEqual([]);
 });

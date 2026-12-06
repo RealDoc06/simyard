@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { mkdir, readdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -67,6 +67,8 @@ const env = {
 	X86SIM_PREFIX: join(scripts, "userns"),
 	// Older experimental launchers enabled overlays unless explicitly disabled.
 	X86SIM_POOL_OVERLAY: process.env.X86SIM_POOL_OVERLAY ?? "0",
+	// Opt-in (README): pool clones skip the wait in sync calls (patch 0046). Off unless asked for.
+	X86SIM_POOL_SKIP_SYNC: process.env.SIMYARD_POOL_SKIP_SYNC === "1" ? "1" : "0",
 	// Which phones are frozen while nobody uses them (patches/0030: no CPU, memory kept, thawed by the next use).
 	// "free": pool phones nobody holds, 20 s after their reset. A number of seconds: also a leased phone no
 	// command, recording or viewer has used for that long, which then sleeps between actions (its apps make no
@@ -224,9 +226,21 @@ export async function run(
 	} catch (error) {
 		const e = error as { stderr?: string; message: string };
 		throw new Error(
-			`x86sim ${tool} ${args.join(" ")} failed: ${e.stderr?.trim() || e.message}`,
+			gateMessage(e.stderr ?? "") ??
+				`x86sim ${tool} ${args.join(" ")} failed: ${e.stderr?.trim() || e.message}`,
 		);
 	}
+}
+
+// The boot gate of patch 0046: a pool clone that skipped its sync calls before the host restarted may be torn and
+// never boots. Callers get its message alone, with x86Sim's command replaced by the one a simyard user runs.
+export function gateMessage(stderr: string) {
+	return /\S+ cannot boot: .* (?:Recreate pool \S+|Delete it): .*$/m
+		.exec(stderr)?.[0]
+		.replace(
+			/x86sim pool down --delete --force --pool (\S+)$/,
+			"simyard pool rm $1",
+		);
 }
 
 // Keeps `phone` running until the returned function is called, and thaws it first if it was frozen as unused
@@ -317,6 +331,8 @@ export async function phones() {
 			);
 			return {
 				name: s.name,
+				// The device folder's name (device-a64-...): unlike `name`, it cannot be renamed.
+				id: basename(s.path),
 				model: s.model,
 				build: parseRuntimeDir(dir)?.build,
 				running: s.state !== "off",

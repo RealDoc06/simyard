@@ -111,6 +111,23 @@ timer, a CSS animation, a tap, an app launch and a new network request. Not chec
 open across the freeze (its server can close it), a notification that came due while frozen, and watchdogs
 other than SpringBoard's. A free pool phone runs no app and has been reset, so none of this reaches it.
 
+## Opt-in: pool phones skip the wait in sync calls
+
+`SIMYARD_POOL_SKIP_SYNC=1` (patch 0046, off by default) makes `fsync`, `fdatasync` and `sync` return 0 at once in
+a pool clone's processes. Darling maps `F_FULLFSYNC` to `fsync` and `F_BARRIERFSYNC` to `fdatasync`, so both are
+covered. `syncfs` and `sync_file_range` are left to the kernel: sampled boots never waited in them. Known
+differences an app can observe while the host stays up:
+
+- `fsync` on a pipe or socket returns 0 where the kernel returns EINVAL.
+- `fsync` on a closed positive descriptor returns 0 where the kernel returns EBADF. A negative descriptor still
+  fails with EBADF.
+- A disk write error that the kernel would return from `fsync` or `fdatasync` (EIO, ENOSPC at write-back) is hidden:
+  the app is told its data is safe. The calls also no longer wait for the data to reach the disk.
+
+After a host restart, clean or not, no such clone boots again: every boot checks a marker beside its folder and
+refuses with a message naming its pool. The user then removes the pool (`simyard pool rm <pool>`, README) and the
+next take builds it again. Nothing repairs a clone on its own.
+
 ## Added to x86Sim's set
 
 Patches `0020` and `0021` add four Apple daemons that x86Sim's iOS job set leaves out. Each one fixes something

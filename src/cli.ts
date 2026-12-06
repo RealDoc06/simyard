@@ -8,7 +8,12 @@ try {
 	if (name === "mcp" && !args.length) await (await import("./mcp.ts")).serve();
 	else if (name === "setup") await (await import("./setup.ts")).setup(args);
 	else if (name === "runtime") await (await import("./setup.ts")).runtime(args);
-	else if (name === "gateway" && !args.length)
+	else if (name === "pool") {
+		const [sub, pool] = args;
+		if (sub !== "rm" || !pool) throw new Error("usage: simyard pool rm POOL");
+		await (await import("./pool.ts")).removePool(pool);
+		console.log(`pool ${pool} removed: the next take builds it again`);
+	} else if (name === "gateway" && !args.length)
 		await (await import("./gateway/server.ts")).serveGateway();
 	else if (!name || ["help", "--help", "-h"].includes(name)) {
 		console.log(
@@ -19,7 +24,8 @@ try {
 				"\nmcp           Serve these commands over stdio." +
 				"\n\nsetup         Get this machine ready: x86Sim, mount helpers, newest runtime. Also:" +
 				"\n              setup status [--json], setup x86sim|tools|patches|toolchain, setup xcode [VERSION] [--password-file FILE]" +
-				"\nruntime       runtime install [BUILD|VERSION|latest], runtime rm BUILD",
+				"\nruntime       runtime install [BUILD|VERSION|latest], runtime rm BUILD" +
+				"\npool          pool rm POOL: remove a pool's phones and template; the next take builds them again",
 		);
 	} else {
 		if (!Object.hasOwn(commands, name))

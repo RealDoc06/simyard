@@ -130,6 +130,15 @@ so the first default `take` after upgrading prepares a fresh template. Set `SIMY
 gateway to use pools without those two features and reuse existing templates. Start the gateway with the same setting
 used to warm its pools.
 
+Set `SIMYARD_POOL_SKIP_SYNC=1` to let pool phones skip the wait when their apps sync files (x86Sim patch 0046). On a
+slow disk a boot spent most of its time there. It is off by default because apps can tell: a sync call on a pipe or a
+closed file returns success, and a disk write error those calls would report is hidden (docs/SERVICES.md). The data
+still reaches the disk, just not at once, so the price is a host restart: after any restart, clean or not, no pool
+phone that ran this way boots again, and `take` fails with a message naming its pool and the command that recreates
+it: `simyard pool rm <pool>`. That removes the pool's phones and its template (the next `take` builds them again)
+and refuses while any phone of the pool runs. The template always syncs. The switch takes effect at a phone's next
+boot.
+
 A phone that is free in its pool takes no CPU. With simyard's patches (`simyard setup patches`) it is frozen 20
 seconds after its release, and the next `take` thaws it with its memory and clocks as they were. A phone you
 hold is not frozen: its apps, timers and downloads run on between your commands, as on Apple's simulator.
