@@ -536,3 +536,111 @@ Same VM and home. installd logs "Reboot detected" when it starts and its own tim
 - Not tested: whether the scan is slow for the same reason as the boot (the FUSE stack above). 285 lookups at
   the idle-host cost are 0.04 s, so the scan itself is not the cost; what installd waits for between them is
   not known.
+
+### Launch: dyld's image lookups in the translator (patches 0044, 0045)
+
+Same lab VM, iPhone 17 Pro, iOS 27.3 beta 2, cold launches of `examples/Counter` (terminate, wait, `simyard launch`).
+"App CPU" is the app process's user plus system time 20 s after the launch started (`/proc/PID/stat`).
+
+Final measurement, the one the keep-or-close rule is applied to (2026-12-06 09:17 to 09:22 lab time, the final build
+3cfb316, in a quiet window: no other home started heavy work, load 1.9 to 3.8, disk pressure avg10 0.8 to 26%).
+Six pairs on one booted phone, stock and fixed translator alternating per launch. Both translation images were built
+the same way just before (`x86sim-aot update`, 5,239,948 and 5,239,946 blocks) and linked back into the cache
+before every launch. Every launch was checked to map the image of the translator that ran (`/proc/PID/maps` and the
+translator log's load line). The launch command and the first app frame are on one clock: the script stamps host
+monotonic time at the launch call and reads the phone's frame ring itself, stamping each new frame when it first
+sees it (no recorder). The first app frame is the first frame from which every later frame matches the settled app
+screen (mean difference under 2 grey levels on a 1/8 scale image).
+
+| Pair | Stock: first app frame (s) | Fixed: first app frame (s) | Stock `launch` (s) | Fixed `launch` (s) |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 25.90 | 12.82 | 26.56 | 13.47 |
+| 2 | 5.63 | 5.18 | 6.47 | 5.82 |
+| 3 | 5.81 | 5.15 | 6.90 | 7.66 |
+| 4 | 5.93 | 5.23 | 7.08 | 6.04 |
+| 5 | 5.79 | 5.37 | 6.59 | 6.28 |
+| 6 | 7.49 | 5.29 | 8.32 | 6.04 |
+| **Median** | **5.87** | **5.26** | **6.99** | **6.16** |
+
+- Command to first app frame: 10.4% shorter in the median, so the rule (at least 10%) is met, by 0.4 points. The
+  margin rests on pair 1, the first two launches after the boot's cache upkeep: without it the medians are 5.81 and
+  5.23 s, 9.98% shorter.
+- The frame ring's own publish time agreed with the script's stamp within 0.01 s in every launch.
+- Off switch on this build, one image for both settings: `X86SIM_A64_DYLD_CONTAINS=stats` logged "2049 walks,
+  1296017 loaders passed over, 2045 handed to dyld"; with `=0` (twice) nothing was logged, and both times the app
+  loaded the same `...068247.aot`, showed "Count: 0", a tap gave "Count: 1", and it stayed alive.
+- iOS 27.2's `dyld_sim` has another UUID (`d753cba8-f4ed-3813-b91c-c6f04918fcf4`), so both shortcuts are off there
+  and 27.2 runs x86Sim's stock path.
+
+The earlier runs below were scored from recordings, converting frame counts to seconds at an assumed 30 fps; they are
+kept for the record and are not what the rule was applied to.
+
+Earlier paired measurement (2026-12-06, before the review fixes, 6 pairs = 12 cold launches on one booted phone, stock `...060047.aot`
+and patched ThinLTO `...068147.aot` alternating per launch; SpringBoard booted with the patched translator; every
+launch recorded at 30 fps and scored with `animation()` from `scripts/fidelity-compare.ts`):
+
+| Pair | Stock frames (s) | Patched frames (s) | Stock `launch` (s) | Patched `launch` (s) | Stock CPU (s) | Patched CPU (s) | Load (stock / patched) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 148 (4.93) | 113 (3.77) | 10.47 | 7.45 | 8.54 | 7.60 | 11.26 / 9.25 |
+| 2 | 223 (7.43) | 109 (3.63) | 15.06 | 7.96 | 11.66 | 7.86 | 9.35 / 7.84 |
+| 3 | 139 (4.63) | 112 (3.73) | 8.48 | 7.00 | 8.99 | 7.39 | 8.20 / 7.46 |
+| 4 | 137 (4.57) | 131 (4.37) | 8.11 | 7.27 | 8.61 | 7.36 | 5.52 / 4.43 |
+| 5 | 138 (4.60) | 111 (3.70) | 8.18 | 7.31 | 8.57 | 7.78 | 5.41 / 5.96 |
+| 6 | 137 (4.57) | 123 (4.10) | 8.59 | 7.62 | 9.35 | 8.13 | 6.64 / 5.13 |
+| **Median** | **138.5 (4.62)** | **112.5 (3.75)** | **8.54** | **7.38** | **8.80** | **7.69** | |
+
+Patched improved every pair on all three metrics: median time to settled app frame dropped 18.8% (4.62 s to 3.75 s;
+14.5% across quiet pairs 3 to 6 alone, 137.5 to 117.5 frames), median `launch` wall time dropped 13.5%, and median
+app CPU dropped 12.6%.
+
+The rule for keeping these patches was a 10% faster first frame. Counted on screen, from the start of the launch
+animation to the settled app, it is 18.8% faster. Counted from the start of each recording, which begins about a
+second before the launch command, the settled frame comes 9% earlier (median frame 257 to 234); from the launch
+command that is about 10%. `launch` returning, which waits until the app's screen can be read, is 13.5% faster.
+
+After the review fixes (the `dyld_sim` UUID gate, the range cache cleared when dyld's image list changes, a safe off
+switch), the same paired run on the fixed build (2026-12-06, load 15 to 51, disk pressure 22 to 90%):
+
+- Patched app CPU 7.48 to 8.33 s in five launches (one more read 1.85 s at 20 s: that app was still starting),
+  the same as the build above (7.36 to 8.13 s). Its stock launches are not a comparison: x86Sim's cache upkeep,
+  90 s into the boot, deleted the stock image as unused, so they ran without one ("img none", 12.9 to 16.2 CPU
+  seconds). `X86SIM_AOT_AUTOUPDATE=0` does not stop that cleanup.
+- Off switch: `X86SIM_A64_DYLD_CONTAINS=0` for Counter only (the translator's per-program `a64-penv` file, which
+  does not change the cache key), with the image that holds the shortcut: 5 of 5 cold launches loaded that image,
+  showed "Count: 0", a tap gave "Count: 1", and the app stayed alive. With `=stats` instead, the same launch logged
+  "2049 walks, 1293781 loaders passed over, 2045 handed to dyld", which shows the setting reaches the app.
+- The UUID in the gate is the one in this runtime's `dyld_sim` (read from its `LC_UUID`).
+
+Earlier unpaired runs (five each):
+
+| Translator | Process exists (s) | `launch` returned (s) | App CPU (s) | Load | Disk pressure |
+| --- | --- | --- | --- | ---: | ---: |
+| Before (x86Sim's source, built here by `apply-patches.sh`) | 1.40 to 1.56 | 6.84 to 7.48 | 7.47 to 8.39, mean 7.95 | 3 to 4 | 0 to 7% |
+| Patches 0044 and 0045, no ThinLTO | 1.47 to 1.97 | 6.42 to 7.31 | 6.82 to 7.17, mean 7.02 | 14 to 23 | 43 to 62% |
+| Patches 0044 and 0045, ThinLTO | 1.48 to 2.60 | 6.55 to 7.99, one 10.81 | 6.82 to 7.27, mean 6.99 | 11 to 18 | 42 to 53% |
+
+Where it came from, in x86Sim's own profiler (share of the app's CPU in a launch, call stacks included):
+
+| | Before | After |
+| --- | ---: | ---: |
+| `dyld4::APIs::findImageMappedAt` | 14.8% | 1.9% |
+| `mach_o::UnsafeHeader::forEachLoadCommand` | 17.9% | 2.7% |
+| `-[NSBundle loadAndReturnError:]` (the accessibility bundles) | 29.8% | 18.1% |
+
+- 0044: `findImageMappedAt` (behind `dladdr`, `class_getImageName`, `NSBundle bundleForClass:`) walks every loaded
+  image and asks each whether it holds the address; each answer walks that image's load commands through two
+  blocks. An app has about 1300 images. The walk now runs natively and hands the guest only the images whose
+  segments can hold the address.
+- 0045: x86Sim already replaces the install-name lookup in `JustInTimeLoader::matchesPath`, but iOS 27.3 beta 2
+  changed the call sequence there, so it logged "call not found; not patched" in every process. The patch adds
+  the new sequence (one match in that `dyld_sim`); the log line is gone.
+- Both patches gate on the verified `LC_UUID` of iOS 27.3 beta 2's `dyld_sim` (`e28b7dfd-1ae5-320e-976b-de2c365b716b`),
+  so any other runtime takes the stock x86Sim path.
+- Cost: the translator is built from source (clang, lld for ThinLTO, ninja; about 8 minutes at two jobs on top of
+  the launcher build), and the first use rebuilds the whole translation image because translated code changed:
+  311 s on the lab (1148 chunks, 16 busy cores).
+- The launch animation did not get near Apple's 13 frames: 109 to 131 frames (paired quiet lab) against Apple's 13.
+  What is left is spread thin: with accessibility loading taken out an app start is 3.4 to 3.9 CPU seconds with no
+  function above 4% and 13 to 18% in the translator itself.
+- Seen once in about 45 launches: x86Sim reported "died within 1.5 s of its launch" for an app that was alive (same
+  pid still running minutes later). Its 3 s watch reads `/proc`; not fixed here.
