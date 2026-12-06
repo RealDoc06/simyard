@@ -310,8 +310,14 @@ Doc's instruction on 2026-12-04: finish everything still open.
       Merged: #38, `release` trims the phone's system log store to its newest 64 MB per book (devbox's
       long-lived phone holds 839 MB there, about 130 MB with the cap, calculated). Nothing changes during
       a lease; noted in `docs/SERVICES.md`. Live on the lab: logs kept being written, `simyard logs`
-      worked, home screen complete. Next from the disk agent: re-clone on release, a template that already
-      holds the assets.
+      worked, home screen complete.
+      Merged: #41 (patch 0050), a template that kept running after its first boot can be cloned again
+      (the clone failed on a Photos search index and on widget timelines; lab: 204 s clone after 45 min).
+      Not adopted: a template that waits for Apple's assets (45 min wait, the clone still downloaded the
+      717 MB Siri asset itself), and re-clone on release (a full boot per release, and the phone has the
+      assets back within minutes). One last experiment before the assets idea is closed: does a phone
+      made from a phone that already holds the asset download it again? If yes, closed with a
+      "measured, not adopted" entry.
       For upstream: x86Sim's own `pool status` writes a predictable `.reflink-probe` file and follows a
       symlink there.
     - Asked Doc: phones on an XFS volume on devbox (one sudo loop mount) would save about 1.4 GB per phone.
