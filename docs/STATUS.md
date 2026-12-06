@@ -174,7 +174,12 @@ Doc's instruction on 2026-12-04: finish everything still open.
       all pass: a take against a stop fails cleanly and leaves no lease; a held phone was still untouched
       19 s past its lease's end; a paused thaw counted 12.43 of 12.50 s; a pool whose host died comes back
       with nothing frozen or held; cold live suite 54 of 54. A take now waits up to 30 s for SpringBoard
-      (was 10 s). Neon's branch was not used. PR #29 is being rebased meanwhile, code only.
+      (was 10 s). Neon's branch was not used.
+    - PR #29 (fc0e6ad) now contains #21's head and is green; its tap and screen-read numbers are still
+      from the old base and are re-measured with one script when the reviewer gives the phones back.
+    - Merged: PR #36, a take that finds a phone being reset after `pool up` waits for it instead of failing
+      with "No room" (found by the #21 race case; unit test, not yet run live). Known and left: when every
+      phone is leased, `pool up` still adds a clone, also for a lease whose holder has died.
     - Neon agents: speed and disk on the lab, devbox (PR #21, then #29) started after the third check.
       All three stopped on Neon's quota; back with the Fable agents (see Decisions).
     - **Boot without sync waits: PR #35 (patch 0046), verified, in review by GPT Sol.** Neon's finding
