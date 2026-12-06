@@ -61,7 +61,7 @@ How it stays safe:
   to 16 minutes apart, also across a restart of the phone.
 - A `take` hands out a phone that runs and answers, or fails. Until it is done the lease belongs to the taking
   process itself, so the pool frees it at once if that process dies. Its last step holds the phone, waits until
-  SpringBoard and input answer (10 s, or 30 s after a thaw), and then, still holding it and under the pool's
+  SpringBoard and input answer (up to 30 s), and then, still holding it and under the pool's
   lock, checks that the phone is the same boot and that the lease is still its own. A stop removes the phone's
   scope note before anything else, so a take never commits a phone whose stop has begun. A take that fails
   there gives back its own lease and nothing else; it resets and restarts nothing (a phone that hangs is

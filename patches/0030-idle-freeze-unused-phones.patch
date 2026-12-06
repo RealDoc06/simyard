@@ -22,7 +22,7 @@ and the time spent frozen is recorded in one write for the translator.
  tools/launcher/core/src/bin/x86sim.rs         |   5 +
  tools/launcher/core/src/boot/container.rs     |   3 +
  tools/launcher/core/src/boot/mod.rs           |   6 +-
- tools/launcher/core/src/idle.rs               | 879 ++++++++++++++++++
+ tools/launcher/core/src/idle.rs               | 876 ++++++++++++++++++
  tools/launcher/core/src/instance.rs           |  38 +-
  tools/launcher/core/src/key.rs                |   7 +
  tools/launcher/core/src/lib.rs                |   2 +
@@ -31,7 +31,7 @@ and the time spent frozen is recorded in one write for the translator.
  tools/launcher/core/src/ring.rs               |  16 +-
  tools/launcher/core/src/services/jetsam.rs    |  33 +-
  tools/launcher/core/src/services/prefetch.rs  |  82 +-
- 17 files changed, 1255 insertions(+), 54 deletions(-)
+ 17 files changed, 1252 insertions(+), 54 deletions(-)
  create mode 100644 tools/launcher/core/src/bin/ctl_parts/idle.rs
  create mode 100644 tools/launcher/core/src/idle.rs
 
@@ -219,10 +219,10 @@ index 66267db..88b91e2 100644
          }
 diff --git a/tools/launcher/core/src/idle.rs b/tools/launcher/core/src/idle.rs
 new file mode 100644
-index 0000000..669a350
+index 0000000..9a1bfb6
 --- /dev/null
 +++ b/tools/launcher/core/src/idle.rs
-@@ -0,0 +1,879 @@
+@@ -0,0 +1,876 @@
 +//! A phone nobody uses takes no CPU (X86SIM_IDLE_FREEZE; unset or 0: off).
 +//!
 +//! A running phone costs 10-50% of a core at its home screen (run loops, display links, daemons' timers) whether or
@@ -734,12 +734,9 @@ index 0000000..669a350
 +    std::fs::metadata(thawed_file(state_dir)).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|e| e < SLOW_AFTER_THAW))
 +}
 +
-+/// How long a phone that was not frozen may take to answer [`await_answer`] (liveness.rs calls it hung after that)
-+const ANSWER_WITHIN: Duration = Duration::from_secs(10);
-+
 +/// Waits until the phone answers (its shell and its input): for whoever hands it on as ready (the pool's take). An
-+/// error when it does not within ANSWER_WITHIN, or within SLOW_AFTER_THAW of its thaw when it was just thawed (its
-+/// first answers can be late for seconds).
++/// error when it does not within SLOW_AFTER_THAW, thawed or not: on a loaded host a phone shortly after its boot or
++/// its reset missed its shell probes for over 10 s too, and then answered.
 +pub fn await_answer(inst: &Instance) -> anyhow::Result<()> {
 +    let (mut mon, t0) = (instance::Monitor::default(), Instant::now());
 +    // as the pool's `ready`: a phone without input by design counts, and so does a shell nobody has probed yet,
@@ -754,7 +751,7 @@ index 0000000..669a350
 +            return Ok(());
 +        }
 +        anyhow::ensure!(up(inst), "{} was stopped", inst.name);
-+        anyhow::ensure!(just_thawed(&inst.state_dir) || t0.elapsed() < ANSWER_WITHIN, "{} does not answer (SpringBoard or its input)", inst.name);
++        anyhow::ensure!(t0.elapsed() < SLOW_AFTER_THAW, "{} does not answer (SpringBoard or its input)", inst.name);
 +        std::thread::sleep(Duration::from_millis(500));
 +    }
 +}

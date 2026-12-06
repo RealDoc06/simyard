@@ -39,8 +39,9 @@ shift 2
 cd "$(dirname "$0")/.."
 mkdir -p "$out/www"
 port=${THAW_PROOF_PORT:-18765}
+# An x86Sim tool (x86sim, aot, ctl) with simyard's environment; its output streams (a hold's `ready` line)
 x86() {
-    node --input-type=module -e 'import {run} from "./src/x86sim.ts";process.stdout.write(await run(process.argv[1],process.argv.slice(2)))' -- "$@"
+    node --input-type=module -e 'import {spawnSync} from "node:child_process"; import {resolveToolCommand} from "./src/x86sim.ts"; const t = resolveToolCommand(process.argv[1], process.argv.slice(2)); process.exitCode = spawnSync(t.command, t.args, {env: t.env, stdio: "inherit"}).status ?? 1' -- "$@"
 }
 failed=0
 ok() { echo "PASS $*"; }
