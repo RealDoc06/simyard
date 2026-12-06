@@ -353,6 +353,10 @@ Doc's instruction on 2026-12-04: finish everything still open.
       (clang and the SDK from `setup xcode`, the bundle's own LLD). Decision: a small shim build step
       in `apply-patches.sh` as its own PR; without the toolchain the shim patches are skipped with a
       clear line and everything else applies as today.
+      Merged: PR #43, the shim build step (`host/simax` for now). Proved: built on devbox, installed
+      and reverted byte for byte; a phone on the lab booted on the Linux-built library; the skip path
+      without a toolchain. I fixed one bug before merging (a shim that failed to compile was not
+      noticed). CI has no toolchain, so shim patches are not compiled there.
       For upstream: x86Sim's own `pool status` writes a predictable `.reflink-probe` file and follows a
       symlink there.
     - Asked Doc: phones on an XFS volume on devbox (one sudo loop mount) would save about 1.4 GB per phone.
