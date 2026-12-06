@@ -528,9 +528,24 @@ Same VM and home. installd logs "Reboot detected" when it starts and its own tim
   a shorter one (104 lines, 32 s) and the next install still paid in full, and a bundle without an executable is
   refused by x86Sim before installd sees it. Doing it at pool boot would need a real app installed and removed
   on every phone, which either shows an icon for a moment or adds the same seconds to the boot.
-- Not tested: whether the scan is slow for the same reason as the boot (the FUSE stack above). 285 lookups at
-  the idle-host cost are 0.04 s, so the scan itself is not the cost; what installd waits for between them is
-  not known.
+- With patch 0046 (see below) the first install after a boot took 21 to 52 s (median 34 s, five boots, load 13
+  to 43) against 58 to 331 s with real syncs (median 93 s). Its placeholder preflight still took 6.8 to 30.7 s,
+  the same as with real syncs (6.7 to 162.9 s, the long one at load 48). So the preflight is not sync-bound.
+- What the preflight does (`strace` of installd during the first install after an elided boot, 2026-12-06, load
+  31 to 34; tracing stretched the preflight to 159 s): one thread made 237,000 system calls, 20,784 of them on
+  an `Info.plist` path, in 13,256 framework and 1,190 app paths. It reads the Info.plist of every built-in
+  bundle of the runtime, with several calls per file through Darling (`openat`, `openat2`, a `readlink` of
+  `/proc/self/fd`, `getxattr`). The "Info.plist missing" lines are the few bundles without one. The other
+  threads only sleep on 3, 5 and 10 s timers.
+- installd starts at boot ("Reboot detected" at 06:25:24, the install at 06:26) and, with patch 0042, stays up,
+  so the walk happens once per boot, at the first install.
+- Two leads, not tested:
+  - The runtime is mounted with `fuse-overlayfs`'s default cache timeout (1 s), so most of these lookups go to the
+    FUSE daemon. Through the stack a lookup took 4 us when cached and 147 to 237 us when not, and 237,000 calls at
+    100 us is about 24 s. A long timeout on the read-only lower layer (the Gemini agent mounted it with
+    `timeout=86400` in its run) could take most of that away.
+  - The walk could run at pool boot, before a phone is handed out, by installing and removing a tiny app. That
+    helps warm pools only, and the icon would exist for a moment on a phone nobody has yet.
 
 ### Boot without waiting for sync calls (patch 0046)
 
