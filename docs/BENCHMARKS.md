@@ -478,7 +478,8 @@ After review (same day):
 devbox, iPhone 17 Pro, iOS 27.3 beta 2 (24C5049d), default phone (widgets and live wallpaper on), patches `0030`
 and `0031` installed with `simyard setup patches`. CPU is the phone's whole scope (`cpu.stat` of
 `x86sim-<pid>.scope`: every guest process and the phone's host helpers) as a share of one core, in 30 s windows.
-"Awake" is the same phone held awake with `x86sim-ctl idle hold`, so before and after come from one boot. How it
+"Awake" is the same phone held awake with `x86sim-ctl idle hold`, so before and after come from one boot, except in
+the first row, whose awake value is the round 2 baseline on a lean phone. How it
 works and what a freeze changes: `docs/SERVICES.md`.
 
 By default only a phone that is free in its pool is frozen. A phone someone holds stays awake, so by default its
