@@ -263,6 +263,10 @@ Doc's instruction on 2026-12-04: finish everything still open.
       at start; #32 the path checks must run before any change, and cover linked `runtimes` and `data/var`
       folders; #33 a failed clean-up of the probe fails the whole status command. Back with the disk
       agent; then I read the diffs and merge the stack, no further review round.
+      **Merged 2026-12-06: #23, #32, #33.** The last fixes were one commit each; I read them and merged.
+      Main: typecheck, lint, 56 tests. `setup status` on devbox now shows "each new phone is a full copy".
+      In numbers: a runtime install needs 8.9 GB of extra disk at its peak instead of about 17.9 GB;
+      `runtime rm` leaves 2.0 GB instead of 14.05 GB and refuses while a phone is leased.
       For upstream: x86Sim's own `pool status` writes a predictable `.reflink-probe` file and follows a
       symlink there.
     - Asked Doc: phones on an XFS volume on devbox (one sudo loop mount) would save about 1.4 GB per phone.
