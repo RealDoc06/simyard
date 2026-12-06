@@ -658,6 +658,29 @@ Where the rest of a boot goes on this VM (0.5 s samples of every process of the 
   the two daemons sampled, or a boot on an extracted runtime on the same VM. devbox measured 52 to 190 s for the
   same take with an extracted runtime on an SSD.
 
+### Launch: dyld's image lookup in the translator (measured, not adopted)
+
+PR #30 made the translator run dyld_sim's image lookup (`findImageMappedAt`, the loop over every loaded image)
+as one native walk for iOS 27.3 beta 2 (24C5049d) only, under a new code key. Rule set before the rerun: keep it
+only if the median from the launch command to the first app frame is at least 10% shorter over all 12 pairs and
+over the warm pairs. A pair is cold when it is the first after the boot or after x86Sim's cache upkeep.
+
+2026-12-06, lab VM, `~/sy/b`, one quiet window (16:20 to 16:28), load 3.3 to 8.3, disk pressure 0.2 to 32%. 12
+pairs of cold launches of Counter, the side going first alternating, both translation images pinned and checked
+per run (the translator log loaded the pinned header's block count in all 24 runs: stock 5,239,948, fixed
+5,337,300).
+
+| | Stock (s) | Fixed (s) | Shorter |
+| --- | ---: | ---: | ---: |
+| Median over the 11 warm pairs | 6.17 | 5.65 | 8.4% |
+| Median over all 12 pairs | 6.18 | 5.66 | 8.5% |
+
+Pair 1 (cold) caught only two frames on the stock side, so its first app frame is not known; its launch command
+took 25.75 s, and any value above 6.21 s leaves the median as shown. Below 10% on both, so it was not adopted. Its
+cost would have been: `simyard setup patches` 861 s with the translator build against 341 s for the launcher
+alone, and a retranslation of the runtime under the new key (351 s at load 9 to 11, a second 1.57 GB image beside
+the old one until x86Sim's upkeep removes it), for one runtime build.
+
 ### First install after a boot
 
 Same VM and home. installd logs "Reboot detected" when it starts and its own timing for every install
