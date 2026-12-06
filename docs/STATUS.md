@@ -213,6 +213,11 @@ Doc's instruction on 2026-12-04: finish everything still open.
       Fixes and final timing pushed (1fa04a0), last check by GPT Sol running. Six pairs in a quiet window,
       the right image mapped in every run: launch command to first app frame 5.87 s stock against 5.26 s,
       10.4% shorter in the median. On the line: without the cold first pair it is 9.98%.
+      Last check (GPT Sol): the code passes (installer survived 480 fault cases, image key, stamp). The
+      number does not hold yet: the fixed runs used another image than the prepared one, and six pairs
+      cannot tell 10.4% from 9%. One rerun: 12 pairs, images pinned; kept only if the gain is at least 10%
+      over all pairs and over the warm pairs, otherwise closed. Cost to state either way: the gain is tied
+      to one runtime build (24C5049d); every new build needs the shortcut re-derived by hand.
     - **Disk: #23, #32, #33 ready, in review by GPT Sol.** The disk agent checked Neon's rebase (same
       commits, plus sound edits to `scripts/runtime.sh`) and re-ran its claims with logs: installing a
       second runtime 6 min 23 s and +8.27 GB; `runtime rm` of it while a phone of the other runtime booted
