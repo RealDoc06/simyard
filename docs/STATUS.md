@@ -8,7 +8,7 @@ my own VM 122 again (it does not start on boot). Nothing pushed was lost; phones
 running were. The Musicah emulator did not come back after the restart, so devbox has memory for a phone
 again and the PR #21 proofs run there (the lab stays the fallback).
 
-**devbox free disk is 9.6 GB and falling through other projects (floor: 8 GB).** simyard has about 2 GB of
+**devbox free disk is 10.6 GB and was falling through other projects (floor: 8 GB).** simyard has about 2 GB of
 its own left to give. Under the floor simyard stops on devbox.
 
 
@@ -193,10 +193,20 @@ Doc's instruction on 2026-12-04: finish everything still open.
       CodeRabbit's quick ones (an absurd idle setting panics, the setting file is not written atomically,
       a deleted paired watch counts as a hold, an unconfirmed freeze is reported as frozen, a take retries
       the same phone); four narrow ones are answered and listed as known limits.
-    - PR #29 (fc0e6ad) now contains #21's head and is green; its tap and screen-read numbers are still
-      from the old base and are re-measured with one script when the reviewer gives the phones back.
+    - PR #29 (dd900cd, main merged), reviewed by GPT Sol, fixes in progress. Measured again on devbox with its patch set
+      installed: tap through MCP 1.53 to 1.64 s (was 2.48 s), screen read 0.53 to 0.60 s (was 1.33 s);
+      typing after a fresh boot works (tap on Settings' search field 10.4 s with the keyboard up, `type`
+      2.8 s); cold live suite 61 of 61 in 349 s.
+      Review (GPT Sol): merge after small fixes. A busy app's reply counts as an answer, so the tap can
+      still return before the keyboard; any focused field ends the wait, so a tap on field B can return
+      while A has the focus and `type` writes into A; the wait limits can stretch; `--sample` has no upper
+      bound. Back with the author; I read the fix and merge.
+    - PR #39 (follow-up to #21, open): CodeRabbit's quick fixes and the known limits in SERVICES.md. A
+      second batch of 13 threads goes in too: quick ones fixed, the two harder ones only if a few lines,
+      else known limits. Live proof (`no-lock`, `taker`, `unreset`) still owed.
     - Merged: PR #36, a take that finds a phone being reset after `pool up` waits for it instead of failing
-      with "No room" (found by the #21 race case; unit test, not yet run live). Known and left: when every
+      with "No room" (found by the #21 race case; unit test; live on devbox: the take booted the stopped
+      phone and handed it out after 133 s, no new clone). Known and left: when every
       phone is leased, `pool up` still adds a clone, also for a lease whose holder has died.
     - Neon agents: speed and disk on the lab, devbox (PR #21, then #29) started after the third check.
       All three stopped on Neon's quota; back with the Fable agents (see Decisions).
@@ -230,6 +240,16 @@ Doc's instruction on 2026-12-04: finish everything still open.
       clear the marker of a running phone, and a late copy can write into the replacement. So: no automatic
       repair. A phone with a stale marker refuses to boot and names the command that recreates the pool;
       only deleting the pool removes a marker. The author is cutting it down to that.
+      Fallback pushed (3b78b4d, main merged), narrow check by GPT Sol running. New: `simyard pool rm POOL`
+      (refuses while a phone of the pool runs or starts; removes the template too; the next take rebuilds
+      the pool). Lab, plain pool: a stale phone refuses to start and names `simyard pool rm <pool>`; rm
+      leaves no marker, folder or state; the next take works. Known: the first take on a stale pool adds
+      one member before it fails. Timing pairs on the final build: 4 of 5 done.
+      Narrow check (GPT Sol, 3b78b4d): do not merge. `pool rm` matches phones by display name, so a
+      renamed running phone can be deleted, and it follows a linked `var` folder out of the home; a
+      delete that fails half way can strand a stale phone on retry; the gate lets a dangling marker link
+      through and a saved and restored clone loses its marker; patch 0046 no longer applies on main (idle
+      freeze). All bounded, so one fix pass on exactly these, then one last narrow re-check.
     - First install after a boot, what is left with #35: 21 to 52 s. installd reads the Info.plist of every
       built-in framework and app once per boot (237,000 file calls, 7 to 31 s). Leads, untested: the
       runtime mount's 1 s lookup cache; a tiny warm-up install at pool boot.
@@ -289,7 +309,7 @@ Doc's instruction on 2026-12-04: finish everything still open.
       symlink there.
     - Asked Doc: phones on an XFS volume on devbox (one sudo loop mount) would save about 1.4 GB per phone.
   - PR #29 (actions, stacked on #21): a tap through MCP 1.5 to 1.6 s against 2.5 s, a screen read 0.5 s
-    against 1.3 s. Not reviewed yet; waits for #21.
+    against 1.3 s. In review, see above.
   - **Merged 2026-12-05: PR #26 (install without translating the app) and #28 (take waits out a reset).**
     GPT Sol reviewed them live on the lab: install plus two launches 72 to 111 s in total against 319 to 672 s
     before, and apps use no more CPU or memory. Its findings were fixed first: a plain install now removes the
