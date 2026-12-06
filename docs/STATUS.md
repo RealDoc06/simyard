@@ -184,6 +184,15 @@ Doc's instruction on 2026-12-04: finish everything still open.
       a restart overlapping a take can be committed on the old boot's answer. The reviewer could not drive
       the screens, so the author checks a recording across a lease's end and a launch recording. Then I
       read the fix diff and merge.
+    - **Merged 2026-12-06: PR #21, a phone free in its pool takes no CPU.** The four fixes each have a
+      live case on devbox (the restart fallback removes the last holder's apps; no lock, no hold; a phone
+      without a scope is taken and never frozen; a take on a restarted phone fails plainly). A recording
+      across a lease's end: 1,494 frames in 49.77 s, longest gap 0.033 s, phone not reset. An app launch
+      on a held phone: 569 frames in 18.93 s, no stall (main earlier: 576 in 19.17 s, not recorded again).
+      Cold live suite 54 of 54. I read the fix commit and merged, no fifth review round. Follow-up PR for
+      CodeRabbit's quick ones (an absurd idle setting panics, the setting file is not written atomically,
+      a deleted paired watch counts as a hold, an unconfirmed freeze is reported as frozen, a take retries
+      the same phone); four narrow ones are answered and listed as known limits.
     - PR #29 (fc0e6ad) now contains #21's head and is green; its tap and screen-read numbers are still
       from the old base and are re-measured with one script when the reviewer gives the phones back.
     - Merged: PR #36, a take that finds a phone being reset after `pool up` waits for it instead of failing
