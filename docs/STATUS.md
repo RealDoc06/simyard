@@ -166,6 +166,38 @@ Doc's instruction on 2026-12-04: finish everything still open.
       a thaw. Decision: three rounds each found new races in newly added code, so the next round makes it
       correct by removing what is not needed (the watcher's lease clean-up, the automatic restart, maybe
       the frozen-time clock) rather than adding guards.
+    - **PR #21 at 68a998e, fourth check by GPT Sol running live on devbox** (second try: the first
+      session was stopped by the provider's own content filter after confirming the installed set and the
+      removals; the brief is reworded). The author fixed by removing:
+      the watcher no longer cleans up leases (it only freezes and thaws), no automatic restart after a
+      timed-out take, the reset worker starts no watcher. Kept: the frozen-time clock. Its proofs on devbox
+      all pass: a take against a stop fails cleanly and leaves no lease; a held phone was still untouched
+      19 s past its lease's end; a paused thaw counted 12.43 of 12.50 s; a pool whose host died comes back
+      with nothing frozen or held; cold live suite 54 of 54. A take now waits up to 30 s for SpringBoard
+      (was 10 s). Neon's branch was not used.
+    - **PR #21, fourth check (GPT Sol, live on devbox): merge after small fixes.** Shown live: a free,
+      reset phone used 0 CPU over 65 s; the first take after the thaw took 1.2 s; 66.666 s counted against
+      66.673 s frozen; the third check's findings 1 to 6 closed; with SpringBoard gone a take fails after
+      31 s and leaves no lease. Left, four small fixes: an `apps` reset that falls back to a restart skips
+      the uninstall and still marks the phone reset (the last holder's apps could reach the next lease);
+      `hold` can succeed without its lock; a phone booted without a scope (`X86SIM_IO_MAX=0`) is rejected;
+      a restart overlapping a take can be committed on the old boot's answer. The reviewer could not drive
+      the screens, so the author checks a recording across a lease's end and a launch recording. Then I
+      read the fix diff and merge.
+    - **Merged 2026-12-06: PR #21, a phone free in its pool takes no CPU.** The four fixes each have a
+      live case on devbox (the restart fallback removes the last holder's apps; no lock, no hold; a phone
+      without a scope is taken and never frozen; a take on a restarted phone fails plainly). A recording
+      across a lease's end: 1,494 frames in 49.77 s, longest gap 0.033 s, phone not reset. An app launch
+      on a held phone: 569 frames in 18.93 s, no stall (main earlier: 576 in 19.17 s, not recorded again).
+      Cold live suite 54 of 54. I read the fix commit and merged, no fifth review round. Follow-up PR for
+      CodeRabbit's quick ones (an absurd idle setting panics, the setting file is not written atomically,
+      a deleted paired watch counts as a hold, an unconfirmed freeze is reported as frozen, a take retries
+      the same phone); four narrow ones are answered and listed as known limits.
+    - PR #29 (fc0e6ad) now contains #21's head and is green; its tap and screen-read numbers are still
+      from the old base and are re-measured with one script when the reviewer gives the phones back.
+    - Merged: PR #36, a take that finds a phone being reset after `pool up` waits for it instead of failing
+      with "No room" (found by the #21 race case; unit test, not yet run live). Known and left: when every
+      phone is leased, `pool up` still adds a clone, also for a lease whose holder has died.
     - Neon agents: speed and disk on the lab, devbox (PR #21, then #29) started after the third check.
       All three stopped on Neon's quota; back with the Fable agents (see Decisions).
     - **Boot without sync waits: PR #35 (patch 0046), verified, in review by GPT Sol.** Neon's finding
@@ -230,6 +262,31 @@ Doc's instruction on 2026-12-04: finish everything still open.
       an empty `SIMYARD_HOME`), #33 merge after fixes (the probe file can overwrite a file through a
       symlink; wording). Back with the disk agent, fixes before new savings, then two live runs and a
       re-check.
+      Fixes pushed (#23 831994d, #32 09c170c, #33 6b1b3e3), both live runs pass on the lab, re-check by
+      GPT Sol running. #23: an install stopped at 2.1 GB leaves no writer behind; the retry clears the
+      staging and the image matches the old installer's byte for byte. #32: `runtime rm` refuses and names
+      a leased phone, waits for a take in flight and then refuses, and a removal interrupted half way
+      finishes on retry without touching the other runtime or other homes.
+      Re-check (GPT Sol): most findings closed. Left, all small: #23 a cancel in the first moment of an
+      install does not stop the writer (nothing is corrupted), and Node 24.0 and 24.1 are still accepted
+      at start; #32 the path checks must run before any change, and cover linked `runtimes` and `data/var`
+      folders; #33 a failed clean-up of the probe fails the whole status command. Back with the disk
+      agent; then I read the diffs and merge the stack, no further review round.
+      **Merged 2026-12-06: #23, #32, #33.** The last fixes were one commit each; I read them and merged.
+      Main: typecheck, lint, 56 tests. `setup status` on devbox now shows "each new phone is a full copy".
+      In numbers: a runtime install needs 8.9 GB of extra disk at its peak instead of about 17.9 GB;
+      `runtime rm` leaves 2.0 GB instead of 14.05 GB and refuses while a phone is leased.
+      Merged: #37 (numbers only). With phones on XFS a new phone costs 2 to 7 MB at take; an hour later it
+      owns about 1.1 GB, of which 690 MB are assets iOS downloads itself and 112 MB system logs (about
+      2 MB a minute on an idle phone). First boot of a fresh phone on the lab: about 233 s on XFS against
+      413 to 424 s on ext4, cause not established.
+      Merged: #38, `release` trims the phone's system log store to its newest 64 MB per book (devbox's
+      long-lived phone holds 839 MB there, about 130 MB with the cap, calculated). Nothing changes during
+      a lease; noted in `docs/SERVICES.md`. Live on the lab: logs kept being written, `simyard logs`
+      worked, home screen complete. Next from the disk agent: re-clone on release, a template that already
+      holds the assets.
+      For upstream: x86Sim's own `pool status` writes a predictable `.reflink-probe` file and follows a
+      symlink there.
     - Asked Doc: phones on an XFS volume on devbox (one sudo loop mount) would save about 1.4 GB per phone.
   - PR #29 (actions, stacked on #21): a tap through MCP 1.5 to 1.6 s against 2.5 s, a screen read 0.5 s
     against 1.3 s. Not reviewed yet; waits for #21.

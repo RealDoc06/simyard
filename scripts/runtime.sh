@@ -9,7 +9,11 @@ fail() { echo "runtime: $*" >&2; exit 1; }
 action=$1 build=$2
 case $action in install|mount|unmount|rm) ;; *) usage ;; esac
 
-base=${SIMYARD_HOME:-$HOME/.local/share/simyard}
+# simyard passes its home resolved; unset means the default, as there. Empty or relative is refused: it would
+# name a different folder here than in the caller.
+base=${SIMYARD_HOME-$HOME/.local/share/simyard}
+[[ $base == /* ]] || fail "SIMYARD_HOME must be an absolute path (it is '$base')"
+base=$(realpath -m -- "$base")
 x86sim=$base/x86sim
 scripts=$(dirname "$(realpath "$0")")
 x86sim_version=$(jq -er '.x86sim.release | ltrimstr("v")' "$scripts/../upstream.json")
@@ -23,6 +27,14 @@ store=$X86SIM_DATA/runtimes
 staging=$store/.install-$build
 guard=$scripts/disk-guard.sh
 catalogue=https://devimages-cdn.apple.com/downloads/xcode/simulators/index2.dvtdownloadableindex
+
+# rm acts through these folders. Each must be itself, not a symbolic link or behind one, before anything changes:
+# a linked one would hand another home's runtime, mounts or holders to the removal.
+if [[ $action == rm ]]; then
+    for dir in "$x86sim" "$X86SIM_DATA" "$store" "$X86SIM_CACHE" "$X86SIM_CACHE/simyard-userns" "$TMPDIR"; do
+        [[ $(realpath -m -- "$dir") == "$dir" ]] || fail "refusing to remove through $dir: it is a symbolic link or behind one"
+    done
+fi
 
 mkdir -p "$TMPDIR" "$store"
 # Serialize runtime changes on this filesystem, including their disk-space checks.
@@ -79,13 +91,28 @@ space_for() {
     printf '%d\n' "$writable"
 }
 
-make_dmg() {
-    if [[ -s $dmg ]]; then
-        rm -rf -- "$staging"
-        return
+# Apple's archive is never stored: the download, its decryption (src/aea.ts) and the unpacking run as one
+# pipeline, so an install needs room for the image inside (about the download's size) and nothing else.
+# A failed, interrupted or killed install leaves no staging. Its writers stop first (`writer`): they hold the
+# runtime lock as long as they run, and die with this script (pdeathsig), so a retry never meets one of them.
+writer=
+drop_staging() {
+    if [[ -n $writer ]]; then
+        kill -TERM "$writer" 2>/dev/null || true
+        wait "$writer" 2>/dev/null || true
     fi
+    rm -rf -- "$staging"
+}
+
+make_dmg() {
+    rm -rf -- "$staging"
+    if [[ -s $dmg ]]; then return; fi
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    trap drop_staging EXIT
     mkdir -p "$staging"
-    local query asset size have limit key url
+    local query asset size limit key url
     query=$(jq -nc --arg build "$build" --arg version "$version" '{
         AssetAudience: "02d8e57e-dd1c-4090-aa50-b4ed2aef0062",
         AssetType: "com.apple.MobileAsset.iOSSimulatorRuntime",
@@ -97,31 +124,21 @@ make_dmg() {
         jq -ce --arg build "$build" 'first(.Assets[] | select(.Build == $build))') ||
         fail "Apple GDMF returned no asset for $build"
     size=$(jq -er '._DownloadSize | select(type == "number" and . > 0 and floor == .)' <<< "$asset")
-    if [[ ! -f $staging/runtime.aa ]]; then
-        have=$(stat -c %s "$staging/runtime.aar" 2>/dev/null || echo 0)
-        (( have <= size )) || fail "staged download exceeds Apple's size for $build"
-        if (( have < size )); then
-            space_for "$((size - have + size))" > /dev/null
-            url=$(jq -er '.__BaseURL + .__RelativePath | select(startswith("https://"))' <<< "$asset")
-            printf 'Downloading iOS %s (%s), %s bytes.\n' "$version" "$build" "$size" >&2
-            time guarded curl -fsSL --retry 2 --max-filesize "$size" \
-                -C - -o "$staging/runtime.aar" "$url"
-        fi
-        [[ $(stat -c %s "$staging/runtime.aar") == "$size" ]] || fail "download size mismatch"
-        mkdir -p "$staging/decrypted"
-        rm -f -- "$staging/decrypted/runtime"
-        limit=$(space_for "$size")
-        key=$(jq -er '.ArchiveDecryptionKey' <<< "$asset")
-        time guarded prlimit --fsize="$limit:$limit" -- \
-            "$bin/ipsw" fw aea "$staging/runtime.aar" -b "$key" -o "$staging/decrypted"
-        [[ $(head -c 4 "$staging/decrypted/runtime") == AA01 ]] || fail "expected an Apple Archive"
-        mv -T -- "$staging/decrypted/runtime" "$staging/runtime.aa"
-    fi
-    rm -f -- "$staging/runtime.aar"
-    rm -rf -- "$staging/bundle"
+    url=$(jq -er '.__BaseURL + .__RelativePath | select(startswith("https://"))' <<< "$asset")
+    key=$(jq -er '.ArchiveDecryptionKey' <<< "$asset")
     limit=$(space_for "$size")
-    time guarded prlimit --fsize="$limit:$limit" -- \
-        "$app" x86sim runtime aa "$staging/runtime.aa" extract "$staging/bundle"
+    printf 'Downloading iOS %s (%s), %s bytes.\n' "$version" "$build" "$size" >&2
+    local started=$SECONDS
+    # Not `guarded`: the writers keep the lock's descriptor. The disk guard stops their process group on TERM.
+    # shellcheck disable=SC2016
+    AEA_KEY=$key setpriv --pdeathsig TERM -- "$guard" "$store" bash -o pipefail -c '
+        node "$1" "$2" "$3" |
+            prlimit --fsize="$4:$4" -- "$5" x86sim runtime aa /dev/stdin extract "$6"
+    ' runtime-install "$scripts/../src/aea.ts" "$url" "$size" "$limit" "$app" "$staging/bundle" &
+    writer=$!
+    wait "$writer"
+    writer=
+    printf 'Downloaded and unpacked in %d s.\n' $((SECONDS - started)) >&2
     local dmgs=("$staging"/bundle/AssetData/Restore/*.dmg)
     [[ ${#dmgs[@]} == 1 && -s ${dmgs[0]} ]] || fail "expected one runtime DMG"
     if [[ -d $runtime ]]; then
@@ -133,6 +150,7 @@ make_dmg() {
         mv -T -- "$staging/ready" "$runtime"
     fi
     rm -r -- "$staging"
+    trap - EXIT HUP INT TERM
     stat -c '%s %n' "$dmg"
 }
 
@@ -200,16 +218,53 @@ print(f"Verified {checked} symlinks, with {changed} repairs in the overlay.")
 ' "$runtime/extracted"
 }
 
+# Darling's namespace holders (scripts/userns/bin/darling keeps one per mounted runtime) have their own copy of
+# this runtime's mounts. That copy keeps the FUSE daemons alive and the image busy after the unmount below. With
+# the runtime's phones stopped nothing uses a holder, and Darling starts a new one when it needs one.
+stop_holders() {
+    local pidfile pid
+    for pidfile in "$X86SIM_CACHE"/simyard-userns/"${runtime##*/}"-*/userns-*.pid; do
+        pid=$(cat "$pidfile" 2>/dev/null) || continue
+        [[ $pid =~ ^[0-9]+$ && -r /proc/$pid/cmdline ]] || continue
+        [[ $(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null) == "sleep 2147483647 " ]] || continue
+        grep -qF " $runtime/" "/proc/$pid/mountinfo" 2>/dev/null || continue
+        kill "$pid" 2>/dev/null || true
+    done
+}
+
+# This runtime's apfs-fuse and fuse-overlayfs: their mount point is an argument of their own.
+stop_daemons() {
+    local pid
+    for pid in $(pgrep -x 'apfs-fuse|fuse-overlayfs' || true); do
+        if tr '\0' '\n' < "/proc/$pid/cmdline" 2>/dev/null | grep -qxF -e "$runtime/apfs" -e "$runtime/extracted"; then
+            kill "$pid" 2>/dev/null || true
+        fi
+    done
+}
+
 unmount_runtime() {
-    if mountpoint -q "$runtime/extracted"; then fusermount3 -u "$runtime/extracted"; fi
+    local attempt unmounted=0
+    stop_holders
+    if mountpoint -q "$runtime/extracted"; then
+        if ! fusermount3 -u "$runtime/extracted" 2>/dev/null; then
+            fusermount3 -u -z "$runtime/extracted"
+        fi
+    fi
     if mountpoint -q "$runtime/apfs"; then
         # The overlay daemon can hold the lower mount briefly after unmounting.
         for attempt in 1 2 3 4 5; do
-            if fusermount3 -u "$runtime/apfs" 2>/dev/null; then return; fi
+            if fusermount3 -u "$runtime/apfs" 2>/dev/null; then unmounted=1; break; fi
             sleep 1
         done
-        fusermount3 -u "$runtime/apfs"
+        if (( !unmounted )); then
+            # Still busy: a mount namespace made while this runtime was mounted (a phone or holder of another
+            # runtime) has its own copy of the overlay, which keeps the daemons and the image open. Detach here and
+            # stop this runtime's daemons; the copies elsewhere go dead, and nothing there uses them.
+            fusermount3 -u -z "$runtime/apfs"
+        fi
     fi
+    # Also when nothing is mounted any more: a removal stopped after its detach left them running.
+    stop_daemons
 }
 
 case $action in
@@ -223,5 +278,13 @@ case $action in
         printf '%s\n' "$runtime/RuntimeRoot"
         ;;
     unmount) unmount_runtime ;;
-    rm) unmount_runtime; rm -rf -- "$runtime" "$staging" ;;
+    rm)
+        # The folders above are checked; these are what rm acts through below them (the mounts, the holders).
+        doomed=("$runtime" "$staging" "$X86SIM_CACHE/simyard-userns/${runtime##*/}"-*)
+        for path in "${doomed[@]}"; do
+            [[ ! -L $path ]] || fail "refusing to remove through $path: it is a symbolic link"
+        done
+        unmount_runtime
+        rm -rf -- "${doomed[@]}"
+        ;;
 esac

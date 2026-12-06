@@ -36,7 +36,8 @@ Who is frozen (`X86SIM_IDLE_FREEZE`):
   it, as before these patches. A phone given back without a finished reset (x86Sim's
   `pool release --reset none`, or a reset that could not remove an app) counts as held, because what its last
   holder left may still run. simyard always releases with a reset (`take` and `release` pass no reset mode,
-  x86Sim's default is `apps`), so only a failed reset leaves such a phone.
+  x86Sim's default is `apps`), so only a failed reset leaves such a phone. An `apps` reset of a phone that does
+  not answer restarts it first and then removes the apps.
 - A phone someone holds is never frozen by default. Its apps, timers, downloads and notifications run on between
   commands as on Apple's simulator, and its idle CPU is what it was before these patches.
 - A number of seconds is the opt-in "the phone sleeps between actions": a held phone is frozen as well, after
@@ -60,16 +61,18 @@ How it stays safe:
   and fail otherwise. A freeze the kernel does not confirm within 5 s is taken back and tried again later, 30 s
   to 16 minutes apart, also across a restart of the phone.
 - A `take` hands out a phone that runs and answers, or fails. Until it is done the lease belongs to the taking
-  process itself, so the pool frees it at once if that process dies. Its last step holds the phone, waits until
-  SpringBoard and input answer (up to 30 s), and then, still holding it and under the pool's
-  lock, checks that the phone is the same boot and that the lease is still its own. A stop removes the phone's
+  process itself, so the pool frees it at once if that process dies. Its last step holds the phone, notes the
+  boot (its launchd's start), waits until SpringBoard and input answer (up to 30 s), and then, still holding it
+  and under the pool's lock, checks that the phone still runs, is that boot, and that the lease is still its own. A stop removes the phone's
   scope note before anything else, so a take never commits a phone whose stop has begun. A take that fails
   there gives back its own lease and nothing else; it resets and restarts nothing (a phone that hangs is
   restarted by the pool's own health check, as before).
 - No phone is reset under a live hold because its lease ran out or it looks hung. A command, a recording or a
   viewer that still holds the phone keeps the pool from resetting it; the lease lapses once the hold is gone.
   An explicit `release` resets at once, as before.
-- A hold of a phone that is not running fails; it never says `ready`.
+- A hold of a phone that is not running fails; it never says `ready`. So does a hold that cannot take the
+  phone's lock: without it the watcher could freeze the phone under the command.
+- A phone booted without a scope (`X86SIM_IO_MAX=0`, or no user systemd) works as before and is never frozen.
 - A process that dies in the middle leaves nothing wrong. The freeze is open in the clock's record from before
   the request until the kernel says the phone runs again, so the next thaw counts whatever a dead watcher or a
   dead command left uncounted. The count is repeated as the last thing before the thaw request, so a thaw that
@@ -142,3 +145,12 @@ does not start them.
 
 [Original service inventory](https://github.com/RealDoc06/simyard/pull/13),
 [x86Sim boot jobs](https://github.com/x86sim/x86sim/blob/v0.10.2/tools/launcher/core/src/boot/jobs.rs)
+
+## Trimmed between leases
+
+`simyard release` trims the released phone's os_log store (`/var/db/diagnostics`) to its newest 64 MB per book
+(`src/logstore.ts`). logd keeps running and keeps writing. Nothing changes during a lease. For the next holder,
+`log show` and OSLogStore inside the phone reach less far back into the time before its lease, which a released
+phone's reset is meant to put behind it anyway. `simyard logs` reads x86Sim's per-app files, not this store.
+Checked live on the lab by trimming to 1 MB per book under a running phone: logd went on writing, `simyard logs`
+worked, the home screen was complete.

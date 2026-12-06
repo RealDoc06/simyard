@@ -81,9 +81,14 @@ sleep $((minutes * 30))
 (( $(ticks) == ticks0 )) && ok "no timer tick while frozen" || bad "$(($(ticks) - ticks0)) ticks while frozen"
 
 start=$(date +%s%N)
+ticks1=$(ticks)
 bin/simyard screen --phone "$phone" > "$out/screen.txt" 2>&1 || bad "the screen read that thaws it: $(head -n 1 "$out/screen.txt")"
 echo "first screen read after the thaw: $((($(date +%s%N) - start) / 1000000)) ms"
 sleep 6
+# (from the thaw on: missed ticks replayed would show here, before the rate below settles)
+since_thaw=$(awk -v a="$(date +%s%N)" -v b="$start" 'BEGIN { print (a - b) / 1e9 }')
+r=$(($(ticks) - ticks1))
+awk -v r="$r" -v t="$since_thaw" 'BEGIN { exit !(r <= t + 2) }' && ok "no missed tick replayed ($r ticks in the $since_thaw s after the thaw)" || bad "$r ticks in the $since_thaw s after the thaw: missed ticks replayed"
 read -r wall1 _ up1 anim1 <<< "$(last_tick)"
 frozen=$(awk -v a="$(frozen_ns)" -v b="$f0" 'BEGIN { print (a - b) / 1e9 }')
 ran=$(awk -v a="$wall1" -v b="$wall0" -v f="$frozen" 'BEGIN { print a - b - f }')
@@ -94,7 +99,7 @@ within "$wall1" "$(date +%s.%N)" 3 && ok "wall clock is right" || bad "guest wal
 seen=$(ticks); sleep 10
 n=$(($(ticks) - seen))
 (( n >= 8 && n <= 12 )) && ok "timer runs at 1/s ($n ticks in 10 s)" || bad "timer: $n ticks in 10 s"
-[[ $(springboard) == "$sb0" ]] && ok "SpringBoard is the same process" || bad "SpringBoard restarted (pid $sb0 -> $(springboard))"
+[[ -n $sb0 && $(springboard) == "$sb0" ]] && ok "SpringBoard is the same process" || bad "SpringBoard restarted or not seen (pid ${sb0:-none} -> $(springboard))"
 bin/simyard screenshot --phone "$phone" --path "$out/after.png" > /dev/null 2>&1 || bad "no screenshot after the thaw"
 ssim=$(ffmpeg -hide_banner -i "$out/before.png" -i "$out/after.png" -lavfi ssim -f null - 2>&1 | sed -n 's/.*All:\([0-9.]*\).*/\1/p')
 within "${ssim:-0}" 1 0.03 && ok "screenshot shows the page it was frozen on (SSIM $ssim; the text lines differ)" || bad "screenshot SSIM ${ssim:-none}"

@@ -21,9 +21,12 @@ straight from Apple, Apple's license terms apply to them, and they are never red
 
 ## Install
 
-Needs x86-64 Linux with FUSE (`fusermount3`); tested on Debian 13. Also Node 24 or newer and pnpm. Disk: a
-runtime takes about 8 GB plus up to about 6 GB of translation cache, its download briefly needs about twice
-its size, and installs stop rather than leave less than 9 GB free. Xcode's SDK adds about 5 GB. Past the
+Needs x86-64 Linux with FUSE (`fusermount3`); tested on Debian 13. Also Node 24.2 or newer and pnpm. Disk: a
+runtime takes about 9 GB plus up to about 6 GB of translation cache. It is unpacked while it downloads, so
+an install needs no more room than the runtime itself, and installs stop rather than leave less than 9 GB
+free. Xcode's SDK adds about 5 GB. Each phone is cloned from a template: a full copy (0.5 to 1.5 GB) on ext4,
+about 0.1 GB where the phones are on XFS or btrfs (see [Phones that share blocks](#phones-that-share-blocks)).
+Past the
 system packages below, no sudo: everything goes under `SIMYARD_HOME` (default `~/.local/share/simyard`).
 
 On a fresh Debian 13, as an admin once:
@@ -53,10 +56,10 @@ running `setup` again is safe and quick.
 
 | Command | What it does |
 |---|---|
-| `simyard setup` | Downloads the pinned [x86Sim](https://github.com/x86sim/x86sim) release AppImage (about 290 MB) and checks it against the release's `SHA256SUMS`; builds apfs-fuse and unpacks fuse-overlayfs into `SIMYARD_HOME/tools` (`scripts/setup-tools.sh`; it names the system packages to ask an admin for if any are missing); installs the newest runtime; prints `setup status`. `setup x86sim` and `setup tools` run one step alone. |
+| `simyard setup` | Downloads the pinned [x86Sim](https://github.com/x86sim/x86sim) release AppImage (about 290 MB) and checks it against the release's `SHA256SUMS`; builds apfs-fuse and lzfse and unpacks fuse-overlayfs into `SIMYARD_HOME/tools` (`scripts/setup-tools.sh`; it names the system packages to ask an admin for if any are missing); installs the newest runtime; prints `setup status`. `setup x86sim` and `setup tools` run one step alone. |
 | `simyard setup status [--json]` | What is ready and what is missing, each with the command that fixes it: x86Sim, mount helpers, runtimes, Apple's simulator input parts, the Apple ID session, Swift, xtool, the iOS SDK, Swift Build. |
-| `simyard runtime install [BUILD\|VERSION\|latest]` | Downloads an iOS runtime from Apple (about 8 GB) and serves it from its read-only image (`scripts/runtime.sh`). `latest` is the newest Apple offers, betas included. The first `take` on a new runtime then needs about 12 minutes (code placement, ahead-of-time translation, first boot); later takes reuse that work. |
-| `simyard runtime rm BUILD` | Removes a runtime. Refused while a phone on it runs. |
+| `simyard runtime install [BUILD\|VERSION\|latest]` | Downloads an iOS runtime from Apple (about 9 GB), decrypting and unpacking it as it arrives, and serves it from its read-only image (`scripts/runtime.sh`). An interrupted install starts over. `latest` is the newest Apple offers, betas included. The first `take` on a new runtime then needs about 12 minutes (code placement, ahead-of-time translation, first boot); later takes reuse that work. |
+| `simyard runtime rm BUILD` | Removes a runtime, the pools of phones on it and the code translated for it (several GB). Refused while a phone on it runs or is leased, and when a folder it acts through is a symbolic link. |
 | `simyard setup toolchain` | Swift, xtool, rcodesign, ipsw and the rest of x86Sim's app toolchain, under `SIMYARD_HOME/toolchain`. `setup xcode` runs it first. |
 | `simyard setup xcode [VERSION]` | For a person at a terminal: asks for the Apple ID, the password (no echo) and the two-factor code, then downloads Xcode (default: the newest release matching the toolchain), checks Apple's signature, builds the iOS SDK, extracts Apple's simulator input parts and deletes the archive. Skipped when the SDK and input parts are in place and no VERSION is given. |
 
@@ -69,6 +72,29 @@ Notes on `setup xcode`:
   two-factor code are then read from stdin.
 - xtool's own Apple sign-in is skipped on purpose. It goes through a third-party "anisette" service and is only
   needed for real iPhones, which simyard does not use.
+
+### Phones that share blocks
+
+x86Sim clones a phone from its pool's template. On a file system with reflinks (XFS, btrfs) the clone shares the
+template's blocks and only what the phone changes takes space; on ext4 every phone is a full copy.
+`simyard setup status` says which one applies to new phones in its `phones` row. Nothing else changes: same phones, same files.
+
+On an ext4 machine an admin can give the phones an XFS volume kept in a file. Only phones cloned after that
+share blocks. Stop all phones first. The mount hides the phones already in that folder, and they keep their disk
+space underneath; to free it remove them before with `simyard runtime rm BUILD`, which also removes the runtime,
+so run `simyard runtime install` again before the next `take`.
+
+```sh
+fallocate -l 32G ~/.local/share/simyard/phones.img
+/usr/sbin/mkfs.xfs ~/.local/share/simyard/phones.img     # package xfsprogs
+sudo mount -o loop ~/.local/share/simyard/phones.img ~/.local/share/simyard/x86sim/data/var
+sudo chown "$USER": ~/.local/share/simyard/x86sim/data/var
+```
+
+Add the mount to `/etc/fstab` to keep it across restarts. `fallocate` reserves the space up front. A sparse file
+(`truncate -s 32G`, mounted with `-o loop,discard`) takes space only as phones do, but then a full host disk
+shows up inside the volume as stalled or failed writes instead of "disk full". Numbers in `docs/BENCHMARKS.md`,
+"Disk: phones".
 
 ### List runtimes
 
@@ -97,7 +123,7 @@ simyard screen --phone tablet
 simyard release --phone tablet
 ```
 
-The optional name is a lease alias. Device actions also accept an explicit x86Sim device name. With one lease, omit `--phone`. x86Sim leases expire after 30 minutes. Release returns the device to the warm pool with x86Sim's app reset. `take` mounts the runtime's image when it is not mounted (after a reboot, for example).
+The optional name is a lease alias. Device actions also accept an explicit x86Sim device name. With one lease, omit `--phone`. x86Sim leases expire after 30 minutes. Release returns the device to the warm pool with x86Sim's app reset. x86Sim's own `pool down --force` drops leases, so use simyard's commands on a pool that is in use. `take` mounts the runtime's image when it is not mounted (after a reboot, for example). x86Sim's own commands (`x86sim pool up`) do not: after a reboot, run `scripts/runtime.sh mount BUILD` before calling x86Sim directly.
 
 New default pools boot with Home Screen widgets and live wallpaper enabled. Existing templates have a widget-free layout,
 so the first default `take` after upgrading prepares a fresh template. Set `SIMYARD_LEAN=1` for the CLI, MCP server, or

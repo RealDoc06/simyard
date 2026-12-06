@@ -2,7 +2,13 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import { poolName, readPoolLeases, refused, upTo } from "./pool.ts";
+import {
+	poolName,
+	readPoolLeases,
+	refused,
+	refusedAfterUp,
+	upTo,
+} from "./pool.ts";
 import { defaultHome } from "./x86sim.ts";
 
 test("keeps widget-free templates in the opt-out pool", () => {
@@ -144,4 +150,24 @@ test("a take boots one stopped phone, not the whole pool", () => {
 	// Every phone leased: a new clone.
 	expect(upTo([member(1, "leased", true), member(2, "leased", true)])).toBe(3);
 	expect(upTo([])).toBe(1);
+});
+
+test("a take after `pool up` waits for a phone being reset instead of refusing", () => {
+	// A racing take found its only phone stopped under a dead taker's lease: `up` booted nothing more (the room
+	// rule), and the pool is resetting that phone, so it is free soon.
+	const after = {
+		free: 0,
+		room_for: 0,
+		cost_mb: 4083,
+		mem_available_mb: 4108,
+		members: [{ phone: "s41120f3-1", state: "resetting", ready: false }],
+	};
+	expect(refusedAfterUp("iPhone 17 Pro", after)).toBeUndefined();
+	// Every phone held by someone and no room: refused, with the reason.
+	expect(
+		refusedAfterUp("iPhone 17 Pro", {
+			...after,
+			members: [{ phone: "s41120f3-1", state: "leased", ready: true }],
+		})?.message,
+	).toMatch(/^No room to boot another iPhone 17 Pro/);
 });
