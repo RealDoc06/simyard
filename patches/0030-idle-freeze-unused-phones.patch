@@ -27,11 +27,11 @@ and the time spent frozen is recorded in one write for the translator.
  tools/launcher/core/src/key.rs                |   7 +
  tools/launcher/core/src/lib.rs                |   2 +
  tools/launcher/core/src/liveness.rs           |   6 +-
- tools/launcher/core/src/pool.rs               | 170 +++-
+ tools/launcher/core/src/pool.rs               | 171 +++-
  tools/launcher/core/src/ring.rs               |  16 +-
  tools/launcher/core/src/services/jetsam.rs    |  33 +-
  tools/launcher/core/src/services/prefetch.rs  |  82 +-
- 17 files changed, 1235 insertions(+), 54 deletions(-)
+ 17 files changed, 1236 insertions(+), 54 deletions(-)
  create mode 100644 tools/launcher/core/src/bin/ctl_parts/idle.rs
  create mode 100644 tools/launcher/core/src/idle.rs
 
@@ -1232,7 +1232,7 @@ index 28af20d..8d92fc1 100644
  
  /// Does an error read as a phone that did not answer in time (a snapshot, tap, launch or wait that timed out)?
 diff --git a/tools/launcher/core/src/pool.rs b/tools/launcher/core/src/pool.rs
-index 87ba70c..271447e 100644
+index 87ba70c..590f271 100644
 --- a/tools/launcher/core/src/pool.rs
 +++ b/tools/launcher/core/src/pool.rs
 @@ -85,6 +85,10 @@ pub struct Member {
@@ -1334,7 +1334,7 @@ index 87ba70c..271447e 100644
              }
              _ => {}
          }
-@@ -837,12 +876,53 @@ pub struct Taken {
+@@ -837,12 +876,54 @@ pub struct Taken {
  }
  
  /// Takes a booted, free phone of the pool (atomic across processes); with `paired_watch`, one whose paired watch is
@@ -1358,7 +1358,8 @@ index 87ba70c..271447e 100644
 +    // this take's, and it becomes its holder's.
 +    let commit = |ids: &[String]| -> Result<()> {
 +        let mut held = vec![];
-+        for i in ids.iter().filter_map(|id| instance::find(id)) {
++        for id in ids {
++            let i = instance::find(id).with_context(|| format!("{id} is gone"))?;
 +            let hold = crate::idle::hold(&i)?;
 +            crate::idle::await_answer(&i)?;
 +            held.push((hold, crate::idle::scope(&i.state_dir), i));
@@ -1389,7 +1390,7 @@ index 87ba70c..271447e 100644
      loop {
          let lv = live();
          // a phone whose watch is (re)made here: (member, watch folder known)
-@@ -874,15 +954,14 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
+@@ -874,15 +955,14 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
              let w = st.members[&id].watch.clone();
              let l = Lease {
                  holder: if o.holder.is_empty() { "?".into() } else { o.holder.clone() },
@@ -1407,7 +1408,7 @@ index 87ba70c..271447e 100644
              let m = st.members.get_mut(&id).unwrap();
              m.state = "leased".into();
              m.note = if prov { "leased; its paired watch is being made / booted".into() } else { String::new() };
-@@ -904,20 +983,21 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
+@@ -904,20 +984,21 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
                  watch_path: if o.paired_watch { wi.map(|s| s.path.clone()) } else { None },
              }))
          })?;
@@ -1439,7 +1440,7 @@ index 87ba70c..271447e 100644
                              m.note.clear();
                          }
                          Ok(())
-@@ -925,25 +1005,25 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
+@@ -925,25 +1006,25 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
                      t.watch = Some(wi.name);
                      t.watch_id = Some(wi.id);
                      t.watch_path = Some(wi.dir);
@@ -1478,7 +1479,7 @@ index 87ba70c..271447e 100644
              let s = status(pool)?;
              bail!(
                  "no free device in pool {pool} ({} members: {} leased, {} resetting, {} not booted){}",
-@@ -980,6 +1060,7 @@ pub fn release(pool: &str, phone: &str, reset: Option<&str>) -> Result<String> {
+@@ -980,6 +1061,7 @@ pub fn release(pool: &str, phone: &str, reset: Option<&str>) -> Result<String> {
              let m = st.members.get_mut(&id).unwrap();
              m.state = "free".into();
              m.lease = None;
@@ -1486,7 +1487,7 @@ index 87ba70c..271447e 100644
              m.note = "released (no reset)".into();
          } else {
              spawn_reset(st, &id, &mode, "released")?;
-@@ -1006,20 +1087,29 @@ pub fn reset_worker(pool: &str, id: &str, mode: &str, apps_at_take: &[String], w
+@@ -1006,20 +1088,29 @@ pub fn reset_worker(pool: &str, id: &str, mode: &str, apps_at_take: &[String], w
      opt_in_ksm();
      let inst = instance::find(id).context("device vanished")?;
      let watch = with_state(pool, |st| Ok(st.members.get(id).and_then(|m| m.watch.clone())))?.and_then(|w| instance::find(&w));
@@ -1520,7 +1521,7 @@ index 87ba70c..271447e 100644
              }
          }
          crate::hid::Hid::new(&d.sock).press_for("home", 100);
-@@ -1085,7 +1175,19 @@ pub fn reset_worker(pool: &str, id: &str, mode: &str, apps_at_take: &[String], w
+@@ -1085,7 +1176,19 @@ pub fn reset_worker(pool: &str, id: &str, mode: &str, apps_at_take: &[String], w
          }
          _ => {}
      }
