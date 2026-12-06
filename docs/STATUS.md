@@ -104,8 +104,8 @@ Doc's instruction on 2026-12-04: finish everything still open.
   - Fix 2, "the runtime disappeared": the runtime mounts and the shared GPU helper lived in the session that
     started them and died with it, leaving phones stuck in "starting". They now run in their own systemd user
     scope and survive the session. Checked with a throwaway session.
-- **Optimization: Claude Fable 5.2 (high effort) since 2026-12-05**, Doc's decision after Gemini 4 Neon ran out
-  of quota. Doc's goal, verbatim: "make the simulator 100x faster (less resources on host machine) and
+- **Optimization: Claude Opus 5.5 (high effort) since 2026-12-06**, same three agent threads as before (Claude
+  Fable 5.2 from 2026-12-05, Doc's decision after Gemini 4 Neon ran out of quota). Doc's goal, verbatim: "make the simulator 100x faster (less resources on host machine) and
   lightweight on disk". Split three ways on Doc's request to parallelize:
   - idle CPU (freezing unused phones), RAM and many phones, tap round trip, final re-measure: one agent on
     devbox, the only one using devbox's phones. First result (its own, unreviewed): a frozen phone uses 0 CPU.
@@ -276,6 +276,12 @@ Doc's instruction on 2026-12-04: finish everything still open.
   The MCP server does not depend on either. Doc decides when milestone 5 starts; (a) is the default.
 
 ## Decisions
+- 2026-12-06 (Doc): the sub-agents run on Claude Opus 5.5 (high effort); Fable 5.2 only orchestrates. The
+  three optimization threads (devbox, speed, disk) were switched in place, so they keep their context and
+  there was no handover. Reviews stay with GPT Sol.
+- 2026-12-06: devbox ran out of memory for about an hour (load 53, swap full) through another project's
+  Android emulator and build. The devbox agent waited instead of building; back to normal at 05:55. Free disk
+  12 GB.
 - 2026-12-06: Neon's quota ran out after about three hours with three agents (one failed on it, one ended its
   turn in the middle of a benchmark). As Doc said, the three tracks went back to the same Fable 5.2 agents,
   with Neon's unpushed work saved on `neon/*` branches and handed over as unreviewed proposals. I stay on
