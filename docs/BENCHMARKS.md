@@ -547,10 +547,10 @@ Same VM and home. installd logs "Reboot detected" when it starts and its own tim
   - The walk could run at pool boot, before a phone is handed out, by installing and removing a tiny app. That
     helps warm pools only, and the icon would exist for a moment on a phone nobody has yet.
 
-### Boot without waiting for sync calls (patch 0046)
+### Opt-in: pool phones skip the wait in sync calls (patch 0046)
 
 2026-12-06, same lab VM, home on `main` plus patch 0046, `main`'s runtime mounts, a pool of two stopped phones,
-one phone booted per take. One launcher build serves both columns: `X86SIM_FSYNC=1` keeps real syncs. Runs
+one phone booted per take. One launcher build serves both columns, switched per take. Runs
 alternate in the order listed. Another home ran a benchmark on the same disk most of the time, so each row
 carries the load and the disk pressure at the start and the end of the take.
 
@@ -567,9 +567,12 @@ carries the load and the disk pressure at the start and the end of the take.
 | 9 | real | 388 | 23 to 33 | 23 to 61% | 111 | 36 |
 | 10 | elided | 70 | 13 to 23 | 33 to 19% | 34 | 13 |
 
-Runs 1 to 6 used an earlier build of the same filter, runs 7 to 10 this patch. Run 7 was the first boot after a
-ten-minute compile on that VM, so nothing of the runtime was in memory. Medians: take 186 s with real syncs and
-81 s without, first install 93 s and 34 s, second install 40 s and 12 s.
+Runs 1 to 6 used an earlier build of the same filter, runs 7 to 10 the first build of this patch. Run 7 was the
+first boot after a ten-minute compile on that VM, so nothing of the runtime was in memory. These runs do not settle
+the gain: the two builds are mixed, run 2's first install failed, and on the later build alone the pairs went
+199 s skipped against 159 s real, and 70 s against 388 s. The disk is a shared hard disk, and the runtime's FUSE
+mounts may add to the wait. A rerun on the final build alone is below once it is done. Until then, and until an
+SSD host has numbers too, real syncs stay the default.
 
 What a boot with real syncs waits for (one sample a second of every thread of the phone: its state and the system
 call it is in):
@@ -585,22 +588,25 @@ call it is in):
 
 What the patch does and what it costs:
 
-- A seccomp filter, set by the launcher before the phone's container starts, makes `fsync`, `fdatasync`, `sync`,
-  `syncfs` and `sync_file_range` return 0 at once for every process of the phone. The kernel writes the data
+- With `SIMYARD_POOL_SKIP_SYNC=1`, a seccomp filter, set by the launcher before a pool clone's container starts,
+  makes `fsync`, `fdatasync` and `sync` return 0 at once for every process of the phone. `syncfs` and
+  `sync_file_range` stay with the kernel: the sampled boots (runs 1 to 10) spent no time in them. The kernel writes the data
   back on its own schedule. `/proc/<pid>/status` of SpringBoard shows `Seccomp: 2` with it and `0` without.
 - Per system call the filter added about 35 ns to a 500 ns `getppid` and 25 ns to a 590 ns `pread` on this VM
   (5 million calls, four alternating runs, load about 40).
 - Nothing is lost while the host stays up: a stopped or killed phone's data is in the kernel's cache. After a
   host crash or power loss a phone can hold files it believed synced that are missing or half written (a
   database behind its journal, for example). So only pool clones run this way, each is marked on disk with the
-  host boot it runs under before its container starts, and a clone marked under an earlier host boot is deleted
-  and cloned again from the template before it boots. A clean host restart cannot be told from a crash, so it
-  costs the same re-clone. The template always uses real syncs.
-- What an app can see: a sync call on a closed descriptor, or on one that cannot be synced (a pipe, a socket),
-  returns 0 where the kernel would fail. A negative descriptor still fails with EBADF. A write error that the
-  kernel would report at `fsync` is not reported.
-- `X86SIM_FSYNC=1` keeps real syncs for every phone; `X86SIM_FSYNC=0` elides them for phones outside a pool too,
-  which have no such recovery.
+  host boot it runs under before its container starts. A clone marked under an earlier host boot, or whose marker
+  cannot be read, never boots (every boot checks) and is never leased; pool up and take clone it again from the
+  template, holding `<folder>.reclone` beside the folder until the new clone is whole. A clean host restart cannot
+  be told from a crash, so it costs the same re-clone. The template always uses real syncs.
+- What an app can see is listed in docs/SERVICES.md: success for a pipe, a socket or a closed descriptor, and no
+  write-back errors from these calls.
+- The translator's shared cache files (`.live` and `.bin` in the AOT cache folder, outside the clone) do not change
+  with this: x86Sim writes them to a temporary file and renames it without any sync (`linux/arm64jit/jitcache.cpp`
+  `save_live`, `jitcache_try_save`; dynarmic's `A64EmitX64::SavePersistentCache` is a plain `fwrite`), so a host crash can leave one torn with or without the filter, and their
+  readers check the header first.
 
 Checked live on the same VM (load 17 to 29):
 

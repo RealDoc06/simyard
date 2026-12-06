@@ -102,10 +102,12 @@ so the first default `take` after upgrading prepares a fresh template. Set `SIMY
 gateway to use pools without those two features and reuse existing templates. Start the gateway with the same setting
 used to warm its pools.
 
-Pool phones do not wait for the disk when their apps sync files (x86Sim patch 0046): on a slow disk a boot spent most of
-its time there. The data still reaches the disk, just not at once. After a host restart (a crash and a clean reboot
-look the same), a pool phone that ran this way is cloned again from its template before its next boot. The template always syncs. Set `X86SIM_FSYNC=1` to
-keep real syncs for every phone.
+Set `SIMYARD_POOL_SKIP_SYNC=1` to let pool phones skip the wait when their apps sync files (x86Sim patch 0046). On a
+slow disk a boot spent most of its time there. It is off by default because apps can tell: a sync call on a pipe or a
+closed file returns success, and disk write errors are not reported (docs/SERVICES.md). The data still reaches the disk,
+just not at once, so the price is a host restart: after any restart, clean or not, a pool phone that ran this way is
+thrown away and cloned again from its template before it boots or is handed out. The template always syncs. The switch
+takes effect at a phone's next boot.
 
 ### Read and interact
 

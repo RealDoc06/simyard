@@ -66,6 +66,8 @@ const env = {
 	X86SIM_PREFIX: join(scripts, "userns"),
 	// Older experimental launchers enabled overlays unless explicitly disabled.
 	X86SIM_POOL_OVERLAY: process.env.X86SIM_POOL_OVERLAY ?? "0",
+	// Opt-in (README): pool clones skip the wait in sync calls (patch 0046). Off unless asked for.
+	X86SIM_POOL_SKIP_SYNC: process.env.SIMYARD_POOL_SKIP_SYNC === "1" ? "1" : "0",
 	TMPDIR: join(home, "tmp"),
 	XDG_CONFIG_HOME: join(home, "x86sim", "xdg-config"),
 	XDG_CACHE_HOME: join(home, "x86sim", "xdg-cache"),

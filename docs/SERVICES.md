@@ -31,6 +31,21 @@ poll left other watchdogs and elapsed-time behavior in place. simyard no
 longer pauses these processes, and the Device panel and recorder can use
 leased phones without needing to coordinate a thaw.
 
+## Opt-in: pool phones skip the wait in sync calls
+
+`SIMYARD_POOL_SKIP_SYNC=1` (patch 0046, off by default) makes `fsync`, `fdatasync` and `sync` return 0 at once in
+a pool clone's processes. Darling maps `F_FULLFSYNC` to `fsync` and `F_BARRIERFSYNC` to `fdatasync`, so both are
+covered. `syncfs` and `sync_file_range` are left to the kernel: sampled boots never waited in them. Known
+differences an app can observe while the host stays up:
+
+- `fsync` on a pipe or socket returns 0 where the kernel returns EINVAL.
+- `fsync` on a closed positive descriptor returns 0 where the kernel returns EBADF. A negative descriptor still
+  fails with EBADF.
+- A write-back error is not reported by these calls, and they no longer wait for the data to reach the disk.
+
+After a host restart, clean or not, the clone is cloned again from its template before it boots or is leased, so
+data that may be torn is never used.
+
 ## Added to x86Sim's set
 
 Patches `0020` and `0021` add four Apple daemons that x86Sim's iOS job set leaves out. Each one fixes something
