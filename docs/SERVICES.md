@@ -32,11 +32,11 @@ Who is frozen (`X86SIM_IDLE_FREEZE`):
 
 - `free`, simyard's default: only a pool phone that is free and has finished its reset, 20 s after it. No app
   of anyone's runs on such a phone and nobody watches it. A phone whose lease ran out or whose holder died is
-  not free yet: the watcher has the pool reset it at once (the pool's own rule, which used to wait for the next
-  pool command), and it is frozen after that. A phone given back without a finished reset (x86Sim's
-  `pool release --reset none`, or a reset that failed) counts as held, because what its last holder left may
-  still run. simyard always releases with a reset (`take` and `release` pass no reset mode, x86Sim's default is
-  `apps`), so only a failed reset leaves such a phone.
+  not free yet: it stays awake until a pool command (`take`, `ls` through x86Sim's status, `release`) resets
+  it, as before these patches. A phone given back without a finished reset (x86Sim's
+  `pool release --reset none`, or a reset that could not remove an app) counts as held, because what its last
+  holder left may still run. simyard always releases with a reset (`take` and `release` pass no reset mode,
+  x86Sim's default is `apps`), so only a failed reset leaves such a phone.
 - A phone someone holds is never frozen by default. Its apps, timers, downloads and notifications run on between
   commands as on Apple's simulator, and its idle CPU is what it was before these patches.
 - A number of seconds is the opt-in "the phone sleeps between actions": a held phone is frozen as well, after
@@ -59,14 +59,25 @@ How it stays safe:
   own holds (viewer input, the video stream, recorder start, the island request) wait for x86Sim's `ready` line
   and fail otherwise. A freeze the kernel does not confirm within 5 s is taken back and tried again later, 30 s
   to 16 minutes apart, also across a restart of the phone.
-- A `take` hands out a phone that answers, or fails. Until it is done the lease belongs to the taking process
-  itself, so the pool frees it at once if that process dies. A thawed phone whose SpringBoard or input does not
-  answer within 30 s goes back to the pool to be restarted, and the take goes on with another phone or reports
-  it.
+- A `take` hands out a phone that runs and answers, or fails. Until it is done the lease belongs to the taking
+  process itself, so the pool frees it at once if that process dies. Its last step holds the phone, waits until
+  SpringBoard and input answer (up to 30 s), and then, still holding it and under the pool's
+  lock, checks that the phone is the same boot and that the lease is still its own. A stop removes the phone's
+  scope note before anything else, so a take never commits a phone whose stop has begun. A take that fails
+  there gives back its own lease and nothing else; it resets and restarts nothing (a phone that hangs is
+  restarted by the pool's own health check, as before).
+- No phone is reset under a live hold because its lease ran out or it looks hung. A command, a recording or a
+  viewer that still holds the phone keeps the pool from resetting it; the lease lapses once the hold is gone.
+  An explicit `release` resets at once, as before.
+- A hold of a phone that is not running fails; it never says `ready`.
 - A process that dies in the middle leaves nothing wrong. The freeze is open in the clock's record from before
   the request until the kernel says the phone runs again, so the next thaw counts whatever a dead watcher or a
-  dead command left uncounted. `scripts/idle-crash-proof.sh` kills the watcher right after its freeze request
-  and a `take` between counting and thawing, and checks what the next command finds.
+  dead command left uncounted. The count is repeated as the last thing before the thaw request, so a thaw that
+  stood still in between loses nothing. `scripts/idle-crash-proof.sh` kills the watcher right after its freeze
+  request and a `take` between counting and thawing, stops a thaw and a take in the middle, and checks what
+  the next command finds.
+- The watcher only freezes and thaws. It resets no phone and starts nothing, and only one runs per install
+  (a lock), however it was started.
 - A live viewer's video stream holds the phone awake itself. It does not depend on the watcher noticing that
   frames are wanted, so a dead watcher cannot leave a viewer on a frozen phone's last frame.
 - A phone that is busy (over half a core in the last 10 s) is left running until it has gone unused for 5 times
@@ -76,7 +87,9 @@ How it stays safe:
   found every animation and uptime timer minutes late. The wall clock and `mach_continuous_time` keep counting.
   Each step of the record is one write, thaws of one phone go one at a time, and a freeze whose record is
   missing is noticed and counted from then on. The launcher freezes nothing under a translator without this
-  clock.
+  clock. The record (`<device>/.idle.clock`) has two readers: the translator, for every guest process's uptime
+  clock and timer deadlines, and `x86sim-ctl idle status`, which prints it. A free phone needs it as much as a
+  held one: SpringBoard's own animations, timers and watchdogs run on that clock.
 - Linux may drop a frozen phone's file pages when the host runs short of memory. Thawed like that, SpringBoard
   did not answer in time and iOS restarted it. The launcher notes the pages a phone had in memory when it
   freezes and reads the missing ones back before the thaw (nothing to read when nothing was dropped). A phone

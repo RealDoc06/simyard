@@ -27,7 +27,10 @@ const Status = z.object({
 	room_for: z.number(),
 	cost_mb: z.number(),
 	mem_available_mb: z.number(),
-	members: z.array(z.object({ state: z.string() })),
+	// `ready`: booted, at its home screen and answering. A free phone that is not ready is off or still booting.
+	members: z.array(
+		z.object({ phone: z.string(), state: z.string(), ready: z.boolean() }),
+	),
 	// x86Sim's host limits (running devices, free memory, load): whether a boot would be let through now
 	limits: z
 		.object({ can_boot: z.boolean(), reasons: z.array(z.string()) })
@@ -280,6 +283,17 @@ export async function take(options: Options) {
 	});
 	return Taken.parse(JSON.parse(stdout));
 }
+// How many of the pool's phones `pool up` has to cover for a take to find one free phone booted, and no more.
+// `up N` boots every stopped phone among `<pool>-1` to `<pool>-N`, one after the other, and waits for each, so
+// asking for the whole pool makes a take from a stopped pool of three wait for three boots. This is the lowest
+// number among the free phones that are not ready, or one past the last phone (a new clone) when none is free.
+export function upTo(members: z.infer<typeof Status>["members"]) {
+	const waiting = members
+		.filter((m) => m.state === "free" && !m.ready)
+		.map((m) => Number(m.phone.slice(m.phone.lastIndexOf("-") + 1)));
+	return waiting.length ? Math.min(...waiting) : members.length + 1;
+}
+
 // `deadline` (ms since the epoch) is when the take that started this gives up waiting for others.
 async function acquire(options: Options, deadline: number) {
 	const { model, runtime, phone } = Selector.parse(options);
@@ -319,7 +333,7 @@ async function acquire(options: Options, deadline: number) {
 		await pool(
 			id,
 			"up",
-			String(Math.max(leased + 1, state.members.length)),
+			String(upTo(state.members)),
 			"--model",
 			model,
 			"--os",
