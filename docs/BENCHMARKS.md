@@ -803,3 +803,44 @@ Not tested to the end: a full host disk under a sparse XFS image. With the host 
 freed, with no kernel error and the phone still at its home screen. The lab's disk was saturated by other work
 (I/O pressure above 90%), so this shows no clean failure and no clean success. Reserve the image with
 `fallocate` to stay clear of the question.
+
+## A tap returns 1 s sooner (2026-12-05)
+
+devbox, iPhone 17 Pro, iOS 27.3 beta 2 (24C5049d), default phone held awake, Counter in front, patches through
+`0033` installed. A tap is `simyard tap --ref` on Counter's button and returns the settled screen that follows.
+"MCP" is the command inside one agent session, as the MCP server runs it; "CLI" is a new `bin/simyard` process
+per tap.
+
+| | Round 2 baseline | Now |
+| --- | --- | --- |
+| Tap, MCP | 2.48 s | 1.53 to 1.60 s (6 taps) |
+| Tap, CLI | 3.06 s | 2.02 to 2.05 s (5 taps) |
+| Screen read, CLI | 1.33 s | 0.51 to 0.57 s (3 reads) |
+| Inside a tap: which phones run (x86Sim status) | 1.26 s | 0.27 to 0.31 s |
+| Inside a tap: x86Sim's tap and the settled screen | 1.3 s | 1.25 to 1.54 s |
+
+Where the second went: every action first asks x86Sim which phones run, and x86Sim's status measured each
+phone's CPU over one second before answering. simyard does not read that number. `sim status --sample 0` (patch
+`0032`) answers at once; a launcher without the patch ignores the flag. The screen read is an observation, not
+explained by this: `screen` reads the pool's files and goes straight to x86Sim's `snapshot`, without the status.
+What made it faster than the round 2 baseline was not measured.
+
+What is left in a tap, and why it stays: x86Sim holds the touch for 80 ms, waits for the screen to change (up
+to 600 ms), waits for 350 ms without a change, then reads it. That wait is what makes the returned screen the
+one that follows the tap, so it was not shortened. A CLI call adds about 0.45 s of Node start.
+
+Typing after a tap on a text field, on a phone just booted: the first keyboard of a boot comes late. Measured
+on Settings' search field right after a boot: the app did not answer for 10 s after the touch, then answered
+without a focus for another 3 to 4 s. The tap returned a screen without keyboard and `type` failed with "cannot
+type: no focused text field" 3 s later; the keyboard was up 1.2 s after that. The live suite failed on this. Now
+a tap on a text field returns once a field has the focus (patch `0033`, as a tap on an app icon already waits
+for the app), and `type` waits the same way after a tap by coordinates.
+On the next fresh boot the same tap returned after 15.8 s with the keyboard up and `type` worked, and the live suite
+passed from a cold start (47 tests, 349 s). A field that takes the focus at once costs the tap one more question
+to each app on screen (not timed separately).
+
+Again on `main` with #21 merged (2026-12-06, patch set `d6746074`, load 1.5 to 5.4): tap through MCP 1.53 to
+1.64 s (6 taps), through the CLI 1.60 to 2.33 s (5), screen read through the CLI 0.53 to 0.60 s (3); inside a
+tap, x86Sim's status 0.28 to 0.35 s and its tap with the settled screen 1.25 to 1.49 s. On a fresh boot (106 s)
+the tap on Settings' search field returned after 10.4 s with the keyboard up, and `type` wrote "wifi" into the
+focused field in 2.8 s. The cold live suite passed: 61 tests, 349 s.

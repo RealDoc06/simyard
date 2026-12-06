@@ -1,0 +1,27 @@
+Subject: [PATCH] aot: sim status --sample MS (0: state and memory at once, no
+ CPU sample)
+
+sim status always slept one second to measure CPU. A caller that only wants a phone's state or its input
+(simyard before every tap) now asks with --sample 0 and gets the answer at once.
+---
+ tools/launcher/core/src/bin/aot.rs | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/tools/launcher/core/src/bin/aot.rs b/tools/launcher/core/src/bin/aot.rs
+index 73e01f5..cff1a29 100644
+--- a/tools/launcher/core/src/bin/aot.rs
++++ b/tools/launcher/core/src/bin/aot.rs
+@@ -368,7 +368,12 @@ fn run() -> Result<()> {
+             }
+             match sub.as_str() {
+                 "status" => {
+-                    let all = instance::summaries(1000);
++                    // --sample MS: how long CPU is measured (default 1000; 0: state and memory only, at once; 10 s at most)
++                    let sample = match args.iter().position(|a| a == "--sample") {
++                        Some(i) => args.get(i + 1).and_then(|v| v.parse().ok()).filter(|ms| *ms <= 10_000).ok_or_else(|| anyhow::anyhow!("--sample MILLISECONDS (0 to 10000)"))?,
++                        None => 1000,
++                    };
++                    let all = instance::summaries(sample);
+                     if json {
+                         println!("{}", serde_json::to_string_pretty(&all)?);
+                     } else {

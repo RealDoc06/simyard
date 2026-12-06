@@ -143,7 +143,7 @@ everything that drives it. `docs/SERVICES.md` says what a freeze changes.
 
 ### Read and interact
 
-`screen` prints accessibility text with element refs. `tap --ref @e3` or `tap --x 25 --y 90` taps in screen points. Use `type --text "Hello"`, `swipe --direction left` (or `swipe --x1 201 --y1 600 --x2 201 --y2 200`), or `scroll --direction down --amount 1`. Each action returns the settled screen: simyard re-reads it for up to 30 s while the front app is still busy. While the software keyboard is up, `scroll` and a directional `swipe` drag inside the visible part above it (x86Sim's own gestures start on the keyboard there and move nothing). Input needs Apple's simulator host components.
+`screen` prints accessibility text with element refs. `tap --ref @e3` or `tap --x 25 --y 90` taps in screen points. Use `type --text "Hello"`, `swipe --direction left` (or `swipe --x1 201 --y1 600 --x2 201 --y2 200`), or `scroll --direction down --amount 1`. Each action returns the settled screen: simyard re-reads it for up to 30 s while the front app is still busy. A tap on a text field's ref returns once that field has the focus, which takes several seconds for the first keyboard after a boot; if it does not get the focus within the wait (8 s while the app answers, 30 s at most), the tap returns the screen as it is. While the software keyboard is up, `scroll` and a directional `swipe` drag inside the visible part above it (x86Sim's own gestures start on the keyboard there and move nothing). Input needs Apple's simulator host components.
 
 ### Apps and logs
 
