@@ -836,3 +836,9 @@ for the app), and `type` waits the same way after a tap by coordinates.
 On the next fresh boot the same tap returned after 15.8 s with the keyboard up and `type` worked, and the live suite
 passed from a cold start (47 tests, 349 s). A field that takes the focus at once costs the tap one more question
 to each app on screen (not timed separately).
+
+Again on `main` with #21 merged (2026-12-06, patch set `d6746074`, load 1.5 to 5.4): tap through MCP 1.53 to
+1.64 s (6 taps), through the CLI 1.60 to 2.33 s (5), screen read through the CLI 0.53 to 0.60 s (3); inside a
+tap, x86Sim's status 0.28 to 0.35 s and its tap with the settled screen 1.25 to 1.49 s. On a fresh boot (106 s)
+the tap on Settings' search field returned after 10.4 s with the keyboard up, and `type` wrote "wifi" into the
+focused field in 2.8 s. The cold live suite passed: 61 tests, 349 s.
