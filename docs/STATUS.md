@@ -315,9 +315,12 @@ Doc's instruction on 2026-12-04: finish everything still open.
       (the clone failed on a Photos search index and on widget timelines; lab: 204 s clone after 45 min).
       Not adopted: a template that waits for Apple's assets (45 min wait, the clone still downloaded the
       717 MB Siri asset itself), and re-clone on release (a full boot per release, and the phone has the
-      assets back within minutes). One last experiment before the assets idea is closed: does a phone
-      made from a phone that already holds the asset download it again? If yes, closed with a
-      "measured, not adopted" entry.
+      assets back within minutes; a release keeps them anyway, only an erase or a fresh clone downloads).
+      Experiment (lab): a phone made from a phone that already holds the 717 MB asset does not download
+      it again (20 min at its home screen, sizes and change times steady). So the idea lives. Being
+      tested: the template boots a second time and waits for the asset then (cap 20 min, the pool comes
+      up without it when the cap runs out). If 2 of 2 runs work it becomes an opt-in PR
+      (`SIMYARD_POOL_TEMPLATE_ASSETS=1`), reviewed by GPT Sol; the default is Doc's call.
       For upstream: x86Sim's own `pool status` writes a predictable `.reflink-probe` file and follows a
       symlink there.
     - Asked Doc: phones on an XFS volume on devbox (one sudo loop mount) would save about 1.4 GB per phone.
