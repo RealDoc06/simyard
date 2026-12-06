@@ -1,0 +1,134 @@
+Subject: [PATCH] boot: elide sync and fsync syscalls inside rootless simulator containers
+
+Darling's /sbin/launchd (mldr) periodically invokes Linux sync(2), flushing every
+dirty inode and page on the host filesystem, while iOS daemons (cfprefsd,
+diagnosticd, profiled, passd, SpringBoard, installcoordinationd, SQLite) issue
+fsync(2) storms during boot and app installs. On rotational or busy disks, those
+synchronous ext4 journal commits stall the boot in a nearly idle stretch lasting
+minutes while SpringBoard and backboardd wait on XPC replies from disk-blocked
+daemons.
+
+Install a small unprivileged seccomp-BPF filter in boot::container::inner() before
+execing rootless Darling so fsync, fdatasync, sync, syncfs, and sync_file_range
+return 0 immediately while normal kernel writeback continues unchanged. Skipped
+when X86SIM_FSYNC=1 or when Darling is setuid.
+---
+diff --git a/tools/launcher/core/src/boot/container.rs b/tools/launcher/core/src/boot/container.rs
+index 8b01668..8bb5b0d 100644
+--- a/tools/launcher/core/src/boot/container.rs
++++ b/tools/launcher/core/src/boot/container.rs
+@@ -184,6 +184,68 @@ pub fn join_scope(prefix: &Path, udid: &str) {
+ /// `x86sim-ctl boot inner` (in the scope): warm the page cache with the last boot's hot ranges (A64_PREFETCH_HOT,
+ /// read from inside the scope so they count against its IO cap), join the phone's escapees for 90 s (a child, ending
+ /// with the darlingserver), then become `timeout A64_TIMEOUT darling shell sh -c <A64_CMDFILE>`.
++/// True when `path` carries a setuid/setgid bit (PR_SET_NO_NEW_PRIVS would strip it and break setuid Darling).
++fn is_setuid(path: &str) -> bool {
++    use std::os::unix::fs::PermissionsExt;
++    std::env::var("X86SIM_DARLING_MODE").as_deref() == Ok("setuid")
++        || std::fs::metadata(path).is_ok_and(|m| m.permissions().mode() & 0o6000 != 0)
++}
++
++/// Elides Linux sync/fsync syscalls for the simulator container (inherited by darlingserver, Darling's /sbin/launchd,
++/// and every iOS daemon). Darling's launchd periodically calls sync(2) (flushing the entire host filesystem) and iOS
++/// daemons (cfprefsd, diagnosticd, profiled, SQLite) call fsync(2) heavily during boot and install, stalling the boot
++/// in ext4 journal commits on rotational or busy disks. Set X86SIM_FSYNC=1 to keep stock sync syscalls.
++#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
++fn elide_sync_syscalls() -> Result<(), std::io::Error> {
++    #[repr(C)]
++    struct SockFilter {
++        code: u16,
++        jt: u8,
++        jf: u8,
++        k: u32,
++    }
++    #[repr(C)]
++    struct SockFprog {
++        len: u16,
++        filter: *const SockFilter,
++    }
++    const BPF_LD_W_ABS: u16 = 0x20;
++    const BPF_JMP_JEQ_K: u16 = 0x15;
++    const BPF_RET_K: u16 = 0x06;
++    const AUDIT_ARCH_X86_64: u32 = 0xc000_003e;
++    const SECCOMP_RET_ERRNO_ZERO: u32 = 0x0005_0000;
++    const SECCOMP_RET_ALLOW: u32 = 0x7fff_0000;
++    let filter = [
++        SockFilter { code: BPF_LD_W_ABS, jt: 0, jf: 0, k: 4 }, // seccomp_data.arch
++        SockFilter { code: BPF_JMP_JEQ_K, jt: 1, jf: 0, k: AUDIT_ARCH_X86_64 },
++        SockFilter { code: BPF_RET_K, jt: 0, jf: 0, k: SECCOMP_RET_ALLOW },
++        SockFilter { code: BPF_LD_W_ABS, jt: 0, jf: 0, k: 0 }, // seccomp_data.nr
++        SockFilter { code: BPF_JMP_JEQ_K, jt: 4, jf: 0, k: libc::SYS_fsync as u32 },
++        SockFilter { code: BPF_JMP_JEQ_K, jt: 3, jf: 0, k: libc::SYS_fdatasync as u32 },
++        SockFilter { code: BPF_JMP_JEQ_K, jt: 2, jf: 0, k: libc::SYS_sync as u32 },
++        SockFilter { code: BPF_JMP_JEQ_K, jt: 1, jf: 0, k: libc::SYS_syncfs as u32 },
++        SockFilter { code: BPF_JMP_JEQ_K, jt: 0, jf: 1, k: libc::SYS_sync_file_range as u32 },
++        SockFilter { code: BPF_RET_K, jt: 0, jf: 0, k: SECCOMP_RET_ERRNO_ZERO },
++        SockFilter { code: BPF_RET_K, jt: 0, jf: 0, k: SECCOMP_RET_ALLOW },
++    ];
++    let prog = SockFprog { len: filter.len() as u16, filter: filter.as_ptr() };
++    // SAFETY: valid seccomp BPF program and standard prctl arguments.
++    unsafe {
++        if libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0 {
++            return Err(std::io::Error::last_os_error());
++        }
++        if libc::prctl(libc::PR_SET_SECCOMP, libc::SECCOMP_MODE_FILTER, &prog as *const SockFprog, 0, 0) != 0 {
++            return Err(std::io::Error::last_os_error());
++        }
++    }
++    Ok(())
++}
++
++#[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
++fn elide_sync_syscalls() -> Result<(), std::io::Error> {
++    Ok(())
++}
++
+ pub fn inner() -> anyhow::Result<i32> {
+     use std::os::unix::process::CommandExt;
+     let var = |k: &str| std::env::var(k).unwrap_or_default();
+@@ -196,7 +258,13 @@ pub fn inner() -> anyhow::Result<i32> {
+     let udid = cmd.split("SIMULATOR_UDID=").nth(1).map(|r| r.chars().take_while(|c| c.is_ascii_hexdigit() || *c == '-').collect::<String>()).unwrap_or_default();
+     join_scope(Path::new(&var("DPREFIX")), &udid);
+     let _ = proc::spawn_detached(Command::new(&me).args(["boot", "join"]).env("A64_UDID", &udid).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()), false, false);
+-    let err = Command::new("timeout").arg(var("A64_TIMEOUT")).arg(var("X86SIM_DARLING")).args(["shell", "sh", "-c", &cmd]).stdin(Stdio::null()).exec();
++    let darling = var("X86SIM_DARLING");
++    if var("X86SIM_FSYNC") != "1" && !is_setuid(&darling) {
++        if let Err(err) = elide_sync_syscalls() {
++            eprintln!("x86sim boot: seccomp sync filter not installed: {err}");
++        }
++    }
++    let err = Command::new("timeout").arg(var("A64_TIMEOUT")).arg(&darling).args(["shell", "sh", "-c", &cmd]).stdin(Stdio::null()).exec();
+     Err(err.into())
+ }
+ 
+@@ -278,4 +346,30 @@ mod tests {
+         stop.store(true, std::sync::atomic::Ordering::Relaxed);
+         churn.join().unwrap();
+     }
++
++    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
++    #[test]
++    fn seccomp_elides_sync_syscalls() {
++        // Without the filter, fsync(-1) fails with EBADF. In a forked child with the filter installed,
++        // fsync(-1), fdatasync(-1), syncfs(-1) and sync() all return 0 immediately.
++        assert_eq!(unsafe { libc::fsync(-1) }, -1);
++        let pid = unsafe { libc::fork() };
++        assert!(pid >= 0);
++        if pid == 0 {
++            if elide_sync_syscalls().is_err() {
++                unsafe { libc::_exit(2) };
++            }
++            let ok = unsafe {
++                libc::fsync(-1) == 0
++                    && libc::fdatasync(-1) == 0
++                    && libc::syncfs(-1) == 0
++                    && libc::syscall(libc::SYS_sync) == 0
++                    && libc::syscall(libc::SYS_sync_file_range, -1, 0, 0, 0) == 0
++            };
++            unsafe { libc::_exit(if ok { 0 } else { 3 }) };
++        }
++        let mut status = 0;
++        assert_eq!(unsafe { libc::waitpid(pid, &mut status, 0) }, pid);
++        assert!(libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0, "child status {status}");
++    }
+ }
