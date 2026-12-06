@@ -80,7 +80,7 @@ for r in range(2 * pairs):
         if ret is None and p.poll() is not None: ret = time.monotonic() - t0
         t = time.monotonic() - t0
         if ret is not None and t > ret + 3 and frames and t > frames[-1][0] + 3: break
-        if t > 60: break
+        if t > 180: break
         if upkeep(): upkept = True
         time.sleep(0.005)
     out = p.communicate()[0].decode("utf-8", "replace")
@@ -99,10 +99,10 @@ for r in range(2 * pairs):
     while first_app > 0 and diff(frames[first_app - 1][2], final) < 2.0: first_app -= 1
     first_app = first_app if first_app < len(frames) else None
     start = next((i for i in range(1, len(frames)) if diff(frames[i][2], frames[0][2]) >= 2.0), None)
-    ok = "Count: 0" in out and img == WANT[v] and inos == {INO[v]} and logline == f"{WANT[v]} ({BLOCKS[v]} blocks)"
+    ok = ret is not None and "Count: 0" in out and img == WANT[v] and inos == {INO[v]} and logline == f"{WANT[v]} ({BLOCKS[v]} blocks)"
     fa = frames[first_app] if first_app is not None else (0, 0, b"")
     st = frames[start] if start is not None else (0, 0, b"")
     if upkeep(): upkept = True
-    print(f"{tag} pair {pair:02d} {'cold' if cold else 'warm'} {v:5}: {'ok' if ok else 'FAIL'} app frame {fa[0]:.2f} s (published {fa[1]:.2f}), first change {st[0]:.2f} s, launch cmd {ret:.2f} s, "
+    print(f"{tag} pair {pair:02d} {'cold' if cold else 'warm'} {v:5}: {'ok' if ok else 'FAIL'} app frame {fa[0]:.2f} s (published {fa[1]:.2f}), first change {st[0]:.2f} s, launch cmd {(f'{ret:.2f} s' if ret is not None else 'did not return in 180 s')}, "
           f"frames {len(frames)}, img {img} inode {','.join(map(str, inos)) or 'none'}, log {logline}, load {load} io {io}", flush=True)
 print("PAIR5DONE", flush=True)
