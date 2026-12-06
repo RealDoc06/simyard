@@ -270,8 +270,12 @@ Doc's instruction on 2026-12-04: finish everything still open.
       Merged: #37 (numbers only). With phones on XFS a new phone costs 2 to 7 MB at take; an hour later it
       owns about 1.1 GB, of which 690 MB are assets iOS downloads itself and 112 MB system logs (about
       2 MB a minute on an idle phone). First boot of a fresh phone on the lab: about 233 s on XFS against
-      413 to 424 s on ext4, cause not established. Next from the disk agent: log capping, re-clone on
-      release, a template that already holds the assets.
+      413 to 424 s on ext4, cause not established.
+      Merged: #38, `release` trims the phone's system log store to its newest 64 MB per book (devbox's
+      long-lived phone holds 839 MB there, about 130 MB with the cap, calculated). Nothing changes during
+      a lease; noted in `docs/SERVICES.md`. Live on the lab: logs kept being written, `simyard logs`
+      worked, home screen complete. Next from the disk agent: re-clone on release, a template that already
+      holds the assets.
       For upstream: x86Sim's own `pool status` writes a predictable `.reflink-probe` file and follows a
       symlink there.
     - Asked Doc: phones on an XFS volume on devbox (one sudo loop mount) would save about 1.4 GB per phone.
