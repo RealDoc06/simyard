@@ -1,6 +1,14 @@
 # Status
 
 ## Blocked / needs Doc
+**nodo-3 crashed at 09:05 on 2026-12-06 and came back by itself at 09:08.** Its log stops without a shutdown
+or a kernel error, like its earlier crashes (`last -x` shows four since 5 November, three before the lab VM
+existed). In the last 40 minutes before it the host was at 15 to 35% CPU, load 8 to 13, 100 of 125 GB memory
+used, so the lab VM was not overloading it, but I cannot rule out that its steady load played a part. Your
+other guests there started again on their own. I only read the host's log and load history, and started my
+own VM 122 again (it does not start on boot). If you would rather the lab VM stays off or gets fewer cores,
+say so.
+
 **devbox has no memory for a phone (2026-12-06, since about 04:00).** Your Musicah Android emulator holds
 2.7 GB; 4.3 GB is available and a phone needs about 5.5 to 7 GB with its reserve. I did not boot past that, so
 your emulator is not pushed into swap. The PR #21 proofs moved to the lab VM. Still waiting for devbox: the
