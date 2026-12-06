@@ -11,7 +11,7 @@ run() {
   id=$1-$2; export SIMYARD_POOL_SKIP_SYNC=$2; down
   a="$(st)"; s=$(date +%s); timeout 1200 bin/simyard take > /tmp/p35-take.txt 2>&1; rc=$?
   sc=$(for p in $(pgrep -x SpringBoard); do grep -qas "se841c81-1" /proc/$p/environ && grep ^Seccomp: /proc/$p/status | cut -f2; done)
-  echo "$id take rc=$rc $(( $(date +%s) - s )) s, seccomp ${sc:-?}, marker $(cut -c1-8 $D.unsynced 2>/dev/null || echo none), start $a, end $(st), $(date +%T)"
+  echo "$id take rc=$rc $(( $(date +%s) - s )) s, seccomp ${sc:-?}, marker $(cut -c1-8 $(dirname $D)/.$(basename $D).unsynced 2>/dev/null || echo none), start $a, end $(st), $(date +%T)"
   [ $rc = 0 ] || { echo "$id take FAILED: $(tail -c 300 /tmp/p35-take.txt | tr "\n" " ")"; return; }
   for k in 1 2; do
     a="$(st)"; s=$(date +%s); timeout 900 bin/simyard install --path ~/apps/Counter.app > /tmp/p35-inst.txt 2>&1; rc=$?
