@@ -262,7 +262,11 @@ Doc's instruction on 2026-12-04: finish everything still open.
       written up as known limits), and the option is measured on devbox's SSD. Under 20% gain there on
       both take and first install: #35 is closed as "measured, not adopted". 20% or more on either: I
       read the pass myself and merge it, opt-in, off by default, against the reviewer's last verdict,
-      and say so in the PR. Five clean pairs on the lab, option
+      and say so in the PR.
+      Final pass pushed (a35c68b): the delete finds phones by folder id only, refuses on an unreadable
+      state file and takes each member's lifecycle lock first; x86Sim's `clone` and the boot's copy ask
+      the gate; the rest is under "Known limits" in SERVICES.md. Lab: `x86sim clone` of a stale member
+      refuses, `pool rm` refuses while a member's lock is held. Waiting for the devbox SSD number. Five clean pairs on the lab, option
       on against off, medians: take from a stopped pool 78 s against 128 s (shorter in 4 of 5), first
       install 56 s against 102 s, second install 10 s against 47 s.
     - First install after a boot, what is left with #35: 21 to 52 s. installd reads the Info.plist of every
@@ -290,6 +294,9 @@ Doc's instruction on 2026-12-04: finish everything still open.
       more setup, a retranslation of the runtime and a gain tied to one runtime build. Written up in
       `docs/BENCHMARKS.md` (PR #40, merged). PR #31 stands on main without it (rebased, edc6ff3, draft).
       Next for the speed agent: the first install after a boot (kept only if at least 30% shorter).
+      Lead 1 (the runtime mount's lookup cache) closed without a change: lookups are already cached for
+      good (6 µs each at 3 s and 13 s); the cost is per call through Darling and the translator. Lead 2
+      (the scan before anyone waits): so far only a real install starts installd's scan.
     - **Disk: #23, #32, #33 ready, in review by GPT Sol.** The disk agent checked Neon's rebase (same
       commits, plus sound edits to `scripts/runtime.sh`) and re-ran its claims with logs: installing a
       second runtime 6 min 23 s and +8.27 GB; `runtime rm` of it while a phone of the other runtime booted
@@ -341,6 +348,11 @@ Doc's instruction on 2026-12-04: finish everything still open.
       need privileges. So on ext4 a reflink volume (XFS in a file, one sudo mount) stays the only way.
       The disk work is done except that decision. The agent now does fidelity round 3 on the lab: the
       Settings stop on an accessibility read, the clock 1 pt to the right, the first black launch card.
+      Found: the first two are in x86Sim's arm64 shim libraries (`host/simax`, `host/simfb`), which
+      x86Sim builds on a Mac and ships prebuilt; our patch installer does not build them. Linux can
+      (clang and the SDK from `setup xcode`, the bundle's own LLD). Decision: a small shim build step
+      in `apply-patches.sh` as its own PR; without the toolchain the shim patches are skipped with a
+      clear line and everything else applies as today.
       For upstream: x86Sim's own `pool status` writes a predictable `.reflink-probe` file and follows a
       symlink there.
     - Asked Doc: phones on an XFS volume on devbox (one sudo loop mount) would save about 1.4 GB per phone.
