@@ -67,8 +67,9 @@ How it stays safe:
   and under the pool's lock, checks that the phone still runs, is that boot, and that the lease is still its
   own. The lease's time counts from there, not from the start of the wait. A stop removes the phone's scope note
   before anything else, so a take does not commit a phone whose stop has begun (one instant aside, see the known
-  limits). A take that fails there gives back its own lease and nothing else; it resets and restarts nothing (a phone that hangs is
-  restarted by the pool's own health check, as before), and tries another free phone before that one again.
+  limits). A take that fails there gives back its own lease and nothing else; it resets and restarts nothing
+  (a phone that hangs is restarted by the pool's own health check, as before), and tries another free phone
+  before that one again.
 - No phone is reset under a live hold because its lease ran out or it looks hung. A command, a recording or a
   viewer that still holds the phone keeps the pool from resetting it; the lease lapses once the hold is gone.
   An explicit `release` resets at once, as before. A device that is gone (a paired watch removed with
