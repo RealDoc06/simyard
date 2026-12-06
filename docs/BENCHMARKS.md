@@ -593,6 +593,42 @@ template and one phone up for 75 minutes (1.44 GB of translated code, 1.31 GB of
 `simyard runtime rm 24C5049d` on that home, phones stopped: 14.05 GB to 2.00 GB used (8.93 GB runtime, 1.34 GB
 of translated code, 1.70 GB of phones; the XFS image shrank back to 68 MB through `discard`).
 
+### Reflink phones: more phones, an hour on, first boot
+
+2026-12-06, lab VM, home `~/sy/c` with `x86sim/data/var` on its own XFS image, iPhone 17 Pro, iOS 27.3 beta 2.
+Used bytes are the XFS volume's (`df`), so they count shared blocks once.
+
+| Moment | XFS used | What the newest phone owns |
+|---|---:|---|
+| Template only | 830 MB | |
+| Second phone (first clone) just cloned | 834 to 837 MB | 4 to 7 MB |
+| Third phone just cloned (second phone booting) | 1,018 MB | about 2 MB |
+| Second phone 66 minutes after its home screen | 2,014 MB | about 1.1 GB: 690 MB of assets it downloaded, 112 MB of os_log store |
+
+The third phone never reached its home screen (load 40 that morning; x86Sim gave up after 900 s), so its cost an
+hour on was not measured; it would follow the second's, since both start from the same template. The clones took
+639 s and 782 s at load 20 to 40, almost all of it x86Sim's `repath` reading the copied files.
+
+So a reflink clone costs almost nothing at take; what a phone costs later is what it writes, the same as a full copy
+writes. Two things make most of it: the assets Apple's MobileAsset downloads in the first half hour (absent from a
+template stopped before they came) and the os_log store, which grows about 2 MB a minute on an idle phone here.
+
+First boot of a fresh clone of the same template, one phone, nothing else of mine running, in a quiet window
+(other agents asked to hold off). The ext4 side is a full copy of the whole XFS phone folder on the home's ext4
+file system, with the runtime unmounted and mounted again so Darling makes new namespace holders.
+
+| Phones on | Runtime cache | Clone | Boot to home screen | Total | Bytes added |
+|---|---|---:|---:|---:|---:|
+| XFS (reflink) | warm | 30 s | 234 s | 264 s | 82 MB |
+| XFS (reflink) | after a remount | 46 s | 233 s | 279 s | 84 MB |
+| ext4 (full copy) | after a remount | 59 s | 424 s | 483 s | 592 MB |
+| ext4 (full copy), after `sync` and load under 4 | after a remount | 38 s | 413 s | 451 s | 593 MB |
+
+One more XFS run, total only: 223 s. XFS booted a fresh clone in 233 s where ext4 needed 413 to 424 s, twice each.
+The cause is not established. Bytes added on ext4 are the host file system's, where other homes write too. The
+first ext4 run also overlapped the write-back of a 2.1 GB copy, hence the second. A phone already booted once is
+not covered here.
+
 ### Why not fuse-overlayfs
 
 Patch 0003's copy-on-write phone was booted for the first time here. Inside the phone, Darwin's `statfs` says:
