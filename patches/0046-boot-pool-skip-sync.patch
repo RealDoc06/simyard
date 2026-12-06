@@ -15,22 +15,18 @@ kernel writes the data back on its own schedule, so nothing is lost while
 the host stays up; after a host crash or power loss a phone can hold files
 it believed synced that are missing or half written.
 
-One marker carries the safety: <var>/<device folder>.unsynced, beside the
-folder, written and synced (file and folder) before the first boot that
-skips syncs, holding the host boot id.
+One marker and one gate carry the safety, nothing repairs on its own:
 
-- Every boot refuses a device whose marker is not the current boot id
-  (another host boot, empty, unreadable, or "copying"). A running device
-  has passed that gate, so it is never stale.
-- pool up is the one repair: under the pool's lock (take commits leases
-  under it), a stopped, unleased member or member's watch that is missing
-  or refused by the gate is copied again. A leased one is left alone; renew
-  on it fails with "lost to a host restart: release it".
-- Every clone copy (first creation, repair, erase) sets the marker to
-  "copying" before it starts (before the delete, when replacing) and removes
-  it only after the copy is whole and on disk (one syncfs), so a crash at any
-  point leaves a folder no boot accepts. cp dies with the launcher that
-  started it (PR_SET_PDEATHSIG), so it cannot write after the lock is gone.
+- <var>/.<device folder>.unsynced (hidden, so scans of var's device-a64-*
+  entries never meet it) is written and synced (file and folder) before the
+  first boot that skips syncs, holding the host boot id.
+- Every boot, and every start before it spawns the boot, refuses a device
+  whose marker holds another host boot id, is empty or cannot be read, with
+  one message naming the pool and the command that recreates it:
+  x86sim pool down --delete --force --pool <pool>.
+- Only a pool delete removes markers, after the devices' folders are gone.
+  An erase keeps the folder name and so keeps its marker: harmless during
+  the same host boot, stale like any other after a restart.
 
 What apps can see while the host is up: fsync on a pipe or socket and on a
 closed positive descriptor returns 0 where the kernel says EINVAL or EBADF,
@@ -171,17 +167,17 @@ index 8b01668..3ca2501 100644
 +    }
  }
 diff --git a/tools/launcher/core/src/boot/mod.rs b/tools/launcher/core/src/boot/mod.rs
-index 66267db..8df6989 100644
+index 66267db..1ec5ad2 100644
 --- a/tools/launcher/core/src/boot/mod.rs
 +++ b/tools/launcher/core/src/boot/mod.rs
 @@ -258,6 +258,11 @@ pub fn start(extra: &[String]) -> Result<i32> {
          None
      };
      anyhow::ensure!(!dev.join(crate::pool_overlay::INCOMPLETE).exists(), "incomplete clone {}; delete it before retrying", dev.display());
-+    // the one gate: a device whose marker says its data may be torn never boots, whoever starts it (pool.rs torn);
-+    // pool up copies a stopped, unleased pool member again
-+    if let Some(why) = crate::pool::torn(&dev) {
-+        return Err(fail(1, format!("x86sim boot: not booting {}: {why}. `x86sim pool up` copies a pool phone again (release it first if it is taken)", dev.display())));
++    // the one gate: a clone that skipped its sync calls before this host restarted may be torn and never boots,
++    // whoever starts it (pool.rs gate; its message names the command that recreates the pool)
++    if let Err(e) = crate::pool::gate(&dev) {
++        return Err(fail(1, format!("{e}")));
 +    }
      // Speed 24: a device's iOS version is its <device>/runtime (a runtimes/ dir name); A64_RUNTIME overrides. A device
      // whose runtime refuses its model is "unavailable" in CoreSimulator, which won't boot it.
@@ -192,7 +188,7 @@ index 66267db..8df6989 100644
  
 +    /// Whether this phone skips the wait in its sync calls (container::elide_sync_syscalls): a boot on a slow or busy
 +    /// disk spends minutes in them. Opt-in, X86SIM_POOL_SKIP_SYNC=1, and then only for a pool's clones, which are
-+    /// thrown away and copied again when their data may be torn (pool.rs torn, repair). Never a pool's template
++    /// recreated (pool delete) when their data may be torn (pool.rs gate). Never a pool's template
 +    /// (a torn template would be copied into every clone) and never under a setuid Darling.
 +    fn elide_sync(&self) -> bool {
 +        let id = self.d.dev.file_name().unwrap_or_default().to_string_lossy().into_owned();
@@ -221,307 +217,162 @@ index 66267db..8df6989 100644
          {
              c.env(k, v);
          }
+diff --git a/tools/launcher/core/src/instance.rs b/tools/launcher/core/src/instance.rs
+index 1cf24fb..6d02cd6 100644
+--- a/tools/launcher/core/src/instance.rs
++++ b/tools/launcher/core/src/instance.rs
+@@ -854,6 +854,8 @@ fn start_one(inst: &Instance, others: &[Status], mtlvk_wait: Option<&Path>, wait
+     if let Some(why) = &inst.unavailable {
+         anyhow::bail!("{} is unavailable: {why}", inst.name);
+     }
++    // a clone that may be torn after a host restart: refused here with the boot's own message (crate::pool::gate)
++    crate::pool::gate(&inst.dir)?;
+     // the host limits: refused here with the reason (the boot checks again and takes this claim over)
+     crate::limits::gate(&inst.dir, wait_s).with_context(|| format!("not starting {}", inst.name))?;
+     let s = load_settings(&inst.dir);
 diff --git a/tools/launcher/core/src/pool.rs b/tools/launcher/core/src/pool.rs
-index 87ba70c..38b3b43 100644
+index 87ba70c..04b6aba 100644
 --- a/tools/launcher/core/src/pool.rs
 +++ b/tools/launcher/core/src/pool.rs
-@@ -191,6 +191,124 @@ fn member_dir(name: &str) -> PathBuf {
+@@ -191,6 +191,86 @@ fn member_dir(name: &str) -> PathBuf {
      repo_root().join("var").join(format!("device-a64-{name}"))
  }
  
-+/// A pool's clone, phone or watch ("device-a64-<P>-<n>", "device-a64-<P>-<n>-watch") that the pool's state records as
-+/// a member or a member's watch (a phone created with such a name on its own is not one): disposable, made again from
-+/// the template at any time
-+pub fn is_clone(id: &str) -> bool {
-+    clone_of(id).is_some()
-+        && pools().iter().any(|p| {
-+            let st = std::fs::read(dir().join(format!("{p}.json"))).ok().and_then(|b| serde_json::from_slice::<State>(&b).ok());
-+            st.is_some_and(|st| st.members.values().any(|m| m.id == id || m.watch.as_deref() == Some(id)))
-+        })
++/// The pool a clone belongs to: the pool whose state records `id` ("device-a64-<P>-<n>", "device-a64-<P>-<n>-watch")
++/// as a member or a member's watch (a phone created with such a name on its own is not one)
++fn pool_of_clone(id: &str) -> Option<String> {
++    pools().into_iter().find(|p| {
++        let st = std::fs::read(dir().join(format!("{p}.json"))).ok().and_then(|b| serde_json::from_slice::<State>(&b).ok());
++        st.is_some_and(|st| st.members.values().any(|m| m.id == id || m.watch.as_deref() == Some(id)))
++    })
 +}
 +
-+/// The template folder name a clone was copied from
-+fn clone_of(id: &str) -> Option<String> {
-+    pools().into_iter().find_map(|p| {
-+        let n = id.strip_prefix(&format!("device-a64-{p}-"))?;
-+        let watch = n.ends_with("-watch");
-+        n.trim_end_matches("-watch").parse::<u32>().ok()?;
-+        Some(format!("device-a64-{}", if watch { watch_template_name(&p) } else { template_name(&p) }))
-+    })
++/// Whether `id` is a pool's clone (pool_of_clone): disposable, so it may skip its sync calls (boot/mod.rs elide_sync)
++pub fn is_clone(id: &str) -> bool {
++    pool_of_clone(id).is_some()
 +}
 +
 +fn host_boot() -> String {
 +    std::fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap_or_default().trim().to_string()
 +}
 +
-+/// <var>/<device folder>.unsynced, beside the folder (so it outlives the folder's delete). Absent: the folder is whole
-+/// and on disk. The current host boot id: the phone runs, or ran during this host boot, without waiting for its sync
-+/// calls (boot/mod.rs elide_sync). "copying" while clone_phone works. Anything else, or unreadable: the folder may be
-+/// torn, so no boot uses it (torn) and pool up copies it again (replace_clone).
++/// <var>/.<device folder>.unsynced, beside the folder, a hidden name so scans of var's "device-a64-*" entries never
++/// meet it. Written once a clone runs without waiting for its sync calls, holding the host boot id. Only a pool
++/// delete removes it (down), so a folder that stays never loses it.
 +fn marker(dev: &Path) -> PathBuf {
-+    let mut p = dev.as_os_str().to_owned();
-+    p.push(".unsynced");
-+    PathBuf::from(p)
++    let name = dev.file_name().unwrap_or_default().to_string_lossy();
++    dev.with_file_name(format!(".{name}.unsynced"))
 +}
 +
-+/// Syncs the folder that holds `p` (a rename, a create or an unlink in it is then on disk)
-+fn sync_parent(p: &Path) -> Result<()> {
-+    std::fs::File::open(p.parent().context("no parent folder")?)?.sync_all()?;
-+    Ok(())
-+}
-+
-+/// Sets the marker of the device in `dev` to `text`, durably (file and folder synced)
-+fn write_marker(dev: &Path, text: &str) -> Result<()> {
-+    use std::io::Write;
-+    let (f, mut tmp) = (marker(dev), marker(dev).into_os_string());
-+    tmp.push(".tmp");
-+    let mut out = std::fs::File::create(&tmp)?;
-+    out.write_all(text.as_bytes())?;
-+    out.sync_all()?;
-+    std::fs::rename(&tmp, &f)?;
-+    sync_parent(&f)
-+}
-+
-+/// Records that the phone in `dev` runs without waiting for its sync calls during this host boot: before its first
-+/// such write. While this host boot lasts the page cache holds everything it wrote, so stops and restarts lose nothing.
++/// Records, on disk (file and folder synced), that the clone in `dev` runs without waiting for its sync calls during
++/// this host boot: before its first such write. While this host boot lasts the page cache holds all it wrote.
 +pub fn mark_unsynced(dev: &Path) -> Result<()> {
++    use std::io::Write;
 +    let boot = host_boot();
 +    anyhow::ensure!(!boot.is_empty(), "no host boot id");
-+    write_marker(dev, &boot)
++    let (f, tmp) = (marker(dev), dev.with_file_name(format!(".{}.unsynced.tmp", dev.file_name().unwrap_or_default().to_string_lossy())));
++    let mut out = std::fs::File::create(&tmp)?;
++    out.write_all(boot.as_bytes())?;
++    out.sync_all()?;
++    std::fs::rename(&tmp, &f)?;
++    std::fs::File::open(dev.parent().context("no parent folder")?)?.sync_all()?;
++    Ok(())
 +}
 +
-+/// Why the device in `dev` must not boot (its marker, see `marker`), if it must not. Checked by every boot
-+/// (boot/mod.rs), by renew, and by pool up to decide what to copy again.
-+pub fn torn(dev: &Path) -> Option<String> {
++/// Removes the markers of the deleted devices in `devs` (down --delete, after their folders are gone), durably
++fn retire_markers(devs: &[PathBuf]) -> Result<()> {
++    let mut any = None;
++    for d in devs.iter().filter(|d| !d.exists()) {
++        match std::fs::remove_file(marker(d)) {
++            Ok(()) => any = d.parent(),
++            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
++            Err(e) => return Err(e.into()),
++        }
++    }
++    if let Some(var) = any {
++        std::fs::File::open(var)?.sync_all()?;
++    }
++    Ok(())
++}
++
++/// Why the device in `dev` may be torn, if it may: its marker holds another host boot id, is empty, or cannot be
++/// read. No marker, or this host boot's id: whole.
++fn torn(dev: &Path) -> Option<String> {
 +    match std::fs::read_to_string(marker(dev)) {
 +        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-+        Ok(b) if b.trim() == "copying" => Some("its copy from the template did not finish".into()),
 +        Ok(b) if !b.trim().is_empty() && b.trim() == host_boot() => None,
-+        Ok(_) => Some("it ran without waiting for sync calls before this host boot, so its data may be torn".into()),
-+        Err(e) => Some(format!("its marker cannot be read ({e})")),
++        Ok(_) => Some("it ran without waiting for sync calls before this host restarted, so its data may be torn".into()),
++        Err(e) => Some(format!("its marker {} cannot be read ({e})", marker(dev).display())),
 +    }
 +}
 +
-+/// Runs `copy`, which makes the folder `dev`, so that a folder it leaves half made never boots: the marker says
-+/// "copying" (on disk) until the copy returned Ok and everything in its file system is on disk (one syncfs).
-+fn copy_whole(dev: &Path, copy: impl FnOnce() -> Result<()>) -> Result<()> {
-+    use std::os::fd::AsRawFd;
-+    write_marker(dev, "copying")?;
-+    copy()?;
-+    let d = std::fs::File::open(dev)?;
-+    // SAFETY: a valid open descriptor
-+    anyhow::ensure!(unsafe { libc::syncfs(d.as_raw_fd()) } == 0, "syncing {}: {}", dev.display(), std::io::Error::last_os_error());
-+    std::fs::remove_file(marker(dev))?;
-+    sync_parent(dev)
-+}
-+
-+/// Makes a command's process die with this one (SIGKILL when the thread that started it ends), so a copy cannot go
-+/// on writing after the lock its parent held is gone
-+fn die_with_parent(c: &mut Command) -> &mut Command {
-+    use std::os::unix::process::CommandExt;
-+    let parent = std::process::id() as libc::pid_t;
-+    // SAFETY: prctl and getppid only, both async-signal-safe, in the child before exec
-+    unsafe {
-+        c.pre_exec(move || {
-+            if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0 || libc::getppid() != parent {
-+                return Err(std::io::Error::other("the parent is gone"));
-+            }
-+            Ok(())
-+        })
++/// The boot gate (boot/mod.rs, and instance::start_one so a start says it at once): Err with the one plain message
++/// naming the pool and the command that recreates it, for a device that may be torn
++pub fn gate(dev: &Path) -> Result<()> {
++    let Some(why) = torn(dev) else { return Ok(()) };
++    let id = dev.file_name().unwrap_or_default().to_string_lossy();
++    let name = id.strip_prefix("device-a64-").unwrap_or(&id);
++    match pool_of_clone(&id) {
++        Some(p) => bail!("{name} cannot boot: {why}. Recreate pool {p}: x86sim pool down --delete --force --pool {p}"),
++        None => bail!("{name} cannot boot: {why}. Delete it: x86sim device delete {name}"),
 +    }
-+}
-+
-+/// The device `id` (a pool clone) copied again from `tpl`: what is there is deleted first. The marker says "copying"
-+/// from before the delete until the new copy is whole, so a crash at any point leaves a folder no boot accepts.
-+/// Called by pool up under the pool's lock (stopped, unleased members only) and by erase.
-+fn replace_clone(tpl: &Instance, id: &str) -> Result<()> {
-+    let dev = repo_root().join("var").join(id);
-+    write_marker(&dev, "copying")?;
-+    if dev.exists() {
-+        wait_gone(&dev, 90)?;
-+        let _l = crate::devlife::Lifecycle::take(&dev, "re-clone pool member")?;
-+        pool_overlay::unmount(&dev)?;
-+        std::fs::remove_dir_all(&dev)?;
-+    }
-+    clone_phone(tpl, id.strip_prefix("device-a64-").unwrap_or(id))?;
-+    Ok(())
 +}
 +
  /// A pool's template (phone or watch): kept for cloning, never offered for pairing
  pub fn is_template(id: &str) -> bool {
      pools().iter().any(|p| id == format!("device-a64-{}", template_name(p)) || id == format!("device-a64-{}", watch_template_name(p)))
-@@ -233,9 +351,8 @@ pub fn ensure_watch(pool: &str, id: &str, log: &mut dyn FnMut(&str)) -> Result<S
-     prepare_template(&tpl, log)?;
-     wait_gone(&tpl.dir, 30)?;
-     let wname = watch_name_of(id);
--    if !member_dir(&wname).exists() {
--        let t0 = std::time::Instant::now();
--        clone_phone(&tpl, &wname)?;
-+    let t0 = std::time::Instant::now();
-+    if repair(pool, &tpl, id, &format!("device-a64-{wname}"))? {
-         log(&format!("{wname}: cloned from {} in {:.1} s", tpl.name, t0.elapsed().as_secs_f64()));
+@@ -1249,6 +1329,7 @@ pub fn down(pool: &str, delete: bool, force: bool, log: &mut dyn FnMut(&str)) ->
      }
-     let w = instance::find(&format!("device-a64-{wname}")).context("the new watch vanished")?;
-@@ -266,6 +383,24 @@ pub fn ensure_watch(pool: &str, id: &str, log: &mut dyn FnMut(&str)) -> Result<S
-     Ok(w.id)
- }
- 
-+/// Pool up's repair, the one place a clone is copied again: under the pool's lock (take commits leases under it), the
-+/// device `dev_id` of member `member` (the member itself or its watch) is copied from `tpl` when it is missing or must
-+/// not boot (torn), unless it runs or the member is leased (a leased member that must not boot stays as it is: its
-+/// taker has to release it). Ok(true) when it copied.
-+fn repair(pool: &str, tpl: &Instance, member: &str, dev_id: &str) -> Result<bool> {
-+    let dev = repo_root().join("var").join(dev_id);
-+    with_state(pool, |st| {
-+        if st.members.get(member).is_some_and(|m| m.state == "leased") || running(dev_id) || (dev.exists() && torn(&dev).is_none()) {
-+            return Ok(false);
-+        }
-+        if let Some(why) = torn(&dev) {
-+            eprintln!("x86sim pool: {dev_id}: {why}: copying it again from {}", tpl.name);
-+        }
-+        replace_clone(tpl, dev_id)?;
-+        Ok(true)
-+    })
-+}
-+
- /// Boots member `id` and its watch (if any) and waits for both home screens. A running phone whose pairing changed
- /// since its boot is restarted for it (crate::pairs::apply).
- fn bring_up(id: &str, watch: Option<&str>) -> Result<()> {
-@@ -508,6 +643,13 @@ pub fn clone_phone(tpl: &Instance, name: &str) -> Result<PathBuf> {
-     let dst = member_dir(name);
-     anyhow::ensure!(!name.is_empty() && !name.contains('/') && !name.contains(".."), "bad device name {name:?}");
-     anyhow::ensure!(!dst.exists(), "{} exists", dst.display());
-+    copy_whole(&dst.clone(), || copy_clone(tpl, name, &dst))?;
-+    Ok(dst)
-+}
-+
-+/// clone_phone's copy of `tpl` into `dst`, which does not exist yet
-+fn copy_clone(tpl: &Instance, name: &str, dst: &Path) -> Result<()> {
-+    let dst = dst.to_path_buf();
-     if std::env::var("X86SIM_POOL_OVERLAY").as_deref() == Ok("1") && !reflink_supported() {
-         std::fs::create_dir(&dst)?;
-         std::fs::write(dst.join(pool_overlay::INCOMPLETE), "")?;
-@@ -518,9 +660,9 @@ pub fn clone_phone(tpl: &Instance, name: &str) -> Result<PathBuf> {
-             return Err(error);
+     if delete {
+         let mut ids: Vec<String> = st.members.keys().cloned().collect();
++        let marker_ids: Vec<PathBuf> = ids.iter().chain(st.members.values().filter_map(|m| m.watch.as_ref())).map(|i| repo_root().join("var").join(i)).collect();
+         ids.extend(st.members.values().filter_map(|m| m.watch.clone()));
+         ids.push(format!("device-a64-{}", template_name(pool)));
+         ids.push(format!("device-a64-{}", watch_template_name(pool)));
+@@ -1279,6 +1360,8 @@ pub fn down(pool: &str, delete: bool, force: bool, log: &mut dyn FnMut(&str)) ->
          }
-         std::fs::remove_file(dst.join(pool_overlay::INCOMPLETE))?;
--        return Ok(dst);
-+        return Ok(());
-     }
--    let out = Command::new("cp").args(["-a", "--reflink=auto"]).arg(&tpl.dir).arg(&dst).output()?;
-+    let out = die_with_parent(Command::new("cp").args(["-a", "--reflink=auto"]).arg(&tpl.dir).arg(&dst)).output()?;
-     if !out.status.success() {
-         let _ = std::fs::remove_dir_all(&dst);
-         bail!("copying {}: {}", tpl.dir.display(), String::from_utf8_lossy(&out.stderr).trim());
-@@ -529,7 +671,7 @@ pub fn clone_phone(tpl: &Instance, name: &str) -> Result<PathBuf> {
-         let _ = std::fs::remove_dir_all(&dst);
-         return Err(error);
-     }
--    Ok(dst)
-+    Ok(())
- }
- 
- fn configure_clone(tpl: &Instance, name: &str, dst: &Path) -> Result<()> {
-@@ -711,10 +853,10 @@ pub fn up(pool: &str, n: usize, o: &UpOpts, log: &mut dyn FnMut(&str)) -> Result
-         let name = format!("{pool}-{i}");
-         let id = format!("device-a64-{name}");
-         let dev = member_dir(&name);
--        anyhow::ensure!(!dev.join(pool_overlay::INCOMPLETE).exists(), "incomplete clone {}; delete it before retrying", dev.display());
--        if !dev.exists() {
--            let t0 = std::time::Instant::now();
--            clone_phone(&tpl, &name)?;
-+        // (a half-made overlay clone whose marker says so is copied again below)
-+        anyhow::ensure!(!dev.join(pool_overlay::INCOMPLETE).exists() || torn(&dev).is_some(), "incomplete clone {}; delete it before retrying", dev.display());
-+        let t0 = std::time::Instant::now();
-+        if repair(pool, &tpl, &id, &id)? {
-             let kind = if reflink { "reflink" } else if pool_overlay::has_overlay(&dev) { "fuse-overlayfs" } else { "full copy" };
-             log(&format!("{name}: cloned from {} in {:.1} s ({kind})", tpl.name, t0.elapsed().as_secs_f64()));
-         }
-@@ -994,6 +1136,12 @@ pub fn renew(pool: &str, phone: &str, ttl_s: u64) -> Result<u64> {
-         reap(st);
-         let id = member_of(st, phone)?;
-         let m = st.members.get_mut(&id).unwrap();
-+        // a phone that must not boot since a host restart cannot be used again under this lease
-+        for d in std::iter::once(&id).chain(m.watch.as_ref()) {
-+            if let Some(why) = torn(&repo_root().join("var").join(d)) {
-+                bail!("{phone} was lost to a host restart ({why}): release it");
-+            }
-+        }
-         let l = m.lease.as_mut().filter(|_| m.state == "leased").with_context(|| format!("{phone} is not taken"))?;
-         l.expires = now() + if ttl_s == 0 { DEFAULT_TTL_S } else { ttl_s };
-         Ok(l.expires)
-@@ -1072,13 +1220,7 @@ pub fn reset_worker(pool: &str, id: &str, mode: &str, apps_at_take: &[String], w
-             }
-             // the same folders again: the same UDIDs (crate::mksimdevice), so the pair still names them
-             for (d, t) in std::iter::once((&inst, &tpl)).chain(watch.as_ref().zip(wtpl.as_ref())) {
--                let name = d.id.strip_prefix("device-a64-").unwrap_or(&d.id).to_string();
--                {
--                    let _lock = crate::devlife::Lifecycle::take(&d.dir, "erase pool member")?;
--                    pool_overlay::unmount(&d.dir)?;
--                    std::fs::remove_dir_all(&d.dir)?;
--                }
--                clone_phone(t, &name)?;
-+                replace_clone(t, &d.id)?;
-             }
-             bring_up(id, watch.as_ref().map(|w| w.id.as_str()))?;
-             say("erased (fresh clone of the template) and booted");
-@@ -1355,6 +1497,61 @@ mod tests {
+         pool_overlay::remove_base(&format!("device-a64-{}", template_name(pool)))?;
+         pool_overlay::remove_base(&format!("device-a64-{}", watch_template_name(pool)))?;
++        // the old data is gone: its markers go too (the one place a marker is removed)
++        retire_markers(&marker_ids)?;
+         // removed while holding the lock (lock_pool: a waiter on the old file opens the path again)
+         let lock = lock_pool(pool)?;
+         let _ = std::fs::remove_file(dir().join(format!("{pool}.json")));
+@@ -1355,6 +1438,39 @@ mod tests {
          let _ = std::fs::remove_file(&p);
      }
  
 +    #[test]
 +    fn a_device_boots_only_with_no_marker_or_this_host_boots() {
-+        let dev = std::env::temp_dir().join(format!("x86sim-marker-{}", std::process::id()));
++        let dev = std::env::temp_dir().join(format!("device-a64-gate-{}", std::process::id()));
 +        std::fs::create_dir_all(&dev).unwrap();
++        assert!(marker(&dev).file_name().unwrap().to_string_lossy().starts_with('.'), "var scans for device-a64-* skip it");
 +        assert_eq!(torn(&dev), None, "no marker");
 +        mark_unsynced(&dev).unwrap();
 +        assert_eq!(torn(&dev), None, "same host boot: the page cache has it all");
 +        for stale in ["an-earlier-boot", "", "copying"] {
 +            std::fs::write(marker(&dev), stale).unwrap();
-+            assert!(torn(&dev).is_some(), "marker {stale:?}");
++            assert!(gate(&dev).is_err(), "marker {stale:?}");
 +        }
 +        std::fs::remove_file(marker(&dev)).unwrap();
 +        std::fs::create_dir(marker(&dev)).unwrap();
-+        assert!(torn(&dev).is_some(), "a marker that cannot be read");
++        assert!(gate(&dev).is_err(), "a marker that cannot be read");
 +        std::fs::remove_dir(marker(&dev)).unwrap();
 +        std::fs::remove_dir_all(&dev).unwrap();
 +    }
 +
 +    #[test]
-+    fn a_copy_that_stops_part_way_never_boots_and_the_next_one_finishes() {
-+        let dev = std::env::temp_dir().join(format!("x86sim-copy-{}", std::process::id()));
-+        let _ = std::fs::remove_dir_all(&dev);
-+        let half = copy_whole(&dev, || {
-+            std::fs::create_dir(&dev)?;
-+            bail!("killed part way")
-+        });
-+        assert!(half.is_err() && torn(&dev).is_some(), "the half-made folder is refused");
-+        std::fs::remove_dir_all(&dev).unwrap();
-+        copy_whole(&dev, || Ok(std::fs::create_dir(&dev)?)).unwrap();
-+        assert_eq!(torn(&dev), None, "a whole copy boots");
-+        std::fs::remove_dir_all(&dev).unwrap();
-+    }
-+
-+    #[test]
-+    fn a_copy_dies_with_the_process_that_started_it() {
-+        let mut p = [0; 2];
-+        assert_eq!(unsafe { libc::pipe(p.as_mut_ptr()) }, 0);
-+        let pid = unsafe { libc::fork() };
-+        if pid == 0 {
-+            // the repair's process: starts a long "copy", then dies
-+            let child = die_with_parent(Command::new("sleep").arg("30")).spawn().map(|c| c.id()).unwrap_or(0);
-+            unsafe { libc::write(p[1], (&child as *const u32).cast(), 4) };
-+            unsafe { libc::_exit(0) };
++    fn a_pool_delete_retires_the_markers_of_deleted_devices_only() {
++        let var = std::env::temp_dir().join(format!("x86sim-retire-{}", std::process::id()));
++        let (gone, kept) = (var.join("device-a64-p-1"), var.join("device-a64-p-2"));
++        std::fs::create_dir_all(&kept).unwrap();
++        for d in [&gone, &kept] {
++            std::fs::write(marker(d), "an-earlier-boot").unwrap();
 +        }
-+        let mut child = 0u32;
-+        assert_eq!(unsafe { libc::read(p[0], (&mut child as *mut u32).cast(), 4) }, 4);
-+        unsafe { libc::waitpid(pid, std::ptr::null_mut(), 0) };
-+        assert!(child > 0);
-+        let gone = (0..50).any(|_| {
-+            std::thread::sleep(std::time::Duration::from_millis(50));
-+            std::fs::read_to_string(format!("/proc/{child}/stat")).map_or(true, |s| s.split(") ").nth(1).is_some_and(|r| r.starts_with('Z')))
-+        });
-+        assert!(gone, "the copy outlived its parent");
++        retire_markers(&[gone.clone(), kept.clone(), var.join("device-a64-p-3")]).unwrap();
++        assert!(!marker(&gone).exists(), "the deleted device's marker is gone");
++        assert!(marker(&kept).exists(), "a folder that is still there keeps its marker");
++        std::fs::remove_dir_all(&var).unwrap();
 +    }
 +
      #[test]
@@ -529,4 +380,3 @@ index 87ba70c..38b3b43 100644
          assert!(check_name("pool").is_ok());
 -- 
 2.47.3
-

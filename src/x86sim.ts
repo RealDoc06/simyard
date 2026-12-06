@@ -204,9 +204,18 @@ export async function run(
 	} catch (error) {
 		const e = error as { stderr?: string; message: string };
 		throw new Error(
-			`x86sim ${tool} ${args.join(" ")} failed: ${e.stderr?.trim() || e.message}`,
+			gateMessage(e.stderr ?? "") ??
+				`x86sim ${tool} ${args.join(" ")} failed: ${e.stderr?.trim() || e.message}`,
 		);
 	}
+}
+
+// The boot gate of patch 0046: a pool clone that skipped its sync calls before the host restarted may be torn and
+// never boots. Its message names the command that recreates the pool, so callers get it alone and unchanged.
+export function gateMessage(stderr: string) {
+	return /\S+ cannot boot: .* (?:Recreate pool \S+|Delete it): .*$/m.exec(
+		stderr,
+	)?.[0];
 }
 
 // x86Sim names a runtime's folder `<platform>-<version>-<build>-<arch>`, e.g. ios-27.2-24B8117-arm64.

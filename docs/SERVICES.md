@@ -44,9 +44,9 @@ differences an app can observe while the host stays up:
 - A disk write error that the kernel would return from `fsync` or `fdatasync` (EIO, ENOSPC at write-back) is hidden:
   the app is told its data is safe. The calls also no longer wait for the data to reach the disk.
 
-After a host restart, clean or not, no such clone boots again (every boot checks a marker beside its folder).
-`pool up`, which a cold take runs, copies a stopped, free one again from its template; a taken one stays refused
-until it is released.
+After a host restart, clean or not, no such clone boots again: every boot checks a marker beside its folder and
+refuses with a message naming its pool. The user then deletes the pool (`x86sim pool down --delete --force --pool
+<pool>`, README) and the next take builds it again. Nothing repairs a clone on its own.
 
 ## Added to x86Sim's set
 

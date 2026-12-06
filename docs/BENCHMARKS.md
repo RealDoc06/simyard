@@ -574,7 +574,8 @@ Per build:
 - Runs 7 to 10, the first build of this patch (4a91015): takes 159 and 388 s real, 199 and 70 s skipped. Run 7
   was the first boot after a ten-minute compile on that VM, so nothing of the runtime was in memory.
 
-These runs do not settle the gain: two pairs per build, one of them slower skipped, and one failed install. The
+These runs do not settle the gain: three pairs on the earlier build and two on the later one, where one pair was
+slower skipped, and one failed install (run 2, counted as failed). The
 disk is a shared hard disk, and the runtime's FUSE mounts may add to the wait. A rerun on the final build alone
 follows. Until then, and until an SSD host has numbers too, real syncs stay the default.
 
@@ -615,7 +616,7 @@ What the patch does and what it costs:
 
 Checked live on the same VM with the first build of this patch (4a91015, before the opt-in; load 17 to 29):
 
-- Re-clone (that build's recovery, since replaced): a stopped clone given a marker from another host boot was deleted and cloned again before its boot
+- Re-clone (that build's recovery, since removed: a stale clone now refuses to boot until its pool is deleted): a stopped clone given a marker from another host boot was deleted and cloned again before its boot
   (new folder, its installd logs gone, a new marker with this host boot), then booted with `Seccomp: 2`. The take
   took 1,508 s, almost all of it the full copy of the 538 MB template: this VM's disk has no reflinks, and another
   home was busy on it.
