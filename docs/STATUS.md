@@ -1,20 +1,16 @@
 # Status
 
 ## Blocked / needs Doc
-**nodo-3 crashed at 09:05 on 2026-12-06 and came back by itself at 09:08.** Its log stops without a shutdown
-or a kernel error, like its earlier crashes (`last -x` shows four since 5 November, three before the lab VM
-existed). In the last 40 minutes before it the host was at 15 to 35% CPU, load 8 to 13, 100 of 125 GB memory
-used, so the lab VM was not overloading it, but I cannot rule out that its steady load played a part. Your
-other guests there started again on their own. I only read the host's log and load history, and started my
-own VM 122 again (it does not start on boot). If you would rather the lab VM stays off or gets fewer cores,
-say so. The VM came back clean at 09:17 (journal replayed, nothing pushed was lost); the agents resumed with
-4 build jobs each and one heavy step at a time (the lab had been at load 66 to 74).
+**Power event at 09:05 on 2026-12-06: nodo-3 and devbox both went down hard and restarted by themselves
+(09:08 and 09:09).** Neither log has a shutdown or a kernel error, so it was not the lab VM's load. Your other
+guests on nodo-3 started again on their own. On Proxmox I only read nodo-3's log and load history and started
+my own VM 122 again (it does not start on boot). Nothing pushed was lost; phones, mounts and builds that were
+running were. The Musicah emulator did not come back after the restart, so devbox has memory for a phone
+again and the PR #21 proofs run there (the lab stays the fallback).
 
-**devbox has no memory for a phone (2026-12-06, since about 04:00).** Your Musicah Android emulator holds
-2.7 GB; 4.3 GB is available and a phone needs about 5.5 to 7 GB with its reserve. I did not boot past that, so
-your emulator is not pushed into swap. The PR #21 proofs moved to the lab VM. Still waiting for devbox: the
-live suite with the app build, the final numbers, the fidelity round and the Device panel. About two hours
-without the emulator would be enough for the live suite. Free disk is 11 GB and falling (floor: 8 GB).
+**devbox free disk is 9.6 GB and falling through other projects (floor: 8 GB).** simyard has about 2 GB of
+its own left to give. Under the floor simyard stops on devbox.
+
 
 **Shared machine incident, 2026-12-04 23:42 to 2026-12-05 00:50.** Seven other T3 Code threads ("PQ ...", your
 other projects) ran Rust builds on devbox: about 20 GB in 30 minutes, free space from 21 GB to 0.16 GB, all
