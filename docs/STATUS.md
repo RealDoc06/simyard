@@ -178,6 +178,12 @@ Doc's instruction on 2026-12-04: finish everything still open.
       16 s, 8.31 GB freed, nothing of the other runtime stopped, no mount left. Live suite on the stack:
       take, install, launch and tap pass 3 of 3, then it stops at `type` (the bug on main that #29 fixes).
       Open: main never booted in 4 tries on the loaded lab, so no same-home comparison yet.
+      Review (GPT Sol, code and scratch runs): #23 merge after fixes (a killed install keeps unpacking and
+      can race its retry; empty downloads are retried without limit; needs Node 24.2), #32 do not merge
+      (`runtime rm` can delete a leased phone, and can delete outside the chosen home through a symlink or
+      an empty `SIMYARD_HOME`), #33 merge after fixes (the probe file can overwrite a file through a
+      symlink; wording). Back with the disk agent, fixes before new savings, then two live runs and a
+      re-check.
     - Asked Doc: phones on an XFS volume on devbox (one sudo loop mount) would save about 1.4 GB per phone.
   - PR #29 (actions, stacked on #21): a tap through MCP 1.5 to 1.6 s against 2.5 s, a screen read 0.5 s
     against 1.3 s. Not reviewed yet; waits for #21.
