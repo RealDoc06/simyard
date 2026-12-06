@@ -1,6 +1,12 @@
 # Status
 
 ## Blocked / needs Doc
+**devbox has no memory for a phone (2026-12-06, since about 04:00).** Your Musicah Android emulator holds
+2.7 GB; 4.3 GB is available and a phone needs about 5.5 to 7 GB with its reserve. I did not boot past that, so
+your emulator is not pushed into swap. The PR #21 proofs moved to the lab VM. Still waiting for devbox: the
+live suite with the app build, the final numbers, the fidelity round and the Device panel. About two hours
+without the emulator would be enough for the live suite. Free disk is 11 GB and falling (floor: 8 GB).
+
 **Shared machine incident, 2026-12-04 23:42 to 2026-12-05 00:50.** Seven other T3 Code threads ("PQ ...", your
 other projects) ran Rust builds on devbox: about 20 GB in 30 minutes, free space from 21 GB to 0.16 GB, all
 CPUs busy. I did not touch those threads or their files. I deleted simyard's own temp files and its iOS 27.2
@@ -307,6 +313,9 @@ Doc's instruction on 2026-12-04: finish everything still open.
   The MCP server does not depend on either. Doc decides when milestone 5 starts; (a) is the default.
 
 ## Decisions
+- 2026-12-06: the PR #21 proofs run on the lab VM (home `~/sy/base`, given up by the speed agent, who keeps
+  `~/sy/b`), because devbox has no memory for a phone while another project's emulator runs. Lab timings
+  count only as "not worse" checks. The devbox live suite runs when there is room.
 - 2026-12-06: skipping sync calls (PR #35) ships as an opt-in, real syncs stay the default. The reviewer
   showed apps can observe it, and the gain is shown only on the lab's hard disk so far. Whether it becomes the
   default is Doc's call once there are numbers from an SSD host (devbox) as well.
