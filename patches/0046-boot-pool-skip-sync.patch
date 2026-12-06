@@ -6,31 +6,50 @@ threads 2,400 thread-seconds inside those calls in disk wait, one Darling
 process inside sync(2) for 668 s of it. No sampled boot waited in syncfs or
 sync_file_range.
 
-With X86SIM_POOL_SKIP_SYNC=1, a seccomp filter set before the container of
-a pool's clone starts makes fsync, fdatasync and sync return 0 at once for
-the phone's processes. The kernel writes the data back on its own schedule,
-so nothing is lost while the host stays up. After a host crash or power loss
-a phone can hold files it believed synced that are missing or half written,
-so:
+With X86SIM_POOL_SKIP_SYNC=1 (x86sim.env or the environment), a seccomp
+filter set before the container of a pool's clone starts makes fsync,
+fdatasync and sync return 0 at once for the phone's processes. A clone is a
+member, or a member's watch, that the pool's state records. The template
+never runs this way: a torn template would be copied into every clone. The
+kernel writes the data back on its own schedule, so nothing is lost while
+the host stays up; after a host crash or power loss a phone can hold files
+it believed synced that are missing or half written.
 
-- a pool's template never runs this way: a torn template would be copied
-  into every clone;
-- such a clone is marked with the host boot it runs under, on disk before
-  the container starts. A clone marked under an earlier host boot, or whose
-  marker cannot be read or is empty, never boots (every boot checks) and is
-  never leased; pool up and take clone it again from its template;
-- a clone is a member (or a member's watch) the pool's state records, not
-  any phone named like one;
-- a re-clone holds <folder>.reclone, beside the folder, from before the old
-  folder is touched until the new clone is whole: it is the lock and the
-  record, so nothing boots the folder in between and an interrupted re-clone
-  is finished by the next pool up or take. Erase uses the same path.
+One marker carries the safety: <var>/<device folder>.unsynced, beside the
+folder, written and synced (file and folder) before the first boot that
+skips syncs, holding the host boot id.
+
+- Every boot refuses a device whose marker is not the current boot id
+  (another host boot, empty, unreadable, or "copying"). A running device
+  has passed that gate, so it is never stale.
+- pool up is the one repair: under the pool's lock (take commits leases
+  under it), a stopped, unleased member or member's watch that is missing
+  or refused by the gate is copied again. A leased one is left alone; renew
+  on it fails with "lost to a host restart: release it".
+- Every clone copy (first creation, repair, erase) sets the marker to
+  "copying" before it starts (before the delete, when replacing) and removes
+  it only after the copy is whole and on disk (one syncfs), so a crash at any
+  point leaves a folder no boot accepts. cp dies with the launcher that
+  started it (PR_SET_PDEATHSIG), so it cannot write after the lock is gone.
 
 What apps can see while the host is up: fsync on a pipe or socket and on a
 closed positive descriptor returns 0 where the kernel says EINVAL or EBADF,
 and write-back errors are not reported by these calls. A negative descriptor
 still reaches the kernel (EBADF after a failed open).
 ---
+diff --git a/cli/lib/config.sh b/cli/lib/config.sh
+index a9851cf..7887c35 100644
+--- a/cli/lib/config.sh
++++ b/cli/lib/config.sh
+@@ -5,7 +5,7 @@
+ # The sudo password is never configured here: scripts that need root read SUDO_PASS from the environment
+ # (or use a cached sudo).
+ : "${X86SIM_ROOT:?X86SIM_ROOT must be set}"
+-_x86sim_keys="X86SIM_ARCH X86SIM_PREFIX X86SIM_RUNTIME X86SIM_DEVICE X86SIM_STATE X86SIM_SCRATCH X86SIM_MTLVK X86SIM_MAC X86SIM_FM_RELAY X86SIM_SCREENS X86SIM_BOOT_SECS X86SIM_DPREFIX X86SIM_DARLING_BUILD X86SIM_METAL MTLVK_DEVICE VK_ICD_FILENAMES MESA_VK_DEVICE_SELECT DISPLAY X86SIM_MAX_DEVICES X86SIM_COUNT_WATCHES X86SIM_MIN_FREE_MEM X86SIM_MAX_LOAD X86SIM_TOTAL_MEM_MAX X86SIM_MEM_MAX X86SIM_CPU_QUOTA X86SIM_CPU_WEIGHT X86SIM_IO_MAX X86SIM_IO_IOPS X86SIM_DEVICE_SWAP"
++_x86sim_keys="X86SIM_ARCH X86SIM_POOL_SKIP_SYNC X86SIM_PREFIX X86SIM_RUNTIME X86SIM_DEVICE X86SIM_STATE X86SIM_SCRATCH X86SIM_MTLVK X86SIM_MAC X86SIM_FM_RELAY X86SIM_SCREENS X86SIM_BOOT_SECS X86SIM_DPREFIX X86SIM_DARLING_BUILD X86SIM_METAL MTLVK_DEVICE VK_ICD_FILENAMES MESA_VK_DEVICE_SELECT DISPLAY X86SIM_MAX_DEVICES X86SIM_COUNT_WATCHES X86SIM_MIN_FREE_MEM X86SIM_MAX_LOAD X86SIM_TOTAL_MEM_MAX X86SIM_MEM_MAX X86SIM_CPU_QUOTA X86SIM_CPU_WEIGHT X86SIM_IO_MAX X86SIM_IO_IOPS X86SIM_DEVICE_SWAP"
+ # limit values an earlier config.sh exported only because limits.env (or x86sim.env) had them, not the caller: dropped,
+ # so a long-lived parent (the hub's x86sim-serve) never freezes them and a saved change applies to the next command.
+ # A value the caller set differs from the recorded one and is kept.
 diff --git a/tools/launcher/core/src/boot/container.rs b/tools/launcher/core/src/boot/container.rs
 index 8b01668..3ca2501 100644
 --- a/tools/launcher/core/src/boot/container.rs
@@ -152,27 +171,28 @@ index 8b01668..3ca2501 100644
 +    }
  }
 diff --git a/tools/launcher/core/src/boot/mod.rs b/tools/launcher/core/src/boot/mod.rs
-index 66267db..cc44e40 100644
+index 66267db..8df6989 100644
 --- a/tools/launcher/core/src/boot/mod.rs
 +++ b/tools/launcher/core/src/boot/mod.rs
-@@ -258,6 +258,10 @@ pub fn start(extra: &[String]) -> Result<i32> {
+@@ -258,6 +258,11 @@ pub fn start(extra: &[String]) -> Result<i32> {
          None
      };
      anyhow::ensure!(!dev.join(crate::pool_overlay::INCOMPLETE).exists(), "incomplete clone {}; delete it before retrying", dev.display());
-+    // a pool clone whose data may be torn never boots, whoever starts it: pool up or a take clones it again first
++    // the one gate: a device whose marker says its data may be torn never boots, whoever starts it (pool.rs torn);
++    // pool up copies a stopped, unleased pool member again
 +    if let Some(why) = crate::pool::torn(&dev) {
-+        return Err(fail(1, format!("x86sim boot: not booting {}: {why}; `x86sim pool up` or a take clones it again", dev.display())));
++        return Err(fail(1, format!("x86sim boot: not booting {}: {why}. `x86sim pool up` copies a pool phone again (release it first if it is taken)", dev.display())));
 +    }
      // Speed 24: a device's iOS version is its <device>/runtime (a runtimes/ dir name); A64_RUNTIME overrides. A device
      // whose runtime refuses its model is "unavailable" in CoreSimulator, which won't boot it.
      let runtime = match std::env::var_os("A64_RUNTIME") {
-@@ -805,11 +809,25 @@ impl Boot {
+@@ -805,11 +810,25 @@ impl Boot {
          Ok(f)
      }
  
 +    /// Whether this phone skips the wait in its sync calls (container::elide_sync_syscalls): a boot on a slow or busy
 +    /// disk spends minutes in them. Opt-in, X86SIM_POOL_SKIP_SYNC=1, and then only for a pool's clones, which are
-+    /// thrown away and cloned again when their data may be torn (pool.rs torn, ensure_clone). Never a pool's template
++    /// thrown away and copied again when their data may be torn (pool.rs torn, repair). Never a pool's template
 +    /// (a torn template would be copied into every clone) and never under a setuid Darling.
 +    fn elide_sync(&self) -> bool {
 +        let id = self.d.dev.file_name().unwrap_or_default().to_string_lossy().into_owned();
@@ -192,7 +212,7 @@ index 66267db..cc44e40 100644
          let timeout = if self.keep { 86400 } else { self.secs + 5 };
          let me = exe();
          let argv = [me.as_os_str(), "boot".as_ref(), "inner".as_ref()];
-@@ -818,7 +836,7 @@ impl Boot {
+@@ -818,7 +837,7 @@ impl Boot {
          c.env_clear().envs(&self.cfg.env).stdin(Stdio::null()).stdout(log.try_clone()?).stderr(log);
          let t = timeout.to_string();
          for (k, v) in
@@ -202,10 +222,10 @@ index 66267db..cc44e40 100644
              c.env(k, v);
          }
 diff --git a/tools/launcher/core/src/pool.rs b/tools/launcher/core/src/pool.rs
-index 87ba70c..6063b65 100644
+index 87ba70c..38b3b43 100644
 --- a/tools/launcher/core/src/pool.rs
 +++ b/tools/launcher/core/src/pool.rs
-@@ -191,6 +191,128 @@ fn member_dir(name: &str) -> PathBuf {
+@@ -191,6 +191,124 @@ fn member_dir(name: &str) -> PathBuf {
      repo_root().join("var").join(format!("device-a64-{name}"))
  }
  
@@ -234,72 +254,89 @@ index 87ba70c..6063b65 100644
 +    std::fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap_or_default().trim().to_string()
 +}
 +
-+fn unsynced_marker(dev: &Path) -> PathBuf {
-+    dev.join(".unsynced")
-+}
-+
-+/// <var>/<device folder>.reclone: the lock and the record of a re-clone (reclone), beside the folder it replaces
-+fn reclone_pending(dev: &Path) -> PathBuf {
++/// <var>/<device folder>.unsynced, beside the folder (so it outlives the folder's delete). Absent: the folder is whole
++/// and on disk. The current host boot id: the phone runs, or ran during this host boot, without waiting for its sync
++/// calls (boot/mod.rs elide_sync). "copying" while clone_phone works. Anything else, or unreadable: the folder may be
++/// torn, so no boot uses it (torn) and pool up copies it again (replace_clone).
++fn marker(dev: &Path) -> PathBuf {
 +    let mut p = dev.as_os_str().to_owned();
-+    p.push(".reclone");
++    p.push(".unsynced");
 +    PathBuf::from(p)
 +}
 +
-+/// Records, durably, that the phone in `dev` runs with its sync calls skipped (boot/mod.rs elide_sync) during this
-+/// host boot. While this host boot lasts the page cache holds everything it wrote, so stops and restarts lose nothing.
-+/// After a host crash or power loss, files it believed synced can be missing or half written.
-+pub fn mark_unsynced(dev: &Path) -> Result<()> {
-+    use std::io::Write;
-+    let boot = host_boot();
-+    anyhow::ensure!(!boot.is_empty(), "no host boot id");
-+    let (f, tmp) = (unsynced_marker(dev), dev.join(".unsynced.tmp"));
-+    let mut out = std::fs::File::create(&tmp)?;
-+    out.write_all(boot.as_bytes())?;
-+    out.sync_all()?;
-+    std::fs::rename(&tmp, &f)?;
-+    std::fs::File::open(dev)?.sync_all()?;
++/// Syncs the folder that holds `p` (a rename, a create or an unlink in it is then on disk)
++fn sync_parent(p: &Path) -> Result<()> {
++    std::fs::File::open(p.parent().context("no parent folder")?)?.sync_all()?;
 +    Ok(())
 +}
 +
-+/// Why the clone in `dev` must not boot or be leased, if it must not: it ran with skipped syncs under an earlier host
-+/// boot (a clean shutdown cannot be told from a crash here, so both count), its marker cannot be read, or a re-clone of
-+/// it has not finished. Checked by every boot (boot/mod.rs) and by take; pool up and take clone it again (ensure_clone).
++/// Sets the marker of the device in `dev` to `text`, durably (file and folder synced)
++fn write_marker(dev: &Path, text: &str) -> Result<()> {
++    use std::io::Write;
++    let (f, mut tmp) = (marker(dev), marker(dev).into_os_string());
++    tmp.push(".tmp");
++    let mut out = std::fs::File::create(&tmp)?;
++    out.write_all(text.as_bytes())?;
++    out.sync_all()?;
++    std::fs::rename(&tmp, &f)?;
++    sync_parent(&f)
++}
++
++/// Records that the phone in `dev` runs without waiting for its sync calls during this host boot: before its first
++/// such write. While this host boot lasts the page cache holds everything it wrote, so stops and restarts lose nothing.
++pub fn mark_unsynced(dev: &Path) -> Result<()> {
++    let boot = host_boot();
++    anyhow::ensure!(!boot.is_empty(), "no host boot id");
++    write_marker(dev, &boot)
++}
++
++/// Why the device in `dev` must not boot (its marker, see `marker`), if it must not. Checked by every boot
++/// (boot/mod.rs), by renew, and by pool up to decide what to copy again.
 +pub fn torn(dev: &Path) -> Option<String> {
-+    if reclone_pending(dev).exists() {
-+        return Some("a re-clone of it has not finished".into());
-+    }
-+    match std::fs::read_to_string(unsynced_marker(dev)) {
-+        Ok(b) if !b.trim().is_empty() && b.trim() == host_boot() => None,
-+        Ok(_) => Some("it ran without waiting for sync calls before this host boot".into()),
++    match std::fs::read_to_string(marker(dev)) {
 +        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-+        Err(e) => Some(format!("its sync marker cannot be read ({e})")),
++        Ok(b) if b.trim() == "copying" => Some("its copy from the template did not finish".into()),
++        Ok(b) if !b.trim().is_empty() && b.trim() == host_boot() => None,
++        Ok(_) => Some("it ran without waiting for sync calls before this host boot, so its data may be torn".into()),
++        Err(e) => Some(format!("its marker cannot be read ({e})")),
 +    }
 +}
 +
-+/// Clones `tpl` into the clone folder `id` again, deleting what is there, when `needed` says so (looked at again once
-+/// the lock is held). <folder>.reclone is the per-device lock and the record of the work: on disk before the folder is
-+/// touched and removed once the new clone is complete, so no boot or take uses the folder in between (torn) and the
-+/// next pool up or take finishes a re-clone that was interrupted. Ok(true) when it cloned.
-+fn reclone(tpl: &Instance, id: &str, needed: &dyn Fn(&Path) -> bool) -> Result<bool> {
++/// Runs `copy`, which makes the folder `dev`, so that a folder it leaves half made never boots: the marker says
++/// "copying" (on disk) until the copy returned Ok and everything in its file system is on disk (one syncfs).
++fn copy_whole(dev: &Path, copy: impl FnOnce() -> Result<()>) -> Result<()> {
 +    use std::os::fd::AsRawFd;
-+    use std::os::unix::fs::MetadataExt;
++    write_marker(dev, "copying")?;
++    copy()?;
++    let d = std::fs::File::open(dev)?;
++    // SAFETY: a valid open descriptor
++    anyhow::ensure!(unsafe { libc::syncfs(d.as_raw_fd()) } == 0, "syncing {}: {}", dev.display(), std::io::Error::last_os_error());
++    std::fs::remove_file(marker(dev))?;
++    sync_parent(dev)
++}
++
++/// Makes a command's process die with this one (SIGKILL when the thread that started it ends), so a copy cannot go
++/// on writing after the lock its parent held is gone
++fn die_with_parent(c: &mut Command) -> &mut Command {
++    use std::os::unix::process::CommandExt;
++    let parent = std::process::id() as libc::pid_t;
++    // SAFETY: prctl and getppid only, both async-signal-safe, in the child before exec
++    unsafe {
++        c.pre_exec(move || {
++            if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0 || libc::getppid() != parent {
++                return Err(std::io::Error::other("the parent is gone"));
++            }
++            Ok(())
++        })
++    }
++}
++
++/// The device `id` (a pool clone) copied again from `tpl`: what is there is deleted first. The marker says "copying"
++/// from before the delete until the new copy is whole, so a crash at any point leaves a folder no boot accepts.
++/// Called by pool up under the pool's lock (stopped, unleased members only) and by erase.
++fn replace_clone(tpl: &Instance, id: &str) -> Result<()> {
 +    let dev = repo_root().join("var").join(id);
-+    let pending = reclone_pending(&dev);
-+    let lock = loop {
-+        if !needed(&dev) {
-+            return Ok(false);
-+        }
-+        let f = std::fs::OpenOptions::new().create(true).append(true).open(&pending)?;
-+        // SAFETY: plain flock on an open file; blocks while another process re-clones this device
-+        anyhow::ensure!(unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX) } == 0, "locking {}", pending.display());
-+        // the file of a re-clone that finished meanwhile (and removed it): look again
-+        let (a, b) = (f.metadata()?, std::fs::metadata(&pending).ok());
-+        if b.is_some_and(|b| (b.dev(), b.ino()) == (a.dev(), a.ino())) {
-+            f.sync_all()?;
-+            std::fs::File::open(repo_root().join("var"))?.sync_all()?;
-+            break f;
-+        }
-+    };
++    write_marker(&dev, "copying")?;
 +    if dev.exists() {
 +        wait_gone(&dev, 90)?;
 +        let _l = crate::devlife::Lifecycle::take(&dev, "re-clone pool member")?;
@@ -307,34 +344,13 @@ index 87ba70c..6063b65 100644
 +        std::fs::remove_dir_all(&dev)?;
 +    }
 +    clone_phone(tpl, id.strip_prefix("device-a64-").unwrap_or(id))?;
-+    std::fs::remove_file(&pending)?;
-+    std::fs::File::open(repo_root().join("var"))?.sync_all()?;
-+    drop(lock);
-+    Ok(true)
-+}
-+
-+/// The clone `id` ready to boot: cloned (again) from its template when it is missing or must not boot (torn).
-+/// Ok(true) when it cloned.
-+fn ensure_clone(id: &str) -> Result<bool> {
-+    let Some(tpl) = clone_of(id) else { return Ok(false) };
-+    let needed = |dev: &Path| !dev.exists() || torn(dev).is_some();
-+    let dev = repo_root().join("var").join(id);
-+    if !needed(&dev) {
-+        return Ok(false);
-+    }
-+    let why = torn(&dev);
-+    let tpl = instance::find(&tpl).with_context(|| format!("{id} has to be cloned again and its template {tpl} is gone"))?;
-+    let cloned = reclone(&tpl, id, &needed)?;
-+    if let Some(why) = why.filter(|_| cloned) {
-+        eprintln!("x86sim pool: {id}: {why}: cloned again from {}", tpl.name);
-+    }
-+    Ok(cloned)
++    Ok(())
 +}
 +
  /// A pool's template (phone or watch): kept for cloning, never offered for pairing
  pub fn is_template(id: &str) -> bool {
      pools().iter().any(|p| id == format!("device-a64-{}", template_name(p)) || id == format!("device-a64-{}", watch_template_name(p)))
-@@ -233,9 +355,8 @@ pub fn ensure_watch(pool: &str, id: &str, log: &mut dyn FnMut(&str)) -> Result<S
+@@ -233,9 +351,8 @@ pub fn ensure_watch(pool: &str, id: &str, log: &mut dyn FnMut(&str)) -> Result<S
      prepare_template(&tpl, log)?;
      wait_gone(&tpl.dir, 30)?;
      let wname = watch_name_of(id);
@@ -342,23 +358,71 @@ index 87ba70c..6063b65 100644
 -        let t0 = std::time::Instant::now();
 -        clone_phone(&tpl, &wname)?;
 +    let t0 = std::time::Instant::now();
-+    if !running(&format!("device-a64-{wname}")) && ensure_clone(&format!("device-a64-{wname}"))? {
++    if repair(pool, &tpl, id, &format!("device-a64-{wname}"))? {
          log(&format!("{wname}: cloned from {} in {:.1} s", tpl.name, t0.elapsed().as_secs_f64()));
      }
      let w = instance::find(&format!("device-a64-{wname}")).context("the new watch vanished")?;
-@@ -270,6 +391,11 @@ pub fn ensure_watch(pool: &str, id: &str, log: &mut dyn FnMut(&str)) -> Result<S
+@@ -266,6 +383,24 @@ pub fn ensure_watch(pool: &str, id: &str, log: &mut dyn FnMut(&str)) -> Result<S
+     Ok(w.id)
+ }
+ 
++/// Pool up's repair, the one place a clone is copied again: under the pool's lock (take commits leases under it), the
++/// device `dev_id` of member `member` (the member itself or its watch) is copied from `tpl` when it is missing or must
++/// not boot (torn), unless it runs or the member is leased (a leased member that must not boot stays as it is: its
++/// taker has to release it). Ok(true) when it copied.
++fn repair(pool: &str, tpl: &Instance, member: &str, dev_id: &str) -> Result<bool> {
++    let dev = repo_root().join("var").join(dev_id);
++    with_state(pool, |st| {
++        if st.members.get(member).is_some_and(|m| m.state == "leased") || running(dev_id) || (dev.exists() && torn(&dev).is_none()) {
++            return Ok(false);
++        }
++        if let Some(why) = torn(&dev) {
++            eprintln!("x86sim pool: {dev_id}: {why}: copying it again from {}", tpl.name);
++        }
++        replace_clone(tpl, dev_id)?;
++        Ok(true)
++    })
++}
++
+ /// Boots member `id` and its watch (if any) and waits for both home screens. A running phone whose pairing changed
  /// since its boot is restarted for it (crate::pairs::apply).
  fn bring_up(id: &str, watch: Option<&str>) -> Result<()> {
-     let dev = repo_root().join("var").join(id);
-+    for d in std::iter::once(id).chain(watch) {
-+        if !running(d) {
-+            ensure_clone(d)?;
-+        }
-+    }
-     if !running(id) {
-         crate::sim::start(&dev)?;
-     } else {
-@@ -711,10 +837,10 @@ pub fn up(pool: &str, n: usize, o: &UpOpts, log: &mut dyn FnMut(&str)) -> Result
+@@ -508,6 +643,13 @@ pub fn clone_phone(tpl: &Instance, name: &str) -> Result<PathBuf> {
+     let dst = member_dir(name);
+     anyhow::ensure!(!name.is_empty() && !name.contains('/') && !name.contains(".."), "bad device name {name:?}");
+     anyhow::ensure!(!dst.exists(), "{} exists", dst.display());
++    copy_whole(&dst.clone(), || copy_clone(tpl, name, &dst))?;
++    Ok(dst)
++}
++
++/// clone_phone's copy of `tpl` into `dst`, which does not exist yet
++fn copy_clone(tpl: &Instance, name: &str, dst: &Path) -> Result<()> {
++    let dst = dst.to_path_buf();
+     if std::env::var("X86SIM_POOL_OVERLAY").as_deref() == Ok("1") && !reflink_supported() {
+         std::fs::create_dir(&dst)?;
+         std::fs::write(dst.join(pool_overlay::INCOMPLETE), "")?;
+@@ -518,9 +660,9 @@ pub fn clone_phone(tpl: &Instance, name: &str) -> Result<PathBuf> {
+             return Err(error);
+         }
+         std::fs::remove_file(dst.join(pool_overlay::INCOMPLETE))?;
+-        return Ok(dst);
++        return Ok(());
+     }
+-    let out = Command::new("cp").args(["-a", "--reflink=auto"]).arg(&tpl.dir).arg(&dst).output()?;
++    let out = die_with_parent(Command::new("cp").args(["-a", "--reflink=auto"]).arg(&tpl.dir).arg(&dst)).output()?;
+     if !out.status.success() {
+         let _ = std::fs::remove_dir_all(&dst);
+         bail!("copying {}: {}", tpl.dir.display(), String::from_utf8_lossy(&out.stderr).trim());
+@@ -529,7 +671,7 @@ pub fn clone_phone(tpl: &Instance, name: &str) -> Result<PathBuf> {
+         let _ = std::fs::remove_dir_all(&dst);
+         return Err(error);
+     }
+-    Ok(dst)
++    Ok(())
+ }
+ 
+ fn configure_clone(tpl: &Instance, name: &str, dst: &Path) -> Result<()> {
+@@ -711,10 +853,10 @@ pub fn up(pool: &str, n: usize, o: &UpOpts, log: &mut dyn FnMut(&str)) -> Result
          let name = format!("{pool}-{i}");
          let id = format!("device-a64-{name}");
          let dev = member_dir(&name);
@@ -366,24 +430,27 @@ index 87ba70c..6063b65 100644
 -        if !dev.exists() {
 -            let t0 = std::time::Instant::now();
 -            clone_phone(&tpl, &name)?;
-+        // (one a re-clone left half made is made again here)
-+        anyhow::ensure!(!dev.join(pool_overlay::INCOMPLETE).exists() || reclone_pending(&dev).exists(), "incomplete clone {}; delete it before retrying", dev.display());
++        // (a half-made overlay clone whose marker says so is copied again below)
++        anyhow::ensure!(!dev.join(pool_overlay::INCOMPLETE).exists() || torn(&dev).is_some(), "incomplete clone {}; delete it before retrying", dev.display());
 +        let t0 = std::time::Instant::now();
-+        if !running(&id) && ensure_clone(&id)? {
++        if repair(pool, &tpl, &id, &id)? {
              let kind = if reflink { "reflink" } else if pool_overlay::has_overlay(&dev) { "fuse-overlayfs" } else { "full copy" };
              log(&format!("{name}: cloned from {} in {:.1} s ({kind})", tpl.name, t0.elapsed().as_secs_f64()));
          }
-@@ -850,7 +976,8 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
-         let got = with_state(pool, |st| {
-             reap(st);
-             recycle_hung(st, &lv);
--            let free = |m: &&Member| m.state == "free" && ready(lv.get(&m.id));
-+            // never a clone that must not boot (torn), whatever booted it
-+            let free = |m: &&Member| m.state == "free" && ready(lv.get(&m.id)) && lv.get(&m.id).is_some_and(|s| torn(&s.path).is_none());
-             let watch_ready = |m: &Member| m.watch.as_ref().is_some_and(|w| ready(lv.get(w)));
-             let id = if o.paired_watch {
-                 st.members.values().filter(free).find(|m| watch_ready(m)).map(|m| m.id.clone())
-@@ -1072,13 +1199,7 @@ pub fn reset_worker(pool: &str, id: &str, mode: &str, apps_at_take: &[String], w
+@@ -994,6 +1136,12 @@ pub fn renew(pool: &str, phone: &str, ttl_s: u64) -> Result<u64> {
+         reap(st);
+         let id = member_of(st, phone)?;
+         let m = st.members.get_mut(&id).unwrap();
++        // a phone that must not boot since a host restart cannot be used again under this lease
++        for d in std::iter::once(&id).chain(m.watch.as_ref()) {
++            if let Some(why) = torn(&repo_root().join("var").join(d)) {
++                bail!("{phone} was lost to a host restart ({why}): release it");
++            }
++        }
+         let l = m.lease.as_mut().filter(|_| m.state == "leased").with_context(|| format!("{phone} is not taken"))?;
+         l.expires = now() + if ttl_s == 0 { DEFAULT_TTL_S } else { ttl_s };
+         Ok(l.expires)
+@@ -1072,13 +1220,7 @@ pub fn reset_worker(pool: &str, id: &str, mode: &str, apps_at_take: &[String], w
              }
              // the same folders again: the same UDIDs (crate::mksimdevice), so the pair still names them
              for (d, t) in std::iter::once((&inst, &tpl)).chain(watch.as_ref().zip(wtpl.as_ref())) {
@@ -394,33 +461,67 @@ index 87ba70c..6063b65 100644
 -                    std::fs::remove_dir_all(&d.dir)?;
 -                }
 -                clone_phone(t, &name)?;
-+                reclone(t, &d.id, &|_| true)?;
++                replace_clone(t, &d.id)?;
              }
              bring_up(id, watch.as_ref().map(|w| w.id.as_str()))?;
              say("erased (fresh clone of the template) and booted");
-@@ -1355,6 +1476,27 @@ mod tests {
+@@ -1355,6 +1497,61 @@ mod tests {
          let _ = std::fs::remove_file(&p);
      }
  
 +    #[test]
-+    fn a_clone_must_not_boot_after_another_host_boot_or_a_stopped_reclone() {
-+        let dev = std::env::temp_dir().join(format!("x86sim-unsynced-{}", std::process::id()));
++    fn a_device_boots_only_with_no_marker_or_this_host_boots() {
++        let dev = std::env::temp_dir().join(format!("x86sim-marker-{}", std::process::id()));
 +        std::fs::create_dir_all(&dev).unwrap();
-+        assert_eq!(torn(&dev), None, "never ran without syncs");
++        assert_eq!(torn(&dev), None, "no marker");
 +        mark_unsynced(&dev).unwrap();
 +        assert_eq!(torn(&dev), None, "same host boot: the page cache has it all");
-+        std::fs::write(unsynced_marker(&dev), "an-earlier-boot").unwrap();
-+        assert!(torn(&dev).is_some(), "stale marker");
-+        std::fs::write(unsynced_marker(&dev), "").unwrap();
-+        assert!(torn(&dev).is_some(), "empty marker");
-+        std::fs::remove_file(unsynced_marker(&dev)).unwrap();
-+        std::fs::create_dir(unsynced_marker(&dev)).unwrap();
-+        assert!(torn(&dev).is_some(), "a marker that cannot be read counts as torn");
-+        std::fs::remove_dir(unsynced_marker(&dev)).unwrap();
-+        std::fs::write(reclone_pending(&dev), "").unwrap();
-+        assert!(torn(&dev).is_some(), "a re-clone that did not finish");
-+        std::fs::remove_file(reclone_pending(&dev)).unwrap();
++        for stale in ["an-earlier-boot", "", "copying"] {
++            std::fs::write(marker(&dev), stale).unwrap();
++            assert!(torn(&dev).is_some(), "marker {stale:?}");
++        }
++        std::fs::remove_file(marker(&dev)).unwrap();
++        std::fs::create_dir(marker(&dev)).unwrap();
++        assert!(torn(&dev).is_some(), "a marker that cannot be read");
++        std::fs::remove_dir(marker(&dev)).unwrap();
 +        std::fs::remove_dir_all(&dev).unwrap();
++    }
++
++    #[test]
++    fn a_copy_that_stops_part_way_never_boots_and_the_next_one_finishes() {
++        let dev = std::env::temp_dir().join(format!("x86sim-copy-{}", std::process::id()));
++        let _ = std::fs::remove_dir_all(&dev);
++        let half = copy_whole(&dev, || {
++            std::fs::create_dir(&dev)?;
++            bail!("killed part way")
++        });
++        assert!(half.is_err() && torn(&dev).is_some(), "the half-made folder is refused");
++        std::fs::remove_dir_all(&dev).unwrap();
++        copy_whole(&dev, || Ok(std::fs::create_dir(&dev)?)).unwrap();
++        assert_eq!(torn(&dev), None, "a whole copy boots");
++        std::fs::remove_dir_all(&dev).unwrap();
++    }
++
++    #[test]
++    fn a_copy_dies_with_the_process_that_started_it() {
++        let mut p = [0; 2];
++        assert_eq!(unsafe { libc::pipe(p.as_mut_ptr()) }, 0);
++        let pid = unsafe { libc::fork() };
++        if pid == 0 {
++            // the repair's process: starts a long "copy", then dies
++            let child = die_with_parent(Command::new("sleep").arg("30")).spawn().map(|c| c.id()).unwrap_or(0);
++            unsafe { libc::write(p[1], (&child as *const u32).cast(), 4) };
++            unsafe { libc::_exit(0) };
++        }
++        let mut child = 0u32;
++        assert_eq!(unsafe { libc::read(p[0], (&mut child as *mut u32).cast(), 4) }, 4);
++        unsafe { libc::waitpid(pid, std::ptr::null_mut(), 0) };
++        assert!(child > 0);
++        let gone = (0..50).any(|_| {
++            std::thread::sleep(std::time::Duration::from_millis(50));
++            std::fs::read_to_string(format!("/proc/{child}/stat")).map_or(true, |s| s.split(") ").nth(1).is_some_and(|r| r.starts_with('Z')))
++        });
++        assert!(gone, "the copy outlived its parent");
 +    }
 +
      #[test]

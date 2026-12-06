@@ -104,10 +104,11 @@ used to warm its pools.
 
 Set `SIMYARD_POOL_SKIP_SYNC=1` to let pool phones skip the wait when their apps sync files (x86Sim patch 0046). On a
 slow disk a boot spent most of its time there. It is off by default because apps can tell: a sync call on a pipe or a
-closed file returns success, and disk write errors are not reported (docs/SERVICES.md). The data still reaches the disk,
-just not at once, so the price is a host restart: after any restart, clean or not, a pool phone that ran this way is
-thrown away and cloned again from its template before it boots or is handed out. The template always syncs. The switch
-takes effect at a phone's next boot.
+closed file returns success, and a disk write error those calls would report is hidden (docs/SERVICES.md). The data
+still reaches the disk, just not at once, so the price is a host restart: after any restart, clean or not, no pool
+phone that ran this way boots again. `pool up` (which a cold take runs) copies a stopped, free one again from its
+template; one that was taken stays refused until it is released. The template always syncs. The switch takes effect at
+a phone's next boot.
 
 ### Read and interact
 

@@ -550,14 +550,14 @@ Same VM and home. installd logs "Reboot detected" when it starts and its own tim
 ### Opt-in: pool phones skip the wait in sync calls (patch 0046)
 
 2026-12-06, same lab VM, home on `main` plus patch 0046, `main`'s runtime mounts, a pool of two stopped phones,
-one phone booted per take. One launcher build serves both columns, switched per take. Runs
+one phone booted per take. Within each build one launcher serves both columns, switched per take. Runs
 alternate in the order listed. Another home ran a benchmark on the same disk most of the time, so each row
 carries the load and the disk pressure at the start and the end of the take.
 
 | Run | Syncs | Take (s) | Load | Disk pressure | First install (s) | Second install (s) |
 | --- | --- | ---: | --- | --- | ---: | ---: |
 | 1 | real | 848 | 13 to 47 | 48 to 81% | 331 | 77 |
-| 2 | elided | 122 | 21 to 40 | 69 to 75% | failed in 10, then 52 | not run |
+| 2 | elided | 122 | 21 to 40 | 69 to 75% | failed (10 s); a retry took 52 | not run |
 | 3 | elided | 81 | 22 to 25 | 13 to 58% | 32 | 28 |
 | 4 | real | 186 | 16 to 16 | 85 to 21% | 61 | 51 |
 | 5 | real | 150 | 10 to 13 | 16 to 21% | 58 | 35 |
@@ -567,12 +567,16 @@ carries the load and the disk pressure at the start and the end of the take.
 | 9 | real | 388 | 23 to 33 | 23 to 61% | 111 | 36 |
 | 10 | elided | 70 | 13 to 23 | 33 to 19% | 34 | 13 |
 
-Runs 1 to 6 used an earlier build of the same filter, runs 7 to 10 the first build of this patch. Run 7 was the
-first boot after a ten-minute compile on that VM, so nothing of the runtime was in memory. These runs do not settle
-the gain: the two builds are mixed, run 2's first install failed, and on the later build alone the pairs went
-199 s skipped against 159 s real, and 70 s against 388 s. The disk is a shared hard disk, and the runtime's FUSE
-mounts may add to the wait. A rerun on the final build alone is below once it is done. Until then, and until an
-SSD host has numbers too, real syncs stay the default.
+Per build:
+
+- Runs 1 to 6, an earlier build of the filter: takes 848, 186 and 150 s with real syncs, 122, 81 and 56 s
+  skipped. First installs 331, 61 and 58 s real; skipped, run 2's failed and runs 3 and 6 took 32 and 21 s.
+- Runs 7 to 10, the first build of this patch (4a91015): takes 159 and 388 s real, 199 and 70 s skipped. Run 7
+  was the first boot after a ten-minute compile on that VM, so nothing of the runtime was in memory.
+
+These runs do not settle the gain: two pairs per build, one of them slower skipped, and one failed install. The
+disk is a shared hard disk, and the runtime's FUSE mounts may add to the wait. A rerun on the final build alone
+follows. Until then, and until an SSD host has numbers too, real syncs stay the default.
 
 What a boot with real syncs waits for (one sample a second of every thread of the phone: its state and the system
 call it is in):
@@ -596,21 +600,22 @@ What the patch does and what it costs:
   (5 million calls, four alternating runs, load about 40).
 - Nothing is lost while the host stays up: a stopped or killed phone's data is in the kernel's cache. After a
   host crash or power loss a phone can hold files it believed synced that are missing or half written (a
-  database behind its journal, for example). So only pool clones run this way, each is marked on disk with the
-  host boot it runs under before its container starts. A clone marked under an earlier host boot, or whose marker
-  cannot be read, never boots (every boot checks) and is never leased; pool up and take clone it again from the
-  template, holding `<folder>.reclone` beside the folder until the new clone is whole. A clean host restart cannot
-  be told from a crash, so it costs the same re-clone. The template always uses real syncs.
-- What an app can see is listed in docs/SERVICES.md: success for a pipe, a socket or a closed descriptor, and no
-  write-back errors from these calls.
+  database behind its journal, for example). So only pool clones run this way. A marker beside the clone folder
+  holds the host boot id, on disk before the first boot that skips syncs. No device whose marker holds anything
+  else boots, whoever starts it. `pool up` (which a cold take runs) copies a stopped, unleased member again under
+  the pool's lock; a leased one stays refused until its taker releases it. Every copy of a clone marks the folder
+  "copying" until it is whole and synced, so a crash during a copy leaves nothing that boots. A clean host restart
+  cannot be told from a crash, so it costs the same copy. The template always uses real syncs.
+- What an app can see is listed in docs/SERVICES.md: success for a pipe, a socket or a closed descriptor, and a
+  disk write error that these calls would have reported is hidden from the app.
 - The translator's shared cache files (`.live` and `.bin` in the AOT cache folder, outside the clone) do not change
   with this: x86Sim writes them to a temporary file and renames it without any sync (`linux/arm64jit/jitcache.cpp`
   `save_live`, `jitcache_try_save`; dynarmic's `A64EmitX64::SavePersistentCache` is a plain `fwrite`), so a host crash can leave one torn with or without the filter, and their
   readers check the header first.
 
-Checked live on the same VM (load 17 to 29):
+Checked live on the same VM with the first build of this patch (4a91015, before the opt-in; load 17 to 29):
 
-- Re-clone: a stopped clone given a marker from another host boot was deleted and cloned again before its boot
+- Re-clone (that build's recovery, since replaced): a stopped clone given a marker from another host boot was deleted and cloned again before its boot
   (new folder, its installd logs gone, a new marker with this host boot), then booted with `Seccomp: 2`. The take
   took 1,508 s, almost all of it the full copy of the 538 MB template: this VM's disk has no reflinks, and another
   home was busy on it.
@@ -622,6 +627,6 @@ Checked live on the same VM (load 17 to 29):
   call into a host `fsync`, which the filter covers. With real syncs those calls took 0.24 to 1.42 s each; elided,
   23 to 55 us.
 - The template, booted on its own, ran with `Seccomp: 0` and got no marker.
-- Unit tests in the patched launcher: the filter returns 0 for each call on a pipe (which the kernel refuses), and
-  a negative descriptor and other calls still reach the kernel; the marker reads as torn only under another host
-  boot.
+- A real host crash, 2026-12-06 08:05 lab time (the Proxmox host went down): clone `s32191e9-1` of another home
+  had a marker from the crashed boot (written 06:18) against the new boot id, so the boot gate refuses it until
+  `pool up` copies it again.
