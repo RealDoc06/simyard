@@ -13,12 +13,15 @@ import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream, existsSync } from "node:fs";
 import {
 	chmod,
+	constants,
+	copyFile,
 	mkdir,
 	mkdtemp,
 	readFile,
 	rename,
 	rm,
 	statfs,
+	writeFile,
 } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
@@ -32,6 +35,7 @@ import { currentToolchain, pathWithout } from "./setup-toolchain.ts";
 import { parseUpstreamPins } from "./upstream.ts";
 import {
 	appImageCommand,
+	data,
 	home,
 	installedRuntimes,
 	overlayPatchesInstalled,
@@ -41,6 +45,42 @@ import {
 
 // Free space every download leaves on SIMYARD_HOME's disk, as scripts/runtime.sh does.
 const DISK_FLOOR = 9e9;
+
+// Whether new phones can share blocks with their template: the file system that holds them has reflinks (XFS,
+// btrfs), so x86Sim clones a phone without copying it; elsewhere every new phone is a full copy. Probed with a
+// real clone, as x86Sim does, in a fresh folder of its own. "unknown" when there is no phone folder yet or the
+// probe fails for another reason, its clean-up included. Used by `setup status`.
+async function phonesShareBlocks() {
+	const phones = join(data, "var");
+	if (!existsSync(phones)) return "unknown";
+	let dir: string | undefined;
+	let shared: "yes" | "no" | "unknown";
+	try {
+		dir = await mkdtemp(join(phones, ".simyard-clone-probe-"));
+		await writeFile(join(dir, "a"), "x");
+		await copyFile(
+			join(dir, "a"),
+			join(dir, "b"),
+			constants.COPYFILE_FICLONE_FORCE,
+		);
+		shared = "yes";
+	} catch (error) {
+		const code = error instanceof Error && "code" in error ? error.code : "";
+		shared = ["ENOTSUP", "EOPNOTSUPP", "EXDEV", "EINVAL", "ENOSYS"].includes(
+			String(code),
+		)
+			? "no"
+			: "unknown";
+	}
+	// A probe that cannot remove its folder says nothing either way, and does not fail the status.
+	const removed =
+		!dir ||
+		(await rm(dir, { recursive: true, force: true }).then(
+			() => true,
+			() => false,
+		));
+	return removed ? shared : "unknown";
+}
 
 const toolsScript = fileURLToPath(
 	new URL("../scripts/setup-tools.sh", import.meta.url),
@@ -425,6 +465,20 @@ export async function checks(): Promise<Check[]> {
 			: "optional launcher patches absent or out of date",
 		fix: patches ? "" : "simyard setup patches",
 	});
+
+	const shared = await phonesShareBlocks();
+	add(
+		"phones",
+		shared === "yes",
+		{
+			yes: "new phones share the template's blocks (reflink); phones made before keep their copy",
+			no: "each new phone is a full copy of its template (0.5 to 1.5 GB)",
+			unknown:
+				"unknown whether new phones can share blocks (no phone folder yet, or the probe failed)",
+		}[shared],
+		"keep SIMYARD_HOME/x86sim/data/var on XFS or btrfs (README, Disk)",
+		true,
+	);
 
 	add(
 		"input",

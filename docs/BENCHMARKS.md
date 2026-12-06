@@ -559,3 +559,63 @@ through the install. Used space only rose and ended at 10.48 GB: the 8.92 GB ima
 `src/aea.ts` checks every header and segment against its HMAC and every segment against its SHA-256 before
 writing it, as Apple's tool does. A dropped connection resumes with a range request; an interrupted install
 starts over, because nothing is kept to resume from.
+
+## Disk: phones
+
+2026-12-05. What one more phone costs on disk, three ways. Lab VM (as above, shared with two other simulator
+homes all day, load 20 to 50), iPhone 17 Pro, iOS 27.3 beta 2 (24C5049d).
+
+| Phone's data is | Bytes the phone adds at take | Clone | Result |
+|---|---|---|---|
+| a full copy on ext4 (stock) | the template's size: 534 MB on the lab, 1.4 GB on devbox | plain copy | works |
+| a reflink clone on XFS (stock) | 116 MB (40 minutes after the clone, phone at its home screen) | 86 s | works |
+| a fuse-overlayfs mount (patch 0003) | 70 MB | 188 s | never usable |
+
+Method for the reflink row: a home on its own file system with `x86sim/data/var` on an XFS image of its own, so
+`df` and the image's allocated bytes are exact. Empty image 67 MB; template 534 MB; template plus the phone
+717 MB. x86Sim reports the clone as `(reflink)`. A full copy of that phone would be 570 MB.
+
+After the take every phone grows, whatever it is cloned with:
+
+- On the lab the phone's own bytes went from 116 MB to about 780 MB in the next half hour, almost all of it
+  Apple's downloaded assets (`private/var/MobileAsset`, about 960 MB once unpacked), because the lab's template
+  had stopped before they arrived.
+- On devbox (read only, sizes of existing phones) the template already holds 958 MB of those assets, so a reflink
+  clone would share them. A phone up for 15 hours is 2.6 GB against the template's 1.4 GB: 498 MB of system logs
+  (`var/db/diagnostics`), 340 MB of further assets (`UAF_LinguisticData`), about 160 MB of wallpaper data.
+
+So sharing blocks removes the copy (0.5 to 1.4 GB per phone) and nothing else. About 1.2 GB per long-lived phone
+remains until logs are capped or a released phone is cloned afresh.
+
+Fresh machine, same home, used bytes of its file system: 10.85 GB after `simyard setup`; 13.66 GB with the
+template and one phone up for 75 minutes (1.44 GB of translated code, 1.31 GB of phones).
+
+`simyard runtime rm 24C5049d` on that home, phones stopped: 14.05 GB to 2.00 GB used (8.93 GB runtime, 1.34 GB
+of translated code, 1.70 GB of phones; the XFS image shrank back to 68 MB through `discard`).
+
+### Why not fuse-overlayfs
+
+Patch 0003's copy-on-write phone was booted for the first time here. Inside the phone, Darwin's `statfs` says:
+
+| Phone's data is | `MNT_LOCAL` | type |
+|---|---|---|
+| a full copy on ext4 | yes | `apfs` |
+| a fuse-overlayfs mount | no | `fuse.fuse-overl` |
+
+x86Sim's Darling calls every FUSE volume a network volume that is not APFS. Apple's SQLite then takes its proxy
+locking path for every database (`.db-conch` files, locks under `tmp/*/sqliteplocks`; a full copy has `-shm`
+files instead). The phone stayed at the Apple logo for 900 s while its data daemon wrote 876 MB for 70 MB of
+phone. With the one FUSE comparison in Darling's `libsystem_kernel.dylib` changed on the lab, SQLite locked
+normally and the home screen came, after about 18 minutes and with input down. That is not "behaves like a full
+copy", so `X86SIM_POOL_OVERLAY=1` is now refused by `simyard take`, and the paragraph on it under "Copy-on-write
+host check" above no longer applies. It can come back when Darling reports fuse-overlayfs as a local APFS volume.
+
+Also found on the way: x86Sim's namespace holder (`darling-userns.sh`) keeps the environment of the phone whose
+command started it, `A64_DEVICE` included, so x86Sim treats that phone as running for good and refuses to erase,
+clone or save it. With simyard that phone is the first one booted on a runtime, normally the template.
+
+Not tested to the end: a full host disk under a sparse XFS image. With the host file system at 0 bytes free, the
+`fsync` of a 200 MB write into the volume had not returned after seven minutes, nor a minute after the space was
+freed, with no kernel error and the phone still at its home screen. The lab's disk was saturated by other work
+(I/O pressure above 90%), so this shows no clean failure and no clean success. Reserve the image with
+`fallocate` to stay clear of the question.
