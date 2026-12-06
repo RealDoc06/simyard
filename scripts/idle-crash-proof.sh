@@ -93,7 +93,8 @@ cpu() { awk '/usage_usec/ { print $2 }' "$cg/cpu.stat"; }
 clock() { od -A n -t u8 -j "$1" -N 8 "$device/.idle.clock" | tr -d ' '; }
 ticks() { grep -c 'GET /tick.txt' "$log"; }
 last_tick() { grep 'GET /tick.txt' "$log" | tail -n 1 | sed -E 's/.*wall=([0-9.]+)&n=([0-9]+)&up=([0-9.]+)&anim=([0-9.]+).*/\1 \2 \3 \4/'; }
-member() { jq -c '.members[] | {state, holder: .lease.holder, pid: .lease.holder_pid, unreset}' "$var/pool/$pool.json"; }
+# The phone's place in its pool
+member() { jq -c --arg id "device-a64-$phone" '.members[] | select(.id == $id) | {state, holder: .lease.holder, pid: .lease.holder_pid, unreset}' "$var/pool/$pool.json"; }
 springboard() {
     for pid in $(cat "$cg/cgroup.procs"); do
         if grep -qa 'SpringBoard.app/SpringBoard' "/proc/$pid/cmdline" 2> /dev/null; then echo "$pid"; return; fi
@@ -256,7 +257,8 @@ taker)
         [[ $(springboard) == "$sb0" ]] && ok "SpringBoard is the same process" || bad "SpringBoard restarted (pid $sb0 -> $(springboard))"
     fi
     [[ -n ${phone2:-} ]] && answers "$phone2"
-    bin/simyard release --phone "${phone2:-$phone}" > /dev/null 2>&1
+    phone=${phone2:-$phone}
+    bin/simyard release --phone "$phone" > /dev/null 2>&1
     released
     ;;
 paused-thaw)
@@ -358,7 +360,8 @@ host-crash)
     (( $(clock 0) == 0 && $(clock 8) == 0 )) && ok "the new boot's clock starts at 0 frozen, no open record" || bad "clock of the new boot: $(clock 0) ns frozen, open since $(clock 8)"
     cg=/sys/fs/cgroup$(cat "$var/run-a64-$phone2/scope")
     answers "$phone2"
-    bin/simyard release --phone "$phone2" > /dev/null
+    phone=$phone2
+    bin/simyard release --phone "$phone" > /dev/null
     released
     ;;
 unreset)
