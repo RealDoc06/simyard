@@ -126,6 +126,12 @@ async function pool(name: string, ...args: string[]) {
 async function status(name: string) {
 	return Status.parse(JSON.parse(await pool(name, "status")));
 }
+// The phones of pool `name` that are leased or being reset, in x86Sim's view (it reaps expired leases first).
+export async function busyPhones(name: string) {
+	return (await status(name)).members
+		.filter((m) => m.state !== "free")
+		.map((m) => m.phone);
+}
 
 // Why no further device can be booted: x86Sim's own reasons when it gives them (its device cap, the host's load,
 // memory), else its memory estimate. room_for is 0 for a reached device cap too, with memory to spare.

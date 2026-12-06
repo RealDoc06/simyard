@@ -1,10 +1,11 @@
 // `simyard runtime install|rm`: a front for scripts/runtime.sh, which downloads an iOS runtime from Apple and
 // serves it from its read-only image. `resolveRuntime` is pure; `installRuntime` is also setup's runtime step.
 import { spawn } from "node:child_process";
-import { rm } from "node:fs/promises";
+import { mkdir, realpath, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { listRuntimes, type Row } from "./ls.ts";
+import { busyPhones } from "./pool.ts";
 import { cache, home, phones, poolsOn, run } from "./x86sim.ts";
 
 const script = fileURLToPath(new URL("../scripts/runtime.sh", import.meta.url));
@@ -55,9 +56,38 @@ export async function installRuntime(query?: string) {
 }
 
 // Removes an installed runtime and what only it can use: its image, overlay and folder, the pools of phones
-// that boot it, and the code x86Sim translated for it (cache/jc-BUILD, several GB). Refuses while a phone on
-// it is running.
+// that boot it, and the code x86Sim translated for it (cache/jc-BUILD, several GB). Holds take's lock
+// (src/pool.ts) throughout, so no take provisions or leases a phone on it meanwhile.
 export async function removeRuntime(build: string) {
+	const dir = join(home, "pool");
+	await mkdir(dir, { recursive: true });
+	await new Promise<void>((resolve, reject) => {
+		const child = spawn(
+			"flock",
+			[
+				"--close",
+				"--timeout",
+				"1200",
+				join(dir, "take.lock"),
+				process.execPath,
+				fileURLToPath(import.meta.url),
+				"rm",
+				build,
+			],
+			{ stdio: ["ignore", "inherit", "inherit"] },
+		);
+		child.on("error", reject);
+		child.on("exit", (code) =>
+			code === 0
+				? resolve()
+				: reject(new Error(`Removing ${build} failed (see above)`)),
+		);
+	});
+}
+
+// The removal itself, under take's lock. Refuses while a phone on the runtime runs or is leased (a stopped
+// phone keeps its lease), and never forces x86Sim's pool removal.
+async function removeLocked(build: string) {
 	const running = (await phones()).filter(
 		(p) => p.build === build && p.running,
 	);
@@ -65,15 +95,28 @@ export async function removeRuntime(build: string) {
 		throw new Error(
 			`Phones still run on ${build}: ${running.map((p) => p.name).join(", ")}`,
 		);
-	for (const pool of await poolsOn(build))
-		await run("x86sim", [
-			"pool",
-			"down",
-			"--delete",
-			"--force",
-			"--pool",
-			pool,
-		]);
+	const pools = await poolsOn(build);
+	for (const pool of pools) {
+		const busy = await busyPhones(pool);
+		if (busy.length)
+			throw new Error(
+				`Phones on ${build} are taken: ${busy.join(", ")}. Release them first (simyard release --phone NAME).`,
+			);
+	}
+	for (const pool of pools)
+		await run("x86sim", ["pool", "down", "--delete", "--pool", pool]);
 	await runtimeScript("rm", build);
-	await rm(join(cache, `jc-${build}`), { recursive: true, force: true });
+	const jc = join(cache, `jc-${build}`);
+	if ((await realpath(cache).catch(() => cache)) !== cache)
+		throw new Error(`${cache} is a symbolic link; not removing ${jc}`);
+	await rm(jc, { recursive: true, force: true });
+}
+
+if (import.meta.main) {
+	const [action, build] = process.argv.slice(2);
+	if (action !== "rm" || !build) throw new Error("usage: runtime.ts rm BUILD");
+	await removeLocked(build).catch((error: unknown) => {
+		console.error(error instanceof Error ? error.message : error);
+		process.exit(1);
+	});
 }
