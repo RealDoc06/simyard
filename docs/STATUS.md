@@ -250,10 +250,13 @@ Doc's instruction on 2026-12-04: finish everything still open.
       delete that fails half way can strand a stale phone on retry; the gate lets a dangling marker link
       through and a saved and restored clone loses its marker; patch 0046 no longer applies on main (idle
       freeze). All bounded, so one fix pass on exactly these, then one last narrow re-check.
+      Fixes pushed (4a341c1), lab proofs running, then the re-check. Five clean pairs on the lab, option
+      on against off, medians: take from a stopped pool 78 s against 128 s (shorter in 4 of 5), first
+      install 56 s against 102 s, second install 10 s against 47 s.
     - First install after a boot, what is left with #35: 21 to 52 s. installd reads the Info.plist of every
       built-in framework and app once per boot (237,000 file calls, 7 to 31 s). Leads, untested: the
       runtime mount's 1 s lookup cache; a tiny warm-up install at pool boot.
-    - **PR #30 (launch) kept by the 10% rule, ready, re-check by GPT Sol running.** Six pairs on the lab:
+    - **PR #30 (launch): closed by the 10% rule, not adopted** (result at the end of this entry). Six pairs on the lab:
       launch animation start to settled app 18.8% shorter, `launch` returns 13.5% sooner, app CPU 12.6%
       less. The four review findings are fixed (f979dbe). The numbers after the fixes are patched-only:
       x86Sim deletes the unused stock translation image about 90 s into a boot.
@@ -270,6 +273,10 @@ Doc's instruction on 2026-12-04: finish everything still open.
       cannot tell 10.4% from 9%. One rerun: 12 pairs, images pinned; kept only if the gain is at least 10%
       over all pairs and over the warm pairs, otherwise closed. Cost to state either way: the gain is tied
       to one runtime build (24C5049d); every new build needs the shortcut re-derived by hand.
+      Rerun (12 pinned pairs, one quiet window): launch command to first app frame 6.18 s stock against
+      5.66 s, 8.5% shorter; warm pairs 8.4%. Under 10% on both, so closed. Its cost would have been 520 s
+      more setup, a retranslation of the runtime and a gain tied to one runtime build. Written up in
+      `docs/BENCHMARKS.md` (PR #40, merged). PR #31 was stacked on it and has to stand on main alone.
     - **Disk: #23, #32, #33 ready, in review by GPT Sol.** The disk agent checked Neon's rebase (same
       commits, plus sound edits to `scripts/runtime.sh`) and re-ran its claims with logs: installing a
       second runtime 6 min 23 s and +8.27 GB; `runtime rm` of it while a phone of the other runtime booted
