@@ -40,3 +40,4 @@ Added in the second round (sync elision, #30, first install):
 - pair35.sh FROM TO, win35.sh: #35 pairs (opt-in off and on alternating: take, first and second install) in two quiet windows.
 - fb35.sh, proof35.sh, chain.sh: the #35 fallback (6f23ea1) build, unit tests and live proofs (plain and overlay pool), then the last #35 pair and the #30 rerun.
 - prep6.sh, run5.sh, pair5.py: #30 rerun: setup timed with the translator build, retranslation under the new key timed with the peak extra disk, both images pinned (inode and header block count checked per run), 12 pairs with the first side alternating, cold pairs marked.
+- q.sh, proof36.sh, proof37.sh, chain2.sh: the quiet-window check before every heavy step; the fallback proofs with simyard pool rm; the chain to pair 5 and the #30 rerun.
