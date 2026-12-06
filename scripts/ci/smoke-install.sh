@@ -11,7 +11,9 @@ git -C "$src" checkout 66b86bd525e8cb90f9012543be89b1f092b75cf3
 git -C "$src" submodule update --init --recursive
 cmake -S "$src" -B "$src/build"
 cmake --build "$src/build" --target apfs-fuse -j4
-sudo install "$src/build/apfs-fuse" /usr/local/bin/
+# scripts/runtime.sh unpacks the compressed parts of Apple's download with the lzfse tool (src/aea.ts).
+cc -O2 -o "$src/build/lzfse" "$src"/3rdparty/lzfse/src/*.c
+sudo install "$src/build/apfs-fuse" "$src/build/lzfse" /usr/local/bin/
 base="$HOME/.local/share/simyard/x86sim"
 mkdir -p "$base"
 tag=$(jq -er .x86sim.release upstream.json)
