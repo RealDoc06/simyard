@@ -21,7 +21,7 @@ straight from Apple, Apple's license terms apply to them, and they are never red
 
 ## Install
 
-Needs x86-64 Linux with FUSE (`fusermount3`); tested on Debian 13. Also Node 24 or newer and pnpm. Disk: a
+Needs x86-64 Linux with FUSE (`fusermount3`); tested on Debian 13. Also Node 24.2 or newer and pnpm. Disk: a
 runtime takes about 9 GB plus up to about 6 GB of translation cache. It is unpacked while it downloads, so
 an install needs no more room than the runtime itself, and installs stop rather than leave less than 9 GB
 free. Xcode's SDK adds about 5 GB. Past the
