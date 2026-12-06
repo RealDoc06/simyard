@@ -67,6 +67,10 @@ const env = {
 	X86SIM_PREFIX: join(scripts, "userns"),
 	// Older experimental launchers enabled overlays unless explicitly disabled.
 	X86SIM_POOL_OVERLAY: process.env.X86SIM_POOL_OVERLAY ?? "0",
+	// Opt-in (README): a new pool's template boots a second time and keeps Apple's Siri asset for its clones, at most
+	// 20 minutes at its home screen (patch 0051). Off unless asked for.
+	X86SIM_POOL_TEMPLATE_ASSET_WAIT:
+		process.env.SIMYARD_POOL_TEMPLATE_ASSETS === "1" ? "1200" : "0",
 	// Which phones are frozen while nobody uses them (patches/0030: no CPU, memory kept, thawed by the next use).
 	// "free": pool phones nobody holds, 20 s after their reset. A number of seconds: also a leased phone no
 	// command, recording or viewer has used for that long, which then sleeps between actions (its apps make no

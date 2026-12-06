@@ -1,0 +1,90 @@
+Subject: [PATCH] pool: opt-in, a template boots twice and keeps Apple's Siri asset for its clones
+
+A device downloads Apple's Siri understanding asset (UAF_Siri_Understanding, 717 MB for iOS 27.3) when its data
+boots for the second time, not the first. A pool template is stopped after its first boot, so every clone, whose
+first boot is its data's second, downloaded its own copy within about ten minutes of its home screen. A clone made
+from a device that already holds the asset does not download it again.
+
+With X86SIM_POOL_TEMPLATE_ASSET_WAIT=SECONDS (unset or 0: off, as before) the template boots once more and stays
+at its home screen until the asset is there and the asset folder has kept its size for 3 minutes, at most SECONDS.
+On a volume that shares blocks every clone then shares one copy. Without the asset at the end (no network, Apple
+slow) the template is stopped all the same, the pool comes up, and one line says so.
+
+---
+ tools/launcher/core/src/pool.rs | 57 ++++++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 56 insertions(+), 1 deletion(-)
+diff --git a/tools/launcher/core/src/pool.rs b/tools/launcher/core/src/pool.rs
+index c7da476..6364762 100644
+--- a/tools/launcher/core/src/pool.rs
++++ b/tools/launcher/core/src/pool.rs
+@@ -656,7 +656,12 @@ pub fn prepare_template(tpl: &Instance, log: &mut dyn FnMut(&str)) -> Result<()>
+     let r = wait_home(&tpl.id, 1200);
+     crate::sim::stop(&tpl.dir)?;
+     r?;
+-    // its stop must be complete before it is copied
++    wait_stopped(tpl)?;
++    second_boot_for_assets(tpl, log)
++}
++
++/// Waits until `tpl` has stopped completely: its stop must be complete before it is booted again or copied
++fn wait_stopped(tpl: &Instance) -> Result<()> {
+     for _ in 0..60 {
+         if !running(&tpl.id) {
+             break;
+@@ -666,6 +671,56 @@ pub fn prepare_template(tpl: &Instance, log: &mut dyn FnMut(&str)) -> Result<()>
+     wait_gone(&tpl.dir, 90)
+ }
+ 
++/// Opt-in, X86SIM_POOL_TEMPLATE_ASSET_WAIT=SECONDS (unset or 0: off). A device downloads Apple's Siri understanding
++/// asset (717 MB for iOS 27.3) when its data boots for the second time, not the first; every clone of a template
++/// stopped after its first boot downloads its own. This boots the template once more and keeps it at its home screen
++/// until the asset is there (its folder over 100 MB) and the asset folder has kept its size (within 1 MB) for 3
++/// minutes, at most SECONDS. Without it at the end (no network, Apple slow) the template is stopped all the same and
++/// the pool comes up without it: one line says so.
++fn second_boot_for_assets(tpl: &Instance, log: &mut dyn FnMut(&str)) -> Result<()> {
++    let max = std::env::var("X86SIM_POOL_TEMPLATE_ASSET_WAIT").ok().and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
++    if max == 0 {
++        return Ok(());
++    }
++    let assets = tpl.dir.join("data/private/var/MobileAsset");
++    let siri = assets.join("AssetsV2/com_apple_MobileAsset_UAF_Siri_Understanding");
++    log(&format!("preparing {}: second boot, for Apple's assets (at most {max} s at its home screen)", tpl.name));
++    let t0 = std::time::Instant::now();
++    if let Err(e) = crate::sim::start(&tpl.dir) {
++        log(&format!("{}: no second boot ({e:#}); the pool comes up without Apple's assets", tpl.name));
++        return Ok(());
++    }
++    if wait_home(&tpl.id, 1200).is_ok() {
++        let home = std::time::Instant::now();
++        let (mut last, mut since) = (tree_bytes(&assets), std::time::Instant::now());
++        while home.elapsed().as_secs() < max && !(tree_bytes(&siri) > 100 << 20 && since.elapsed().as_secs() >= 180) {
++            std::thread::sleep(std::time::Duration::from_secs(20));
++            let now = tree_bytes(&assets);
++            if now.abs_diff(last) > 1 << 20 {
++                (last, since) = (now, std::time::Instant::now());
++            }
++        }
++    }
++    crate::sim::stop(&tpl.dir)?;
++    wait_stopped(tpl)?;
++    let held = tree_bytes(&siri);
++    log(&if held > 100 << 20 {
++        format!("{}: Siri asset held ({} MB) after {} s", tpl.name, held >> 20, t0.elapsed().as_secs())
++    } else {
++        format!("{}: no Siri asset after {} s; the pool comes up without it (each phone downloads its own)", tpl.name, t0.elapsed().as_secs())
++    });
++    Ok(())
++}
++
++/// The bytes of the files under `dir` (links not followed)
++fn tree_bytes(dir: &Path) -> u64 {
++    std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| match e.file_type() {
++        Ok(t) if t.is_dir() => tree_bytes(&e.path()),
++        Ok(t) if t.is_file() => e.metadata().map(|m| m.len()).unwrap_or(0),
++        _ => 0,
++    }).sum()
++}
++
+ #[derive(Debug, Clone, Default)]
+ pub struct UpOpts {
+     pub model: String,
