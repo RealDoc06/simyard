@@ -821,7 +821,9 @@ per tap.
 
 Where the second went: every action first asks x86Sim which phones run, and x86Sim's status measured each
 phone's CPU over one second before answering. simyard does not read that number. `sim status --sample 0` (patch
-`0032`) answers at once; a launcher without the patch ignores the flag.
+`0032`) answers at once; a launcher without the patch ignores the flag. The screen read is an observation, not
+explained by this: `screen` reads the pool's files and goes straight to x86Sim's `snapshot`, without the status.
+What made it faster than the round 2 baseline was not measured.
 
 What is left in a tap, and why it stays: x86Sim holds the touch for 80 ms, waits for the screen to change (up
 to 600 ms), waits for 350 ms without a change, then reads it. That wait is what makes the returned screen the

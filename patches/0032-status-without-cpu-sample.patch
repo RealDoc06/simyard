@@ -8,7 +8,7 @@ sim status always slept one second to measure CPU. A caller that only wants a ph
  1 file changed, 6 insertions(+), 1 deletion(-)
 
 diff --git a/tools/launcher/core/src/bin/aot.rs b/tools/launcher/core/src/bin/aot.rs
-index 73e01f5..a553115 100644
+index 73e01f5..cff1a29 100644
 --- a/tools/launcher/core/src/bin/aot.rs
 +++ b/tools/launcher/core/src/bin/aot.rs
 @@ -368,7 +368,12 @@ fn run() -> Result<()> {
@@ -16,9 +16,9 @@ index 73e01f5..a553115 100644
              match sub.as_str() {
                  "status" => {
 -                    let all = instance::summaries(1000);
-+                    // --sample MS: how long CPU is measured (default 1000; 0: state and memory only, at once)
++                    // --sample MS: how long CPU is measured (default 1000; 0: state and memory only, at once; 10 s at most)
 +                    let sample = match args.iter().position(|a| a == "--sample") {
-+                        Some(i) => args.get(i + 1).and_then(|v| v.parse().ok()).ok_or_else(|| anyhow::anyhow!("--sample MILLISECONDS"))?,
++                        Some(i) => args.get(i + 1).and_then(|v| v.parse().ok()).filter(|ms| *ms <= 10_000).ok_or_else(|| anyhow::anyhow!("--sample MILLISECONDS (0 to 10000)"))?,
 +                        None => 1000,
 +                    };
 +                    let all = instance::summaries(sample);
