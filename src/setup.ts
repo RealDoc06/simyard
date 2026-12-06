@@ -49,11 +49,12 @@ const DISK_FLOOR = 9e9;
 // Whether new phones can share blocks with their template: the file system that holds them has reflinks (XFS,
 // btrfs), so x86Sim clones a phone without copying it; elsewhere every new phone is a full copy. Probed with a
 // real clone, as x86Sim does, in a fresh folder of its own. "unknown" when there is no phone folder yet or the
-// probe fails for another reason. Used by `setup status`.
+// probe fails for another reason, its clean-up included. Used by `setup status`.
 async function phonesShareBlocks() {
 	const phones = join(data, "var");
 	if (!existsSync(phones)) return "unknown";
 	let dir: string | undefined;
+	let shared: "yes" | "no" | "unknown";
 	try {
 		dir = await mkdtemp(join(phones, ".simyard-clone-probe-"));
 		await writeFile(join(dir, "a"), "x");
@@ -62,17 +63,23 @@ async function phonesShareBlocks() {
 			join(dir, "b"),
 			constants.COPYFILE_FICLONE_FORCE,
 		);
-		return "yes";
+		shared = "yes";
 	} catch (error) {
 		const code = error instanceof Error && "code" in error ? error.code : "";
-		return ["ENOTSUP", "EOPNOTSUPP", "EXDEV", "EINVAL", "ENOSYS"].includes(
+		shared = ["ENOTSUP", "EOPNOTSUPP", "EXDEV", "EINVAL", "ENOSYS"].includes(
 			String(code),
 		)
 			? "no"
 			: "unknown";
-	} finally {
-		if (dir) await rm(dir, { recursive: true, force: true });
 	}
+	// A probe that cannot remove its folder says nothing either way, and does not fail the status.
+	const removed =
+		!dir ||
+		(await rm(dir, { recursive: true, force: true }).then(
+			() => true,
+			() => false,
+		));
+	return removed ? shared : "unknown";
 }
 
 const toolsScript = fileURLToPath(
