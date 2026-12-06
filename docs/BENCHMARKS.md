@@ -542,7 +542,40 @@ Same VM and home. installd logs "Reboot detected" when it starts and its own tim
 Same lab VM, iPhone 17 Pro, iOS 27.3 beta 2, cold launches of `examples/Counter` (terminate, wait, `simyard launch`).
 "App CPU" is the app process's user plus system time 20 s after the launch started (`/proc/PID/stat`).
 
-Paired alternating measurement (2026-12-06, 6 pairs = 12 cold launches on one booted phone, stock `...060047.aot`
+Final measurement, the one the keep-or-close rule is applied to (2026-12-06 09:17 to 09:22 lab time, the final build
+3cfb316, in a quiet window: no other home started heavy work, load 1.9 to 3.8, disk pressure avg10 0.8 to 26%).
+Six pairs on one booted phone, stock and fixed translator alternating per launch. Both translation images were built
+the same way just before (`x86sim-aot update`, 5,239,948 and 5,239,946 blocks) and linked back into the cache
+before every launch. Every launch was checked to map the image of the translator that ran (`/proc/PID/maps` and the
+translator log's load line). The launch command and the first app frame are on one clock: the script stamps host
+monotonic time at the launch call and reads the phone's frame ring itself, stamping each new frame when it first
+sees it (no recorder). The first app frame is the first frame from which every later frame matches the settled app
+screen (mean difference under 2 grey levels on a 1/8 scale image).
+
+| Pair | Stock: first app frame (s) | Fixed: first app frame (s) | Stock `launch` (s) | Fixed `launch` (s) |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 25.90 | 12.82 | 26.56 | 13.47 |
+| 2 | 5.63 | 5.18 | 6.47 | 5.82 |
+| 3 | 5.81 | 5.15 | 6.90 | 7.66 |
+| 4 | 5.93 | 5.23 | 7.08 | 6.04 |
+| 5 | 5.79 | 5.37 | 6.59 | 6.28 |
+| 6 | 7.49 | 5.29 | 8.32 | 6.04 |
+| **Median** | **5.87** | **5.26** | **6.99** | **6.16** |
+
+- Command to first app frame: 10.4% shorter in the median, so the rule (at least 10%) is met, by 0.4 points. The
+  margin rests on pair 1, the first two launches after the boot's cache upkeep: without it the medians are 5.81 and
+  5.23 s, 9.98% shorter.
+- The frame ring's own publish time agreed with the script's stamp within 0.01 s in every launch.
+- Off switch on this build, one image for both settings: `X86SIM_A64_DYLD_CONTAINS=stats` logged "2049 walks,
+  1296017 loaders passed over, 2045 handed to dyld"; with `=0` (twice) nothing was logged, and both times the app
+  loaded the same `...068247.aot`, showed "Count: 0", a tap gave "Count: 1", and it stayed alive.
+- iOS 27.2's `dyld_sim` has another UUID (`d753cba8-f4ed-3813-b91c-c6f04918fcf4`), so both shortcuts are off there
+  and 27.2 runs x86Sim's stock path.
+
+The earlier runs below were scored from recordings, converting frame counts to seconds at an assumed 30 fps; they are
+kept for the record and are not what the rule was applied to.
+
+Earlier paired measurement (2026-12-06, before the review fixes, 6 pairs = 12 cold launches on one booted phone, stock `...060047.aot`
 and patched ThinLTO `...068147.aot` alternating per launch; SpringBoard booted with the patched translator; every
 launch recorded at 30 fps and scored with `animation()` from `scripts/fidelity-compare.ts`):
 
