@@ -172,8 +172,12 @@ Doc's instruction on 2026-12-04: finish everything still open.
       launch animation start to settled app 18.8% shorter, `launch` returns 13.5% sooner, app CPU 12.6%
       less. The four review findings are fixed (f979dbe). The numbers after the fixes are patched-only:
       x86Sim deletes the unused stock translation image about 90 s into a boot.
-    - Disk: Neon rebased #23, #32, #33 and marked them ready, and says `runtime rm` works with two runtimes
-      in one home. Not yet checked by the Fable agent; review by GPT Sol follows that check.
+    - **Disk: #23, #32, #33 ready, in review by GPT Sol.** The disk agent checked Neon's rebase (same
+      commits, plus sound edits to `scripts/runtime.sh`) and re-ran its claims with logs: installing a
+      second runtime 6 min 23 s and +8.27 GB; `runtime rm` of it while a phone of the other runtime booted
+      16 s, 8.31 GB freed, nothing of the other runtime stopped, no mount left. Live suite on the stack:
+      take, install, launch and tap pass 3 of 3, then it stops at `type` (the bug on main that #29 fixes).
+      Open: main never booted in 4 tries on the loaded lab, so no same-home comparison yet.
     - Asked Doc: phones on an XFS volume on devbox (one sudo loop mount) would save about 1.4 GB per phone.
   - PR #29 (actions, stacked on #21): a tap through MCP 1.5 to 1.6 s against 2.5 s, a screen read 0.5 s
     against 1.3 s. Not reviewed yet; waits for #21.
