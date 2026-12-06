@@ -334,9 +334,13 @@ Doc's instruction on 2026-12-04: finish everything still open.
       Second-boot test (lab): the template's second boot did not get the asset in 20 min (126 MB), and
       this time its clone did not download either. The download looks timed, about an hour after a
       phone first runs (a reading, not proven). A free phone is paused, so most phones in agent use
-      never download it. Closed: not adopted, entry in `docs/BENCHMARKS.md` coming as a docs PR.
-      Next for the disk agent: phones that share blocks on ext4 through the kernel's own overlayfs
-      (the parked finding in PR #24 was about FUSE only). One bounded probe, a proposal if it passes.
+      never download it. Closed: not adopted (`docs/BENCHMARKS.md`, PR #42, merged).
+      Also closed (same PR): phones sharing blocks on ext4 through the kernel's own overlayfs. It mounts
+      without sudo, but does not behave like a full copy: a folder that came from the template cannot be
+      renamed, a hard link splits in two, a reader keeps the template's bytes; the options that fix it
+      need privileges. So on ext4 a reflink volume (XFS in a file, one sudo mount) stays the only way.
+      The disk work is done except that decision. The agent now does fidelity round 3 on the lab: the
+      Settings stop on an accessibility read, the clock 1 pt to the right, the first black launch card.
       For upstream: x86Sim's own `pool status` writes a predictable `.reflink-probe` file and follows a
       symlink there.
     - Asked Doc: phones on an XFS volume on devbox (one sudo loop mount) would save about 1.4 GB per phone.
@@ -410,8 +414,8 @@ Doc's instruction on 2026-12-04: finish everything still open.
     Xcode 27.2 was downloaded again, and the iPhone 17 Pro display mask (`4E5532ED-...pdf`, 1206 x 2622) and
     sensor bar image (`sensor_bar_class_04.pdf`) sit inside its `XcodeSystemResources.pkg`, which x86Sim never
     reads. Kept under `~/.local/share/simyard/apple/xcode-27.2` (146 MB, Apple's, never committed); the 2 GB
-    archive is deleted. Next: hand them to the phone through simfb and compare the clock. Waits for the
-    optimization agent, which has the phones.
+    archive is deleted. Next: hand them to the phone through simfb and compare the clock. In progress on the
+    lab (2026-12-07).
   - the first cold launch on a fresh phone can still show a black card while `splashboardd` starts.
   - seen once, not reproduced in five more recordings: the Home wallpaper black for 11 frames.
 - **Known small things.** `simyard ls` counts pool templates as devices and one `sleep` process is left per boot
