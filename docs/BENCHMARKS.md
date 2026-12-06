@@ -560,6 +560,24 @@ Patched improved every pair on all three metrics: median time to settled app fra
 14.5% across quiet pairs 3 to 6 alone, 137.5 to 117.5 frames), median `launch` wall time dropped 13.5%, and median
 app CPU dropped 12.6%.
 
+The rule for keeping these patches was a 10% faster first frame. Counted on screen, from the start of the launch
+animation to the settled app, it is 18.8% faster. Counted from the start of each recording, which begins about a
+second before the launch command, the settled frame comes 9% earlier (median frame 257 to 234); from the launch
+command that is about 10%. `launch` returning, which waits until the app's screen can be read, is 13.5% faster.
+
+After the review fixes (the `dyld_sim` UUID gate, the range cache cleared when dyld's image list changes, a safe off
+switch), the same paired run on the fixed build (2026-12-06, load 15 to 51, disk pressure 22 to 90%):
+
+- Patched app CPU 7.48 to 8.33 s in five launches (one more read 1.85 s at 20 s: that app was still starting),
+  the same as the build above (7.36 to 8.13 s). Its stock launches are not a comparison: x86Sim's cache upkeep,
+  90 s into the boot, deleted the stock image as unused, so they ran without one ("img none", 12.9 to 16.2 CPU
+  seconds). `X86SIM_AOT_AUTOUPDATE=0` does not stop that cleanup.
+- Off switch: `X86SIM_A64_DYLD_CONTAINS=0` for Counter only (the translator's per-program `a64-penv` file, which
+  does not change the cache key), with the image that holds the shortcut: 5 of 5 cold launches loaded that image,
+  showed "Count: 0", a tap gave "Count: 1", and the app stayed alive. With `=stats` instead, the same launch logged
+  "2049 walks, 1293781 loaders passed over, 2045 handed to dyld", which shows the setting reaches the app.
+- The UUID in the gate is the one in this runtime's `dyld_sim` (read from its `LC_UUID`).
+
 Earlier unpaired runs (five each):
 
 | Translator | Process exists (s) | `launch` returned (s) | App CPU (s) | Load | Disk pressure |
