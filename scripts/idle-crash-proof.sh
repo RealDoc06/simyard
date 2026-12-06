@@ -8,17 +8,25 @@
 #            scripts/thaw-proof.html. No watcher runs afterwards. One screen read must thaw the phone.
 #   taker    A free, frozen pool phone: the take that thaws it is killed after it counted the frozen time and
 #            before it asked the kernel to thaw. The phone stays frozen under a lease whose holder is dead, and
-#            no watcher runs (a running one has the pool reset such a phone within 10 s).
+#            no watcher runs.
 #            DROP=1 pushes the phone's file pages out of memory first. RACE=1 then runs a take, a screen read
 #            and a stop of that phone at the same moment instead of one take.
 #   frames   No kill: the first frames of a recording started on a frozen phone and a running countdown,
 #            against the same phone when it stayed awake.
+#   paused-thaw   A thaw is stopped for 6 s after it counted the frozen time and then goes on (SIGCONT): the
+#            6 s must be counted too.
+#   stop-take     A take is stopped right before it commits its lease, the phone is stopped, the take goes on:
+#            it must fail and leave no lease. Then: a hold of the stopped phone must fail, not say "ready".
+#   stale-take    A take is stopped right before it commits, its phone is released and taken by someone else,
+#            the take goes on: it must fail and leave the other's phone and lease alone.
+#   expired-hold  A lease of 5 s runs out while a hold of the phone is live (as a recording's): pool commands
+#            must not reset the phone until the hold ends.
 #
 # Checked for watcher and taker: the kernel froze the phone and it used no CPU, the next command brings back
 # accessibility (a screen read) and input (a tap), the frozen time x86Sim counted is the time the kernel held the
 # phone frozen, and no lease is left behind. Exits 1 when a check failed.
 set -uo pipefail
-case=${1:?Usage: idle-crash-proof.sh watcher|taker|frames OUTPUT_DIR [take arguments]}
+case=${1:?Usage: idle-crash-proof.sh watcher|taker|frames|paused-thaw|stop-take|stale-take|expired-hold OUTPUT_DIR [take arguments]}
 out=$(realpath -m "${2:?}")
 shift 2
 cd "$(dirname "$0")/.."
@@ -165,7 +173,6 @@ watcher)
     unset X86SIM_IDLE_FREEZE
     bin/simyard release --phone "$phone" > /dev/null
     released
-    pgrep -f 'x86sim-ctl idle watch' > /dev/null && ok "a watcher runs again after the release" || bad "no watcher runs after the release"
     ;;
 taker)
     # Settled first: a phone still starting up is not frozen
@@ -175,8 +182,7 @@ taker)
     for _ in {1..150}; do sleep 2; kernel 1 && break; done
     kernel 1 || { echo "FAIL the free phone was not frozen: $(member)"; exit 1; }
     sleep 3
-    # No watcher from here on: it would have the pool reset a phone whose holder died within 10 s, and this is
-    # about what the next command finds
+    # No watcher from here on: this is about what the next command finds by itself
     systemctl --user stop 'x86sim-idle-*.scope' 2> /dev/null
     f0=$(clock 0); since=$(clock 8)
     if [[ ${DROP:-0} == 1 ]]; then
@@ -219,6 +225,81 @@ taker)
     fi
     [[ -n ${phone2:-} ]] && answers "$phone2"
     bin/simyard release --phone "${phone2:-$phone}" > /dev/null 2>&1
+    released
+    ;;
+paused-thaw)
+    x86 ctl idle freeze "$phone" > /dev/null && kernel 1 || { echo "FAIL could not freeze"; exit 1; }
+    f0=$(clock 0); since=$(clock 8)
+    sleep 3
+    X86SIM_IDLE_TEST_STOP=thaw-counted x86 ctl idle thaw "$phone" > "$out/thaw.log" 2>&1 &
+    pid=$(stopped 'x86sim-ctl idle thaw' 30) || { echo "FAIL the thaw did not reach its count"; exit 1; }
+    before=$(awk -v a="$(clock 0)" -v b="$f0" 'BEGIN { print (a - b) / 1e9 }')
+    sleep 6
+    kernel 1 && ok "the phone stayed frozen while the thaw stood still ($before s counted so far)" || bad "the phone runs"
+    note_thaw
+    kill -CONT "$pid"
+    wait %% 2> /dev/null
+    sleep 1
+    counted "$f0" "$since"
+    bin/simyard screen --phone "$phone" > /dev/null 2>&1 && ok "accessibility answers" || bad "screen read after the thaw"
+    bin/simyard release --phone "$phone" > /dev/null
+    released
+    ;;
+stop-take | stale-take)
+    bin/simyard release --phone "$phone" > /dev/null
+    released
+    resets=$(wc -l < "$var/pool/$pool.device-a64-$phone.reset.log")
+    X86SIM_IDLE_TEST_STOP=take-held x86 x86sim pool take --holder simyard:crash-proof --wait 0 --pool "$pool" --json > "$out/taker.log" 2>&1 &
+    taker=$!
+    pid=$(stopped 'x86sim pool take' 90) || { echo "FAIL the take did not reach its commit: $(tail -n 2 "$out/taker.log")"; exit 1; }
+    [[ $(member | jq -r .pid) == "$pid" ]] && ok "the take holds an answering phone and has not committed: $(member)" || bad "lease before the commit: $(member)"
+    if [[ $case == stop-take ]]; then
+        start=$(date +%s%N)
+        x86 x86sim stop "$phone" > /dev/null 2>&1 && ok "stop finished in $((($(date +%s%N) - start) / 1000000)) ms while the take waited" || bad "stop failed"
+        kill -CONT "$pid"
+        wait "$taker" && bad "the take returned success on a stopped phone: $(head -c 200 "$out/taker.log")" || ok "the take failed: $(grep -o 'x86sim pool:.*' "$out/taker.log" | head -n 1 | cut -c 1-160)"
+        [[ $(member) == '{"state":"free","holder":null,"pid":null,"unreset":null}' ]] && ok "no lease left: $(member)" || bad "pool member: $(member)"
+        hold=$(x86 ctl idle hold "$phone" < /dev/null 2>&1) && bad "a hold of the stopped phone succeeded: $hold" || ok "a hold of the stopped phone fails: $(grep -o '[^:]* is not running' <<< "$hold" | head -n 1)"
+        grep -qx ready <<< "$hold" && bad "the hold said ready" || ok "the hold did not say ready"
+    else
+        x86 x86sim pool release "$phone" --pool "$pool" > /dev/null 2>&1
+        released
+        other=$(bin/simyard take "$@" --json | jq -er .phone) && ok "released and taken by someone else: $(member)" || bad "the second take failed"
+        resets=$(wc -l < "$var/pool/$pool.device-a64-$phone.reset.log")
+        sb0=$(springboard)
+        kill -CONT "$pid"
+        wait "$taker" && bad "the first take returned success: $(head -c 200 "$out/taker.log")" || ok "the first take failed: $(grep -o 'x86sim pool:.*' "$out/taker.log" | head -n 1 | cut -c 1-160)"
+        sleep 5
+        [[ $(member | jq -r '.state + " " + .holder') == "leased simyard:" ]] && ok "the other's lease is untouched: $(member)" || bad "pool member: $(member)"
+        (( $(wc -l < "$var/pool/$pool.device-a64-$phone.reset.log") == resets )) && [[ $(springboard) == "$sb0" ]] && ok "the phone was not reset or restarted" || bad "the phone was reset under its new holder"
+        bin/simyard screen --phone "$other" > /dev/null 2>&1 && ok "accessibility answers for the new holder" || bad "screen read"
+        bin/simyard release --phone "$other" > /dev/null
+        released
+    fi
+    ;;
+expired-hold)
+    bin/simyard release --phone "$phone" > /dev/null
+    released
+    x86 x86sim pool take --holder simyard:crash-proof --ttl 5 --wait 0 --pool "$pool" --json > /dev/null 2>&1 || { echo "FAIL take"; exit 1; }
+    resets=$(wc -l < "$var/pool/$pool.device-a64-$phone.reset.log")
+    sb0=$(springboard)
+    # a hold as simyard's recorder, viewer and island take it (src/x86sim.ts keepAwake): alive while its stdin is open
+    mkfifo "$out/hold.in"
+    x86 ctl idle hold "$phone" < "$out/hold.in" > "$out/hold.txt" 2>&1 &
+    exec 9> "$out/hold.in"
+    for _ in {1..50}; do grep -qx ready "$out/hold.txt" && break; sleep 0.2; done
+    grep -qx ready "$out/hold.txt" && ok "a hold of the phone is live" || bad "hold: $(cat "$out/hold.txt")"
+    pgrep -f 'x86sim-ctl idle watch' > /dev/null && ok "a watcher runs" || bad "no watcher runs"
+    for _ in {1..8}; do
+        sleep 3
+        x86 x86sim pool status --pool "$pool" --json > /dev/null 2>&1
+    done
+    [[ $(member | jq -r .state) == leased ]] && (( $(wc -l < "$var/pool/$pool.device-a64-$phone.reset.log") == resets )) && [[ $(springboard) == "$sb0" ]] && ok "19 s past the lease's end, 8 pool commands later: not reset ($(jq -r '.members[].note' "$var/pool/$pool.json"))" || bad "reset under a live hold: $(member)"
+    exec 9>&-
+    sleep 1
+    x86 x86sim pool status --pool "$pool" --json > /dev/null 2>&1
+    sleep 2
+    [[ $(member | jq -r .state) != leased ]] && ok "the hold gone, the next pool command frees the lease: $(member)" || bad "still leased after the hold ended: $(member)"
     released
     ;;
 frames)
