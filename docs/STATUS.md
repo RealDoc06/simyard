@@ -267,6 +267,11 @@ Doc's instruction on 2026-12-04: finish everything still open.
       Main: typecheck, lint, 56 tests. `setup status` on devbox now shows "each new phone is a full copy".
       In numbers: a runtime install needs 8.9 GB of extra disk at its peak instead of about 17.9 GB;
       `runtime rm` leaves 2.0 GB instead of 14.05 GB and refuses while a phone is leased.
+      Merged: #37 (numbers only). With phones on XFS a new phone costs 2 to 7 MB at take; an hour later it
+      owns about 1.1 GB, of which 690 MB are assets iOS downloads itself and 112 MB system logs (about
+      2 MB a minute on an idle phone). First boot of a fresh phone on the lab: about 233 s on XFS against
+      413 to 424 s on ext4, cause not established. Next from the disk agent: log capping, re-clone on
+      release, a template that already holds the assets.
       For upstream: x86Sim's own `pool status` writes a predictable `.reflink-probe` file and follows a
       symlink there.
     - Asked Doc: phones on an XFS volume on devbox (one sudo loop mount) would save about 1.4 GB per phone.
