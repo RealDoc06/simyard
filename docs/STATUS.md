@@ -156,6 +156,13 @@ Doc's instruction on 2026-12-04: finish everything still open.
       correct by removing what is not needed (the watcher's lease clean-up, the automatic restart, maybe
       the frozen-time clock) rather than adding guards.
     - Neon agents: speed and disk on the lab, devbox (PR #21, then #29) started after the third check.
+      All three stopped on Neon's quota; back with the Fable agents (see Decisions).
+    - **Neon's finding, not yet verified: the long quiet stretch of a boot on the lab is the phone waiting
+      on `fsync` to the slow disk.** With sync calls answered at once inside the phone, one take from a
+      stopped pool took 134 s against 379 to 480 s. The speed agent is checking it paired and judging what
+      it costs (a phone's data after a host crash; the template must stay safe).
+    - Disk: Neon rebased #23, #32, #33 and marked them ready, and says `runtime rm` works with two runtimes
+      in one home. Not yet checked by the Fable agent; review by GPT Sol follows that check.
     - Asked Doc: phones on an XFS volume on devbox (one sudo loop mount) would save about 1.4 GB per phone.
   - PR #29 (actions, stacked on #21): a tap through MCP 1.5 to 1.6 s against 2.5 s, a screen read 0.5 s
     against 1.3 s. Not reviewed yet; waits for #21.
@@ -269,6 +276,15 @@ Doc's instruction on 2026-12-04: finish everything still open.
   The MCP server does not depend on either. Doc decides when milestone 5 starts; (a) is the default.
 
 ## Decisions
+- 2026-12-06: Neon's quota ran out after about three hours with three agents (one failed on it, one ended its
+  turn in the middle of a benchmark). As Doc said, the three tracks went back to the same Fable 5.2 agents,
+  with Neon's unpushed work saved on `neon/*` branches and handed over as unreviewed proposals. I stay on
+  Fable from here unless Doc says otherwise: each switch costs a handover.
+- 2026-12-06: devbox free disk fell to 6.5 GB (floor: 8 GB), mostly through another project's build and
+  other sessions. To get back above the floor inside this project I deleted the three opt-in lean pools
+  (`SIMYARD_LEAN=1`: iPhone 27.2, iPhone 27.3 beta 2, iPad 27.2; about 9.8 GB, rebuilt on next use). The
+  default pools are untouched. Free after: 17 GB. Agents on devbox now check free space before each build
+  and boot.
 - 2026-12-06 (Doc): the optimization work moves from Claude Fable 5.2 to Gemini 4 Neon while Doc has access
   to it; if Neon hits its limits it goes back to Fable. The three Fable agents were asked to push everything
   and write a handover; Neon agents continue from that. Reviews stay with GPT Sol.
