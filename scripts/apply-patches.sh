@@ -136,7 +136,7 @@ build_shim() {
         (cd "$src" && "${shim_cc[@]}" -O1 -Wall -Wno-unused-function -Wno-deprecated-declarations \
             -Wno-unguarded-availability-new -fobjc-arc -dynamiclib -framework Foundation -framework CoreGraphics \
             -framework QuartzCore -framework UIKit -framework WebKit -o "$out" simax.m simax_engines.m simax_unity.m \
-            simax_pixels.m simax_actions.m simax_controls.m simax_lists.m) >&2
+            simax_pixels.m simax_actions.m simax_controls.m simax_lists.m) >&2 || return 1
         echo host/simax/arm64/libsimax.dylib ;;
     *)
         echo "No Linux build of host/$name: add its flags from x86Sim's build/mac-build-arm64-shims.sh" >&2
