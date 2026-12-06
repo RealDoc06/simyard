@@ -8,7 +8,7 @@ my own VM 122 again (it does not start on boot). Nothing pushed was lost; phones
 running were. The Musicah emulator did not come back after the restart, so devbox has memory for a phone
 again and the PR #21 proofs run there (the lab stays the fallback).
 
-**devbox free disk is 9.6 GB and falling through other projects (floor: 8 GB).** simyard has about 2 GB of
+**devbox free disk is 9.1 GB and falling through other projects (floor: 8 GB).** simyard has about 2 GB of
 its own left to give. Under the floor simyard stops on devbox.
 
 
@@ -230,6 +230,11 @@ Doc's instruction on 2026-12-04: finish everything still open.
       clear the marker of a running phone, and a late copy can write into the replacement. So: no automatic
       repair. A phone with a stale marker refuses to boot and names the command that recreates the pool;
       only deleting the pool removes a marker. The author is cutting it down to that.
+      Fallback pushed (3b78b4d, main merged), narrow check by GPT Sol running. New: `simyard pool rm POOL`
+      (refuses while a phone of the pool runs or starts; removes the template too; the next take rebuilds
+      the pool). Lab, plain pool: a stale phone refuses to start and names `simyard pool rm <pool>`; rm
+      leaves no marker, folder or state; the next take works. Known: the first take on a stale pool adds
+      one member before it fails. Timing pairs on the final build: 4 of 5 done.
     - First install after a boot, what is left with #35: 21 to 52 s. installd reads the Info.plist of every
       built-in framework and app once per boot (237,000 file calls, 7 to 31 s). Leads, untested: the
       runtime mount's 1 s lookup cache; a tiny warm-up install at pool boot.
