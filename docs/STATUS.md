@@ -7,7 +7,8 @@ existed). In the last 40 minutes before it the host was at 15 to 35% CPU, load 8
 used, so the lab VM was not overloading it, but I cannot rule out that its steady load played a part. Your
 other guests there started again on their own. I only read the host's log and load history, and started my
 own VM 122 again (it does not start on boot). If you would rather the lab VM stays off or gets fewer cores,
-say so.
+say so. The VM came back clean at 09:17 (journal replayed, nothing pushed was lost); the agents resumed with
+4 build jobs each and one heavy step at a time (the lab had been at load 66 to 74).
 
 **devbox has no memory for a phone (2026-12-06, since about 04:00).** Your Musicah Android emulator holds
 2.7 GB; 4.3 GB is available and a phone needs about 5.5 to 7 GB with its reserve. I did not boot past that, so
@@ -184,6 +185,9 @@ Doc's instruction on 2026-12-04: finish everything still open.
       can see the difference while the host is up (a sync on a pipe or a closed file returns success where
       the kernel returns an error); the final build alone has two pairs, one slower with skipping (199 s
       against 159 s, and 70 s against 388 s). Back with the author; see Decisions for the default.
+      Fixes pushed (507fee9), re-check by GPT Sol running: opt-in `SIMYARD_POOL_SKIP_SYNC=1`, off by
+      default; no boot and no lease for a clone whose marker is stale or unreadable; the re-clone keeps its
+      state outside the folder it replaces. Still owed: the live stale-marker case and five clean pairs.
     - First install after a boot, what is left with #35: 21 to 52 s. installd reads the Info.plist of every
       built-in framework and app once per boot (237,000 file calls, 7 to 31 s). Leads, untested: the
       runtime mount's 1 s lookup cache; a tiny warm-up install at pool boot.
