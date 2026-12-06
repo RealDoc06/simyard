@@ -20,9 +20,9 @@ the 8 GB floor and resumed at 00:52 with 23.8 GB free; it re-measures its baseli
 while the CPUs were busy are not trustworthy, and its scripts now stop at 10 GB free. If those builds start
 again, simyard pauses again.
 
-**OK to report a crash to x86Sim?** An accessibility read while Settings is suspended can kill Settings (x86Sim's
-`host/simax/simax.m` writes to a closed socket; `SO_NOSIGPIPE` would fix it). Found by the fidelity agent, not
-filed: issues on other people's repos are your call.
+**OK to send a fix to x86Sim?** An accessibility read while Settings is suspended could kill Settings (x86Sim's
+`host/simax/simax.m` answered on a closed socket). Fixed here by patch 0060 (PR #44), written so it can go
+upstream as it is. Not sent: issues and PRs on other people's repos are your call.
 
 One switch only you can flip, and two things to know:
 
@@ -357,6 +357,10 @@ Doc's instruction on 2026-12-04: finish everything still open.
       and reverted byte for byte; a phone on the lab booted on the Linux-built library; the skip path
       without a toolchain. I fixed one bug before merging (a shim that failed to compile was not
       noticed). CI has no toolchain, so shim patches are not compiled there.
+      Merged: PR #44 (patch 0060), fidelity item 1: a screen read no longer ends a suspended app.
+      Lab: Settings died 3 of 3 times before (SIGPIPE), kept its pid 20 of 20 times after. `setup status`
+      now says when shim patches were skipped and names `simyard setup xcode`. Not yet on devbox's
+      phones: the installed set there is the devbox agent's.
       For upstream: x86Sim's own `pool status` writes a predictable `.reflink-probe` file and follows a
       symlink there.
     - Asked Doc: phones on an XFS volume on devbox (one sudo loop mount) would save about 1.4 GB per phone.
