@@ -188,6 +188,13 @@ Doc's instruction on 2026-12-04: finish everything still open.
       Fixes pushed (507fee9), re-check by GPT Sol running: opt-in `SIMYARD_POOL_SKIP_SYNC=1`, off by
       default; no boot and no lease for a clone whose marker is stale or unreadable; the re-clone keeps its
       state outside the folder it replaces. Still owed: the live stale-marker case and five clean pairs.
+      Re-check (GPT Sol, 507fee9): merge after fixes. Closed: the direct-start bypass, the opt-in, the
+      filter, the shared translation cache (x86Sim never synced it). Open, all in the new recovery code: a
+      crash right after a re-clone can leave a partial phone with no marker; an interrupted copy can keep
+      writing into its replacement; the lease check does not cover a paired watch or a renew. Decision: same
+      as PR #21, make it smaller. One rule carries the safety (a phone with a stale marker never boots), one
+      place repairs (under the pool lock, copy to a staging folder, sync, rename), the rest is removed. Last
+      round: if recovery still has holes, it ships as "refuse and name the command that recreates the pool".
     - First install after a boot, what is left with #35: 21 to 52 s. installd reads the Info.plist of every
       built-in framework and app once per boot (237,000 file calls, 7 to 31 s). Leads, untested: the
       runtime mount's 1 s lookup cache; a tiny warm-up install at pool boot.
