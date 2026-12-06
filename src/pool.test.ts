@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import { poolName, readPoolLeases, refused } from "./pool.ts";
+import { poolName, readPoolLeases, refused, upTo } from "./pool.ts";
 import { defaultHome } from "./x86sim.ts";
 
 test("keeps widget-free templates in the opt-out pool", () => {
@@ -123,4 +123,25 @@ test("a refused boot is explained with x86Sim's reasons, not with memory", () =>
 	expect(refused("iPhone 17 Pro", memory).message).toMatch(
 		/^No room to boot another iPhone 17 Pro\. x86Sim estimates 4437 MB/,
 	);
+});
+
+test("a take boots one stopped phone, not the whole pool", () => {
+	const member = (n: number, state: string, ready: boolean) => ({
+		phone: `s32191e9-${n}`,
+		state,
+		ready,
+	});
+	// Two stopped phones: the first one only.
+	expect(upTo([member(1, "free", false), member(2, "free", false)])).toBe(1);
+	// The first is leased and running: up to the second, which is the only one that boots.
+	expect(
+		upTo([
+			member(1, "leased", true),
+			member(2, "free", false),
+			member(3, "free", false),
+		]),
+	).toBe(2);
+	// Every phone leased: a new clone.
+	expect(upTo([member(1, "leased", true), member(2, "leased", true)])).toBe(3);
+	expect(upTo([])).toBe(1);
 });

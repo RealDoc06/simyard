@@ -470,19 +470,103 @@ After review (same day):
 - Not verified: two phones installing at once and both succeeding (one of two timed out at 301.6 s in review), an
   app of production size, an app extension being activated.
 
+### Take from a stopped pool
+
+2026-12-05 and 06, same lab VM, home on `main`'s patch set, a pool of two stopped phones. The VM was shared, so
+every row carries the load and the disk pressure at the start.
+
+| | Take (s) | Phones booted | Load, start to end | Disk pressure |
+| --- | ---: | ---: | --- | ---: |
+| Before, `main` | 838 | 2, one after the other | not recorded to 37 | not recorded |
+| Before, `main` | stopped by hand after 1100 | 1, then waited for the second | 2 to 20 | 14% |
+| After | 379 | 1 | 17 to 36 | 51% |
+| After | 468 | 1 | 6 to 32 | 71% |
+| After, x86Sim's cache upkeep held until the take returned | 480 | 1 | 25 to 25 | 52% |
+
+What changed: `take` asked x86Sim for the whole pool (`pool up N`), and x86Sim boots every stopped phone among
+1 to N one after the other and waits for each. It now asks only as far as the first stopped free phone
+(`upTo` in `src/pool.ts`), so one phone boots. In the second "before" run the second phone never reached its
+home screen (14 minutes in "starting", nearly idle), and the take waited for it.
+
+Where the rest of a boot goes on this VM (0.5 s samples of every process of the phone, with its cgroup's
+`io.pressure`):
+
+- No fixed sleep or poll was found on the path. simyard's take has none. x86Sim's `pool up` polls the phone every
+  3 s. Its 90 s sleep before the cache upkeep and its prefetch recorder are background threads.
+- Every boot has the same shape: about 60 s at 2 to 4 cores, then 255 to 270 s at 0.4 to 1.0 core (three boots,
+  load 17 to 36), then about 120 s at 4 to 9 cores until the home screen. An earlier run on this VM at load 0.3
+  took 230 s, so the quiet stretch is not caused by the other load.
+- In the quiet stretch the phone's processes were stalled on the disk 16 to 64% of the time (`io.pressure`
+  "full"), but few of them were in disk wait at any moment (0.1 to 1.6 on average). SpringBoard's own log shows
+  it waiting 85 s for backboardd, and backboardd taking 2 to 11 s for single start-up steps while using almost
+  no CPU.
+- Holding x86Sim's cache upkeep (`x86sim-aot maintain`, which starts 90 s into the boot when the phone looks
+  idle, and was in disk wait for 3.6 minutes of one boot) until the phone was ready changed nothing: 480 s.
+- Not tested, and the best lead: the runtime is read through two stacked FUSE daemons, `apfs-fuse` under
+  `fuse-overlayfs`, and each has one thread. Every lookup and read of every process of every phone queues behind
+  those two threads, and time spent waiting for them shows up neither as CPU nor as disk wait in the phone. On
+  an idle host a lookup through the stack took 4 us (cached), 147 us (a new missing name) and 237 us (open and
+  read a small file), so the stack is not slow by itself; whether it is the queue during a boot needs a boot with
+  the two daemons sampled, or a boot on an extracted runtime on the same VM. devbox measured 52 to 190 s for the
+  same take with an extracted runtime on an SSD.
+
+### First install after a boot
+
+Same VM and home. installd logs "Reboot detected" when it starts and its own timing for every install
+(`mobile_installation.log.0`). An install is two operations, a placeholder and then the app.
+
+| First install after a boot | Total (s) | installd "Preflight/Patch" of the placeholder (s) | Load | Disk pressure |
+| --- | ---: | ---: | --- | ---: |
+| | 110 | 49.44 | 37 to 18 | about 90% |
+| | 59 | 14.54 | 18 | not recorded |
+| | 113 | 16.96 | 36 to 32 | 48% |
+| | 177 | 55.85 | 32 | 52% |
+| Fresh installd process, files cached | not timed | 10.41 | 6 | not recorded |
+| Any later install | 10 to 23 | 0.02 to 0.12 | | |
+
+- The time is in two places. In the placeholder's preflight, once per installd process, installd looks for the
+  Info.plist of every built-in app and framework of the runtime (about 285 "Info.plist missing" lines: 168
+  PrivateFrameworks, 10 Frameworks, 7 CoreServices, the rest `/Applications/*.app`) at about 0.1 core and
+  without being in disk wait. And 20 to 32 s pass between the command starting and installd receiving the
+  request.
+- Nothing was changed. Only a real install starts that scan: uninstalling an app that is not installed starts
+  a shorter one (104 lines, 32 s) and the next install still paid in full, and a bundle without an executable is
+  refused by x86Sim before installd sees it. Doing it at pool boot would need a real app installed and removed
+  on every phone, which either shows an icon for a moment or adds the same seconds to the boot.
+- Not tested: whether the scan is slow for the same reason as the boot (the FUSE stack above). 285 lookups at
+  the idle-host cost are 0.04 s, so the scan itself is not the cost; what installd waits for between them is
+  not known.
+
 ### Launch: dyld's image lookups in the translator (patches 0044, 0045)
 
-Same lab VM, iPhone 17 Pro, iOS 27.3 beta 2, cold launches of `examples/Counter` (terminate, 6 s, `simyard launch`),
-five each. "App CPU" is the app process's user plus system time 20 s after the launch started (`/proc/PID/stat`):
-on this shared VM it holds still where wall time does not.
+Same lab VM, iPhone 17 Pro, iOS 27.3 beta 2, cold launches of `examples/Counter` (terminate, wait, `simyard launch`).
+"App CPU" is the app process's user plus system time 20 s after the launch started (`/proc/PID/stat`).
+
+Paired alternating measurement (2026-12-06, 6 pairs = 12 cold launches on one booted phone, stock `...060047.aot`
+and patched ThinLTO `...068147.aot` alternating per launch; SpringBoard booted with the patched translator; every
+launch recorded at 30 fps and scored with `animation()` from `scripts/fidelity-compare.ts`):
+
+| Pair | Stock frames (s) | Patched frames (s) | Stock `launch` (s) | Patched `launch` (s) | Stock CPU (s) | Patched CPU (s) | Load (stock / patched) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 148 (4.93) | 113 (3.77) | 10.47 | 7.45 | 8.54 | 7.60 | 11.26 / 9.25 |
+| 2 | 223 (7.43) | 109 (3.63) | 15.06 | 7.96 | 11.66 | 7.86 | 9.35 / 7.84 |
+| 3 | 139 (4.63) | 112 (3.73) | 8.48 | 7.00 | 8.99 | 7.39 | 8.20 / 7.46 |
+| 4 | 137 (4.57) | 131 (4.37) | 8.11 | 7.27 | 8.61 | 7.36 | 5.52 / 4.43 |
+| 5 | 138 (4.60) | 111 (3.70) | 8.18 | 7.31 | 8.57 | 7.78 | 5.41 / 5.96 |
+| 6 | 137 (4.57) | 123 (4.10) | 8.59 | 7.62 | 9.35 | 8.13 | 6.64 / 5.13 |
+| **Median** | **138.5 (4.62)** | **112.5 (3.75)** | **8.54** | **7.38** | **8.80** | **7.69** | |
+
+Patched improved every pair on all three metrics: median time to settled app frame dropped 18.8% (4.62 s to 3.75 s;
+14.5% across quiet pairs 3 to 6 alone, 137.5 to 117.5 frames), median `launch` wall time dropped 13.5%, and median
+app CPU dropped 12.6%.
+
+Earlier unpaired runs (five each):
 
 | Translator | Process exists (s) | `launch` returned (s) | App CPU (s) | Load | Disk pressure |
 | --- | --- | --- | --- | ---: | ---: |
 | Before (x86Sim's source, built here by `apply-patches.sh`) | 1.40 to 1.56 | 6.84 to 7.48 | 7.47 to 8.39, mean 7.95 | 3 to 4 | 0 to 7% |
 | Patches 0044 and 0045, no ThinLTO | 1.47 to 1.97 | 6.42 to 7.31 | 6.82 to 7.17, mean 7.02 | 14 to 23 | 43 to 62% |
 | Patches 0044 and 0045, ThinLTO | 1.48 to 2.60 | 6.55 to 7.99, one 10.81 | 6.82 to 7.27, mean 6.99 | 11 to 18 | 42 to 53% |
-
-The "before" row is the only quiet one, so the wall times flatter it. The CPU went down by 12%.
 
 Where it came from, in x86Sim's own profiler (share of the app's CPU in a launch, call stacks included):
 
@@ -499,12 +583,13 @@ Where it came from, in x86Sim's own profiler (share of the app's CPU in a launch
 - 0045: x86Sim already replaces the install-name lookup in `JustInTimeLoader::matchesPath`, but iOS 27.3 beta 2
   changed the call sequence there, so it logged "call not found; not patched" in every process. The patch adds
   the new sequence (one match in that `dyld_sim`); the log line is gone.
+- Both patches gate on the verified `LC_UUID` of iOS 27.3 beta 2's `dyld_sim` (`e28b7dfd-1ae5-320e-976b-de2c365b716b`),
+  so any other runtime takes the stock x86Sim path.
 - Cost: the translator is built from source (clang, lld for ThinLTO, ninja; about 8 minutes at two jobs on top of
   the launcher build), and the first use rebuilds the whole translation image because translated code changed:
   311 s on the lab (1148 chunks, 16 busy cores).
-- The launch animation did not get near Apple's 13 frames: 161, 255, 240 and 283 frames (load 16 to 20) from
-  first change to settled app. What is left is spread thin: with accessibility loading taken out (next section)
-  an app start is 3.4 to 3.9 CPU seconds with no function above 4% and 13 to 18% in the translator itself.
+- The launch animation did not get near Apple's 13 frames: 109 to 131 frames (paired quiet lab) against Apple's 13.
+  What is left is spread thin: with accessibility loading taken out an app start is 3.4 to 3.9 CPU seconds with no
+  function above 4% and 13 to 18% in the translator itself.
 - Seen once in about 45 launches: x86Sim reported "died within 1.5 s of its launch" for an app that was alive (same
   pid still running minutes later). Its 3 s watch reads `/proc`; not fixed here.
-
