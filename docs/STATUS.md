@@ -195,6 +195,9 @@ Doc's instruction on 2026-12-04: finish everything still open.
       as PR #21, make it smaller. One rule carries the safety (a phone with a stale marker never boots), one
       place repairs (under the pool lock, copy to a staging folder, sync, rename), the rest is removed. Last
       round: if recovery still has holes, it ships as "refuse and name the command that recreates the pool".
+      Smaller version pushed (cf22ec0), last check by GPT Sol running: one marker beside the phone's folder,
+      repair only in `pool up` under the pool lock for stopped phones nobody holds, the copy dies with its
+      parent. Live on the lab: a stale phone does not start, `pool up` replaces it before any lease.
     - First install after a boot, what is left with #35: 21 to 52 s. installd reads the Info.plist of every
       built-in framework and app once per boot (237,000 file calls, 7 to 31 s). Leads, untested: the
       runtime mount's 1 s lookup cache; a tiny warm-up install at pool boot.
@@ -207,6 +210,9 @@ Doc's instruction on 2026-12-04: finish everything still open.
       not change with the switch or the fix, so old images can be reused; and the timing must be rerun on
       the final build, measuring launch command to first app frame on one clock with the right image
       proven mapped. The rule stays: at least 10% on that number or the PR is closed. Back with the author.
+      Fixes and final timing pushed (1fa04a0), last check by GPT Sol running. Six pairs in a quiet window,
+      the right image mapped in every run: launch command to first app frame 5.87 s stock against 5.26 s,
+      10.4% shorter in the median. On the line: without the cold first pair it is 9.98%.
     - **Disk: #23, #32, #33 ready, in review by GPT Sol.** The disk agent checked Neon's rebase (same
       commits, plus sound edits to `scripts/runtime.sh`) and re-ran its claims with logs: installing a
       second runtime 6 min 23 s and +8.27 GB; `runtime rm` of it while a phone of the other runtime booted
