@@ -31,11 +31,11 @@ minute thaw checks are in `docs/BENCHMARKS.md`.
 Who is frozen (`X86SIM_IDLE_FREEZE`):
 
 - `free`, simyard's default: only a pool phone that is free and has finished its reset, 20 s after it. No app
-  of anyone's runs on such a phone and nobody watches it. A phone whose lease ran out or whose holder died is
-  not free yet: the watcher has the pool reset it at once (the pool's own rule, which used to wait for the next
-  pool command), and it is frozen after that. A phone given back without a finished reset (x86Sim's
-  `pool release --reset none`, or a reset that failed) counts as held, because what its last holder left may
-  still run. simyard always releases with a reset (`take` and `release` pass no reset mode, x86Sim's default is
+  of anyone's runs on such a phone and nobody watches it. A phone whose lease is still present (even if its TTL
+  has expired) or one given back without a finished reset (x86Sim's `pool release --reset none`, or a reset that
+  failed to uninstall apps or return to Home) counts as held: the watcher never reaps leases or resets phones.
+  Expired leases and dead holders are reaped by pool commands (`take`, `status`, `renew`, `up`), as in stock
+  x86Sim. simyard always releases with a reset (`take` and `release` pass no reset mode, x86Sim's default is
   `apps`), so only a failed reset leaves such a phone.
 - A phone someone holds is never frozen by default. Its apps, timers, downloads and notifications run on between
   commands as on Apple's simulator, and its idle CPU is what it was before these patches.
@@ -43,8 +43,8 @@ Who is frozen (`X86SIM_IDLE_FREEZE`):
   that long without a command, a recording or a viewer. This changes how apps behave (see below), so it is never
   on unless the user sets it.
 - `0` freezes nothing. The setting is kept per phone and follows the last command that named the phone, so `0`
-  on any command reaches a phone that is already running; the one watcher reads each phone's setting every
-  second.
+  on any command reaches a phone that is already running; the one watcher per home (enforced by an exclusive
+  lock on `var/idle-watch.lock`) reads each phone's setting every second.
 
 How it stays safe:
 
@@ -52,21 +52,25 @@ How it stays safe:
   phone while they run, and thaw it first. The watcher freezes only while it holds that lock exclusively and
   looks at the phone again under it, so a phone is never frozen under a command or during its shutdown. Status
   commands (`simyard ls`) neither thaw a phone nor count as use.
-- Under that lock the watcher reads the phone's setting and its place in its pool again, so a command that set
-  `0` or a `take` that came while it was probing the phone wins. The pool's health probes take the lock shared
-  too, so a phone is not frozen under a probe and then called hung.
-- A command gets the phone only once the kernel says it runs (`cgroup.events`, not the request bit); simyard's
-  own holds (viewer input, the video stream, recorder start, the island request) wait for x86Sim's `ready` line
-  and fail otherwise. A freeze the kernel does not confirm within 5 s is taken back and tried again later, 30 s
-  to 16 minutes apart, also across a restart of the phone.
-- A `take` hands out a phone that answers, or fails. Until it is done the lease belongs to the taking process
-  itself, so the pool frees it at once if that process dies. A thawed phone whose SpringBoard or input does not
-  answer within 30 s goes back to the pool to be restarted, and the take goes on with another phone or reports
-  it.
-- A process that dies in the middle leaves nothing wrong. The freeze is open in the clock's record from before
-  the request until the kernel says the phone runs again, so the next thaw counts whatever a dead watcher or a
-  dead command left uncounted. `scripts/idle-crash-proof.sh` kills the watcher right after its freeze request
-  and a `take` between counting and thawing, and checks what the next command finds.
+- Under that lock the watcher reads the phone's setting, stopping state and its place in its pool again, so a
+  command that set `0`, a stop, or a `take` that came while it was probing the phone wins. The pool's health
+  probes take the lock shared too and skip probing if acquiring the lock fails, so a phone is never probed
+  without the lock and falsely called hung.
+- A hold (`x86sim-ctl idle hold`) fails unless the phone is running, not stopping, locked, and reported running
+  by the kernel (`cgroup.events`, not the request bit); simyard's own holds (viewer input, the video stream,
+  recorder start, the island request) wait for x86Sim's exact `ready` line and fail otherwise. A freeze the
+  kernel does not confirm within 5 s is taken back (waiting for `frozen 0` before closing the clock record) and
+  tried again later, 30 s to 16 minutes apart, also across a restart of the phone.
+- A `take` hands out a phone that answers, or fails. Until handover commits under the pool lock, the lease
+  belongs to the taking process itself, so the pool frees it at once if that process dies. A stop marks the boot
+  as stopping and invalidates any pending handover; right before committing under the pool lock, `take` verifies
+  the pending lease is still its own and that the phone still runs and answers, clearing the pending lease if
+  not. A thawed phone whose SpringBoard or input does not answer within 30 s is restarted only if the taker's
+  pending lease is still intact and the phone is still running, never clobbering a later holder's lease.
+- A process that dies or pauses in the middle leaves nothing wrong. The freeze is open in the clock's record
+  from before the request until the kernel says the phone runs again, and a thaw recounts right before writing
+  `"0"` to `cgroup.freeze`, so a dead watcher, a dead command, or a thaw paused before unfreezing loses no
+  frozen time. `scripts/idle-crash-proof.sh` exercises these crashes and races live.
 - A live viewer's video stream holds the phone awake itself. It does not depend on the watcher noticing that
   frames are wanted, so a dead watcher cannot leave a viewer on a frozen phone's last frame.
 - A phone that is busy (over half a core in the last 10 s) is left running until it has gone unused for 5 times

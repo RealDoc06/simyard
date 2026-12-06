@@ -4,21 +4,29 @@
 # The script takes its own phone and releases it at the end. x86Sim stops itself at a named step when
 # X86SIM_IDLE_TEST_STOP is set; the script kills it there (SIGKILL) and checks what the next command finds.
 #
-#   watcher  The watcher is killed right after it asked the kernel to freeze a held phone showing
-#            scripts/thaw-proof.html. No watcher runs afterwards. One screen read must thaw the phone.
-#   taker    A free, frozen pool phone: the take that thaws it is killed after it counted the frozen time and
-#            before it asked the kernel to thaw. The phone stays frozen under a lease whose holder is dead, and
-#            no watcher runs (a running one has the pool reset such a phone within 10 s).
-#            DROP=1 pushes the phone's file pages out of memory first. RACE=1 then runs a take, a screen read
-#            and a stop of that phone at the same moment instead of one take.
-#   frames   No kill: the first frames of a recording started on a frozen phone and a running countdown,
-#            against the same phone when it stayed awake.
+#   watcher      The watcher is killed right after it asked the kernel to freeze a held phone showing
+#                scripts/thaw-proof.html. No watcher runs afterwards. One screen read must thaw the phone.
+#   taker        A free, frozen pool phone: the take that thaws it is killed after it counted the frozen time and
+#                before it asked the kernel to thaw. The phone stays frozen under a lease whose holder is dead, and
+#                no watcher runs.
+#                DROP=1 pushes the phone's file pages out of memory first. RACE=1 then runs a take, a screen read
+#                and a stop of that phone at the same moment instead of one take.
+#   frames       No kill: the first frames of a recording started on a frozen phone and a running countdown,
+#                against the same phone when it stayed awake.
+#   stop-take    Stop runs while a take is waiting on the pool lock to commit its handover; take must fail with no
+#                lease left, and idle hold on the stopped phone must fail without printing ready (findings 1 & 2).
+#   expired-hold A lease with a live idle hold expires while a watcher runs: the watcher must not reap or reset it,
+#                and a second watcher cannot run beside the first (findings 4 & 6).
+#   paused-thaw  A thaw paused (SIGSTOP) for 6 s after its first clock write and resumed must count the full frozen
+#                time (finding 5).
+#   stale-take   A take whose thaw times out after its member was released and leased to someone else must not
+#                restart or touch the new holder's phone (finding 3).
 #
 # Checked for watcher and taker: the kernel froze the phone and it used no CPU, the next command brings back
 # accessibility (a screen read) and input (a tap), the frozen time x86Sim counted is the time the kernel held the
 # phone frozen, and no lease is left behind. Exits 1 when a check failed.
 set -uo pipefail
-case=${1:?Usage: idle-crash-proof.sh watcher|taker|frames OUTPUT_DIR [take arguments]}
+case=${1:?Usage: idle-crash-proof.sh watcher|taker|frames|stop-take|expired-hold|paused-thaw|stale-take OUTPUT_DIR [take arguments]}
 out=$(realpath -m "${2:?}")
 shift 2
 cd "$(dirname "$0")/.."
@@ -165,7 +173,6 @@ watcher)
     unset X86SIM_IDLE_FREEZE
     bin/simyard release --phone "$phone" > /dev/null
     released
-    pgrep -f 'x86sim-ctl idle watch' > /dev/null && ok "a watcher runs again after the release" || bad "no watcher runs after the release"
     ;;
 taker)
     # Settled first: a phone still starting up is not frozen
@@ -270,6 +277,357 @@ print(f"STATS {name} {(first or 999) / 30:.2f} {sum(per_s[:5])} {longest / 30:.2
     awk -v a="$a_new" -v t="$t_new" 'BEGIN { exit !(t >= a * 0.8) }' && ok "new frames in the first 5 s: $t_new (awake: $a_new)" || bad "new frames in the first 5 s after a thaw: $t_new (awake: $a_new)"
     awk -v a="$a_stall" -v t="$t_stall" 'BEGIN { exit !(t <= a + 0.5) }' && ok "longest stall: $t_stall s (awake: $a_stall s)" || bad "longest stall after a thaw: $t_stall s (awake: $a_stall s)"
     bin/simyard release --phone "$phone" > /dev/null
+    released
+    ;;
+stop-take)
+    # Findings 1 & 2: stop during a pending take handover, then hold on the stopped phone.
+    bin/simyard release --phone "$phone" > /dev/null
+    released
+    systemctl --user stop 'x86sim-idle-*.scope' 2> /dev/null
+    for _ in {1..30}; do x86 ctl idle freeze "$phone" > /dev/null 2>&1 && kernel 1 && break; sleep 2; done
+    kernel 1 && ok "kernel reported frozen 1 before take" || { bad "could not freeze $phone"; exit 1; }
+    python3 - "$pool" "$phone" "$var" "$out" << 'PY' || failed=1
+import fcntl, json, os, signal, subprocess as sp, sys, time
+from pathlib import Path
+
+pool, phone, var, out = sys.argv[1], sys.argv[2], Path(sys.argv[3]), Path(sys.argv[4])
+manifest = var / 'pool' / f'{pool}.json'
+lock_path = var / 'pool' / f'{pool}.lock'
+state = var / f'run-a64-{phone}'
+device_name = f'device-a64-{phone}'
+failed = 0
+
+def ok(m): print(f'PASS {m}', flush=True)
+def bad(m):
+    global failed
+    failed = 1
+    print(f'FAIL {m}', flush=True)
+
+def x86(*args, env_extra=None, timeout=120):
+    e = dict(os.environ, **(env_extra or {}))
+    return sp.run(
+        ['node', '--input-type=module', '-e',
+         'import {resolveToolCommand} from "./src/x86sim.ts"; import {spawnSync} from "node:child_process";'
+         'const [t,...a]=process.argv.slice(1); const c=resolveToolCommand(t,a);'
+         'const r=spawnSync(c.command,c.args,{env:c.env,stdio:"inherit"}); process.exit(r.status??1);',
+         *args],
+        env=e, capture_output=True, text=True, timeout=timeout,
+    )
+
+def member():
+    return json.loads(manifest.read_text())['members'][device_name]
+
+def is_frozen():
+    cg = Path('/sys/fs/cgroup' + (state / 'scope').read_text().strip())
+    return 'frozen 1' in (cg / 'cgroup.events').read_text().splitlines()
+
+def proc_state(p):
+    return Path(f'/proc/{p}/stat').read_text().rsplit(')', 1)[1].split()[0]
+
+def wait_for(fn, secs, step=0.1):
+    end = time.monotonic() + secs
+    while time.monotonic() < end:
+        try:
+            v = fn()
+            if v: return v
+        except (FileNotFoundError, ProcessLookupError, ValueError):
+            pass
+        time.sleep(step)
+    raise RuntimeError(f'timeout waiting for {fn.__name__}')
+
+take = sp.Popen(
+    ['node', '--input-type=module', '-e',
+     'import {resolveToolCommand} from "./src/x86sim.ts"; import {spawnSync} from "node:child_process";'
+     'const [t,...a]=process.argv.slice(1); const c=resolveToolCommand(t,a);'
+     'const r=spawnSync(c.command,c.args,{env:c.env,stdio:"inherit"}); process.exit(r.status??1);',
+     'x86sim', 'pool', 'take', '--pool', pool, '--holder', 'simyard:proof-stop-take', '--wait', '0', '--json'],
+    env=dict(os.environ, X86SIM_IDLE_TEST_STOP='thaw-counted'),
+    stdout=sp.PIPE, stderr=sp.PIPE, text=True,
+)
+pid = None
+try:
+    def stopped_take():
+        l = member().get('lease') or {}
+        p = l.get('holder_pid')
+        if p and l.get('holder') == 'simyard:proof-stop-take' and proc_state(p) == 'T':
+            return p
+    pid = wait_for(stopped_take, 60)
+    with lock_path.open('rb') as lf:
+        fcntl.flock(lf, fcntl.LOCK_EX)
+        os.kill(pid, signal.SIGCONT)
+        wait_for(lambda: not is_frozen(), 20)
+        def blocked_on_lock():
+            w = Path(f'/proc/{pid}/wchan').read_text().strip()
+            return w if 'lock' in w else False
+        w = wait_for(blocked_on_lock, 35)
+        ok(f'take reached handover while pool lock was held ({w})')
+        t0 = time.monotonic()
+        stop = x86('x86sim', 'stop', phone, timeout=100)
+        def is_off():
+            r = x86('aot', 'sim', 'status', '--json')
+            row = next(x for x in json.loads(r.stdout) if x['name'] == phone)
+            return row['state'] == 'off'
+        wait_for(is_off, 35, 0.5)
+        if stop.returncode == 0:
+            ok(f'stop left device off in {time.monotonic() - t0:.2f}s')
+        else:
+            bad(f'stop failed exit={stop.returncode}: {stop.stdout or stop.stderr}')
+    so, se = take.communicate(timeout=20)
+    if take.returncode != 0:
+        ok(f'take after stop failed (exit={take.returncode}): {(se or so).strip().splitlines()[-1]}')
+    else:
+        bad(f'take after stop succeeded (exit=0): {so.strip()}')
+    m = member()
+    if m.get('lease') is None and m.get('state') == 'free':
+        ok('no lease left after aborted handover')
+    else:
+        bad(f'unexpected member after aborted handover: {m}')
+    hold = x86('ctl', 'idle', 'hold', phone, timeout=30)
+    if hold.returncode != 0 and 'ready' not in hold.stdout:
+        ok(f'hold on stopped phone failed without ready (exit={hold.returncode}): {(hold.stderr or hold.stdout).strip()}')
+    else:
+        bad(f'hold on stopped phone exit={hold.returncode} stdout={hold.stdout!r} stderr={hold.stderr!r}')
+finally:
+    if take.poll() is None and pid is not None:
+        try:
+            os.kill(pid, signal.SIGCONT)
+            take.communicate(timeout=15)
+        except Exception:
+            pass
+sys.exit(failed)
+PY
+    ;;
+expired-hold)
+    # Findings 4 & 6: expired lease with live hold is never reaped by watcher, and only one watcher runs per home.
+    bin/simyard release --phone "$phone" > /dev/null
+    released
+    # Ensure a watcher is started by taking and releasing once (or check running watcher)
+    python3 - "$pool" "$phone" "$var" "$cg" << 'PY' || failed=1
+import json, os, signal, subprocess as sp, sys, time
+from pathlib import Path
+
+pool, phone, var, cg = sys.argv[1], sys.argv[2], Path(sys.argv[3]), Path(sys.argv[4])
+manifest = var / 'pool' / f'{pool}.json'
+device_name = f'device-a64-{phone}'
+failed = 0
+
+def ok(m): print(f'PASS {m}', flush=True)
+def bad(m):
+    global failed
+    failed = 1
+    print(f'FAIL {m}', flush=True)
+
+def x86_cmd(*args):
+    return [
+        'node', '--input-type=module', '-e',
+        'import {resolveToolCommand} from "./src/x86sim.ts"; import {spawnSync} from "node:child_process";'
+        'const [t,...a]=process.argv.slice(1); const c=resolveToolCommand(t,a);'
+        'const r=spawnSync(c.command,c.args,{env:c.env,stdio:"inherit"}); process.exit(r.status??1);',
+        *args,
+    ]
+
+def watchers():
+    out = []
+    for p in Path('/proc').iterdir():
+        if not p.name.isdigit(): continue
+        try:
+            cmd = (p / 'cmdline').read_bytes().split(b'\x00')
+            if cmd and cmd[0].endswith(b'/x86sim-ctl') and cmd[1:-1] == [b'idle', b'watch']:
+                out.append(int(p.name))
+        except Exception:
+            pass
+    return out
+
+def member():
+    return json.loads(manifest.read_text())['members'][device_name]
+
+# Take phone with 3 s TTL (also ensures watcher is spawned if not running)
+t = sp.run(x86_cmd('x86sim', 'pool', 'take', '--pool', pool, '--holder', 'simyard:proof-expiry', '--pid', str(os.getpid()), '--ttl', '3', '--wait', '0', '--json'), capture_output=True, text=True, timeout=60)
+if t.returncode != 0:
+    bad(f'take with 3s ttl failed: {t.stderr or t.stdout}')
+    sys.exit(1)
+
+# Wait briefly for watcher to appear, then test single-watcher lock (finding 6)
+time.sleep(1.5)
+w1 = watchers()
+if len(w1) == 1:
+    ok(f'one watcher running: {w1}')
+else:
+    bad(f'expected 1 watcher, found {w1}')
+
+extra = sp.run(x86_cmd('ctl', 'idle', 'watch'), capture_output=True, text=True, timeout=15)
+w2 = watchers()
+if extra.returncode == 0 and w2 == w1:
+    ok(f'second watcher exited immediately under home lock; still 1 watcher: {w2}')
+else:
+    bad(f'second watcher exit={extra.returncode}, watchers={w2}')
+
+# Hold phone awake past TTL expiry (finding 4)
+hold = sp.Popen(x86_cmd('ctl', 'idle', 'hold', phone), stdin=sp.PIPE, stdout=sp.PIPE, stderr=sp.PIPE, text=True)
+try:
+    line = hold.stdout.readline().strip()
+    if line != 'ready':
+        bad(f'idle hold did not say ready: {line!r} {hold.stderr.read()}')
+        sys.exit(1)
+    ok('idle hold printed ready')
+    time.sleep(25)
+    m = member()
+    frozen = 'frozen 1' in (cg / 'cgroup.events').read_text().splitlines()
+    alive = hold.poll() is None
+    if alive and not frozen and m.get('state') == 'leased' and (m.get('lease') or {}).get('holder') == 'simyard:proof-expiry':
+        ok('after 25 s past 3 s TTL, watcher did not reap or reset phone with live hold')
+    else:
+        bad(f'unexpected state after 25 s: hold_alive={alive} frozen={frozen} member={m}')
+finally:
+    if hold.stdin:
+        hold.stdin.close()
+    hold.wait(timeout=15)
+    sp.run(x86_cmd('x86sim', 'pool', 'release', phone, '--pool', pool), capture_output=True, text=True, timeout=60)
+sys.exit(failed)
+PY
+    released
+    ;;
+paused-thaw)
+    # Finding 5: pausing a thaw for 6 s after its first clock write and resuming counts the full frozen time.
+    bin/simyard release --phone "$phone" > /dev/null
+    released
+    systemctl --user stop 'x86sim-idle-*.scope' 2> /dev/null
+    for _ in {1..30}; do x86 ctl idle freeze "$phone" > /dev/null 2>&1 && kernel 1 && break; sleep 2; done
+    kernel 1 && ok "kernel reported frozen 1" || { bad "could not freeze $phone"; exit 1; }
+    f0=$(clock 0); since=$(clock 8)
+    X86SIM_IDLE_TEST_STOP=thaw-counted x86 ctl idle thaw "$phone" > "$out/thaw.log" 2>&1 &
+    thaw_job=$!
+    pid=$(stopped 'x86sim-ctl idle thaw' 60) || { bad "idle thaw did not stop at thaw-counted: $(cat "$out/thaw.log")"; exit 1; }
+    kernel 1 && ok "kernel stayed frozen at thaw-counted for PID $pid" || bad "phone thawed early"
+    sleep 6
+    note_thaw
+    kill -CONT "$pid"
+    wait "$thaw_job"
+    rc=$?
+    out_txt=$(cat "$out/thaw.log" | tr '\n' ' ')
+    (( rc == 0 )) && grep -q 'thawed' "$out/thaw.log" && ok "paused thaw completed: $out_txt" || bad "paused thaw exit=$rc: $out_txt"
+    sleep 0.2
+    counted "$f0" "$since"
+    ;;
+stale-take)
+    # Finding 3: a timed-out take whose member was released and leased to another holder must not restart it.
+    bin/simyard release --phone "$phone" > /dev/null
+    released
+    systemctl --user stop 'x86sim-idle-*.scope' 2> /dev/null
+    for _ in {1..30}; do x86 ctl idle freeze "$phone" > /dev/null 2>&1 && kernel 1 && break; sleep 2; done
+    kernel 1 && ok "kernel reported frozen 1" || { bad "could not freeze $phone"; exit 1; }
+    sb0=$(springboard)
+    [[ -n $sb0 ]] || { bad "could not find SpringBoard pid"; exit 1; }
+    python3 - "$pool" "$phone" "$var" "$cg" "$sb0" << 'PY' || failed=1
+import json, os, signal, subprocess as sp, sys, time
+from pathlib import Path
+
+pool, phone, var, cg, sb0 = sys.argv[1], sys.argv[2], Path(sys.argv[3]), Path(sys.argv[4]), int(sys.argv[5])
+manifest = var / 'pool' / f'{pool}.json'
+state = var / f'run-a64-{phone}'
+device_name = f'device-a64-{phone}'
+failed = 0
+
+def ok(m): print(f'PASS {m}', flush=True)
+def bad(m):
+    global failed
+    failed = 1
+    print(f'FAIL {m}', flush=True)
+
+def x86_cmd(*args):
+    return [
+        'node', '--input-type=module', '-e',
+        'import {resolveToolCommand} from "./src/x86sim.ts"; import {spawnSync} from "node:child_process";'
+        'const [t,...a]=process.argv.slice(1); const c=resolveToolCommand(t,a);'
+        'const r=spawnSync(c.command,c.args,{env:c.env,stdio:"inherit"}); process.exit(r.status??1);',
+        *args,
+    ]
+
+def member():
+    return json.loads(manifest.read_text())['members'][device_name]
+
+def is_frozen():
+    return 'frozen 1' in (cg / 'cgroup.events').read_text().splitlines()
+
+def sb_pid():
+    for pid in (cg / 'cgroup.procs').read_text().splitlines():
+        try:
+            if b'SpringBoard.app/SpringBoard' in Path(f'/proc/{pid}/cmdline').read_bytes().split(b'\x00')[0]:
+                return int(pid)
+        except Exception:
+            pass
+    return None
+
+def wait_for(fn, secs, step=0.1):
+    end = time.monotonic() + secs
+    while time.monotonic() < end:
+        try:
+            v = fn()
+            if v: return v
+        except Exception:
+            pass
+        time.sleep(step)
+    raise RuntimeError(f'timeout waiting for {fn.__name__}')
+
+take1 = None
+take1_pid = None
+try:
+    # Pause SpringBoard so take1 enters await_answer after thawing
+    os.kill(sb0, signal.SIGSTOP)
+    take1 = sp.Popen(
+        x86_cmd('x86sim', 'pool', 'take', '--pool', pool, '--holder', 'simyard:proof-stale-1', '--wait', '0', '--json'),
+        stdout=sp.PIPE, stderr=sp.PIPE, text=True,
+    )
+    def pending_thawed():
+        l = member().get('lease') or {}
+        if l.get('holder') == 'simyard:proof-stale-1' and l.get('holder_pid') and not is_frozen():
+            return int(l['holder_pid'])
+    take1_pid = wait_for(pending_thawed, 30)
+    # Pause take1 while inside await_answer, resume SpringBoard, hand phone to holder 2
+    os.kill(take1_pid, signal.SIGSTOP)
+    os.kill(sb0, signal.SIGCONT)
+    ok(f'paused take1 (pid {take1_pid}) after thaw with pending lease')
+    rel = sp.run(x86_cmd('x86sim', 'pool', 'release', phone, '--reset', 'none', '--pool', pool), capture_output=True, text=True, timeout=30)
+    if rel.returncode != 0:
+        raise RuntimeError(f'release failed: {rel.stderr or rel.stdout}')
+    t2 = sp.run(x86_cmd('x86sim', 'pool', 'take', '--pool', pool, '--holder', 'simyard:proof-stale-2', '--wait', '0', '--json'), capture_output=True, text=True, timeout=60)
+    if t2.returncode != 0:
+        raise RuntimeError(f'take2 failed: {t2.stderr or t2.stdout}')
+    ok('holder 2 leased the phone cleanly')
+    # Wait until idle.thawed is >31 s old so take1 immediately times out in await_answer
+    thawed_file = state / 'idle.thawed'
+    while time.time() - thawed_file.stat().st_mtime < 31.5:
+        time.sleep(0.5)
+    os.kill(sb0, signal.SIGSTOP)
+    os.kill(take1_pid, signal.SIGCONT)
+    so, se = take1.communicate(timeout=30)
+    os.kill(sb0, signal.SIGCONT)
+    if take1.returncode != 0:
+        ok(f'stale take1 failed cleanly (exit={take1.returncode}): {(se or so).strip().splitlines()[-1]}')
+    else:
+        bad(f'stale take1 unexpectedly succeeded: {so.strip()}')
+    m = member()
+    if m.get('state') == 'leased' and (m.get('lease') or {}).get('holder') == 'simyard:proof-stale-2':
+        ok('holder 2 lease is intact (not restarted or cleared)')
+    else:
+        bad(f'holder 2 lease was disrupted: {m}')
+    if sb_pid() == sb0:
+        ok('SpringBoard is the same process (no restart queued)')
+    else:
+        bad(f'SpringBoard changed: {sb0} -> {sb_pid()}')
+finally:
+    try: os.kill(sb0, signal.SIGCONT)
+    except Exception: pass
+    time.sleep(1)
+    if take1 and take1.poll() is None and take1_pid:
+        try:
+            os.kill(take1_pid, signal.SIGCONT)
+            take1.communicate(timeout=15)
+        except Exception:
+            pass
+    sp.run(x86_cmd('x86sim', 'pool', 'release', phone, '--pool', pool), capture_output=True, text=True, timeout=60)
+sys.exit(failed)
+PY
     released
     ;;
 *)
