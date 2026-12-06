@@ -34,3 +34,5 @@ Added in the second round (sync elision, #30, first install):
 | `inst-trace.sh TAG` | `sy/base`: take, then strace of installd during the first install |
 | `pair3.sh`, `pair3.py` | `sy/b`: stock and fixed #30 translator alternating, then the off switch through `a64-penv` |
 | `offsw.sh` | `sy/b`: five launches with `X86SIM_A64_DYLD_CONTAINS=0`, each with a tap and a screen read |
+- pair4.py, run4.sh, go4.sh, prep5.sh, buildp30.sh: #30 final pairs (frame ring read directly, one monotonic clock, image check per launch, quiet window).
+- test35.sh: unit tests of patch 0046 in a patched launcher source.
