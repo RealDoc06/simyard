@@ -36,3 +36,5 @@ Added in the second round (sync elision, #30, first install):
 | `offsw.sh` | `sy/b`: five launches with `X86SIM_A64_DYLD_CONTAINS=0`, each with a tap and a screen read |
 - pair4.py, run4.sh, go4.sh, prep5.sh, buildp30.sh: #30 final pairs (frame ring read directly, one monotonic clock, image check per launch, quiet window).
 - test35.sh: unit tests of patch 0046 in a patched launcher source.
+- build35.sh, q35.sh, live35.sh: build the reworked 0046 into sy/b, its unit tests, the live checks (stale marker, start, restart, take, killed repair).
+- pair35.sh FROM TO, win35.sh: #35 pairs (opt-in off and on alternating: take, first and second install) in two quiet windows.
