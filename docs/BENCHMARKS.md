@@ -800,6 +800,40 @@ The cause is not established. Bytes added on ext4 are the host file system's, wh
 first ext4 run also overlapped the write-back of a 2.1 GB copy, hence the second. A phone already booted once is
 not covered here.
 
+### A template that holds Apple's assets (measured, not adopted)
+
+2026-12-06, lab VM, home `~/sy/c` on XFS, iPhone 17 Pro, iOS 27.3 beta 2. The idea: if the pool's template held the
+assets iOS downloads by itself, every reflink clone would share them instead of downloading its own 0.7 to 0.9 GB.
+Most of that is one asset, `UAF_Siri_Understanding`, 717 MB in six folders.
+
+| Try | Template's assets | Its clone, at its home screen |
+|---|---:|---|
+| Template waits at its home screen, up to 45 min, until the downloads stop changing (patch 0051 v1) | 262 MB | downloaded the 717 MB itself |
+| Template stopped, booted a second time, waits up to 20 min for the Siri asset (patch 0051 v2) | 126 MB, Siri 1 MB | no download in 20 min: 129 MB, Siri 2 MB |
+| Pool made from a phone that already held the asset (`pool up --from`, by hand) | 957 MB, Siri 717 MB | no download in 20 min, same 957 MB |
+
+When the download comes, as seen in the asset folders' times (job logs never name the asset):
+
+- MobileAsset fetches the asset's catalog early in a phone's first boot, before the home screen (18:18 in the second
+  try's template). A clone gets the template's catalogs renamed `.xml.purged` and fetches them again about 3 min after
+  its home screen.
+- A 41-byte placeholder folder for the asset comes next.
+- The other five folders came 34 to 69 min after that placeholder, in the one run that went long enough (placeholder
+  14:38, one folder 15:12, four at 15:46 to 15:47).
+
+So the download looks deferred by a timer, half an hour to an hour after the placeholder, not tied to a boot or a home
+screen. That is a reading of file times, not proven: the os_log store would name the daemon (likely `dasd` running a
+MobileAsset activity) but was not read.
+
+Release keeps the assets: `release` resets apps, not `private/var/MobileAsset`; only an erase or a fresh clone starts
+without them.
+
+Proven but not built: a pool made from a phone that holds the asset (last row). Not built because the asset comes
+half an hour to an hour after a phone first runs, and a free phone is paused while idle, so most phones in agent use never
+download it. A template that holds it would cost every new pool an hour of waiting, or a pool rebuild, to save what
+only long-held phones pay. Parked branches: `perf/template-holds-assets` (571af59, first try) and
+`perf/template-second-boot-assets` (1b178e1, second try).
+
 ### Why not fuse-overlayfs
 
 Patch 0003's copy-on-write phone was booted for the first time here. Inside the phone, Darwin's `statfs` says:
