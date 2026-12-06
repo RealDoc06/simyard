@@ -21,12 +21,16 @@
 #            the take goes on: it must fail and leave the other's phone and lease alone.
 #   expired-hold  A lease of 5 s runs out while a hold of the phone is live (as a recording's): pool commands
 #            must not reset the phone until the hold ends.
+#   unreset  Given back without a reset (x86Sim's `pool release --reset none`): not frozen under the default
+#            setting. Taken and released through simyard (a reset): frozen.
+#
+# On a host shared with other x86Sim installs, set SIMYARD_HOME; only this install's processes are looked at.
 #
 # Checked for watcher and taker: the kernel froze the phone and it used no CPU, the next command brings back
 # accessibility (a screen read) and input (a tap), the frozen time x86Sim counted is the time the kernel held the
 # phone frozen, and no lease is left behind. Exits 1 when a check failed.
 set -uo pipefail
-case=${1:?Usage: idle-crash-proof.sh watcher|taker|frames|paused-thaw|stop-take|stale-take|expired-hold OUTPUT_DIR [take arguments]}
+case=${1:?Usage: idle-crash-proof.sh watcher|taker|frames|paused-thaw|stop-take|stale-take|expired-hold|unreset OUTPUT_DIR [take arguments]}
 out=$(realpath -m "${2:?}")
 shift 2
 cd "$(dirname "$0")/.."
@@ -40,11 +44,20 @@ ok() { echo "PASS $*"; }
 bad() { echo "FAIL $*"; failed=1; }
 mono() { python3 -c 'import time; print(time.monotonic_ns())'; }
 within() { awk -v a="$1" -v b="$2" -v d="$3" 'BEGIN { exit !((a - b < d) && (b - a < d)) }'; }
-# The pid of an x86Sim process (command line matching $1) that stopped itself, waited for up to $2 seconds
+# The x86Sim processes of this install (simyard's home, SIMYARD_HOME) whose command line matches $1: a host can
+# run other installs' phones and watchers, which are left alone
+mine() {
+    local pid
+    for pid in $(pgrep -f -- "$1"); do
+        [[ $(readlink "/proc/$pid/exe") == "$data"/* ]] && echo "$pid"
+    done
+}
+# The pid of an x86Sim process of this install (command line matching $1) that stopped itself, waited for up to $2
+# seconds
 stopped() {
     local pid
     for _ in $(seq 1 $(($2 * 5))); do
-        for pid in $(pgrep -f -- "$1"); do
+        for pid in $(mine "$1"); do
             [[ $(sed 's/.*) //' "/proc/$pid/stat" 2> /dev/null | cut -d ' ' -f 1) == T ]] && { echo "$pid"; return 0; }
         done
         sleep 0.2
@@ -52,6 +65,14 @@ stopped() {
     return 1
 }
 
+# (x86Sim's data folder of this install: its tools run from it)
+data=$(node --input-type=module -e 'import {data} from "./src/x86sim.ts"; console.log(data)')
+# This install's watcher stops (its scope with it)
+stop_watcher() {
+    local pid
+    for pid in $(mine 'x86sim-ctl idle watch'); do kill "$pid"; done
+    sleep 1
+}
 phone=$(bin/simyard take "$@" --json | jq -er .phone) || { echo "FAIL no phone to take"; exit 1; }
 pool=${phone%-*}
 device=$(x86 aot sim status --json | jq -er --arg p "$phone" '.[] | select(.name == $p) | .path')
@@ -140,7 +161,7 @@ watcher)
     # The held phone sleeps after 10 s without a command (the opt-in), and the watcher that freezes it is ours
     export X86SIM_IDLE_FREEZE=10
     bin/simyard screen --phone "$phone" > /dev/null
-    systemctl --user stop 'x86sim-idle-*.scope' 2> /dev/null
+    stop_watcher
     X86SIM_IDLE_TEST_STOP=freeze-asked x86 ctl idle watch > "$out/watcher.log" 2>&1 &
     pid=$(stopped 'x86sim-ctl idle watch' 400) || { echo "FAIL the watcher asked for no freeze: $(tail -n 2 "$out/watcher.log")"; exit 1; }
     f0=$(clock 0); since=$(clock 8)
@@ -149,7 +170,7 @@ watcher)
     sleep 2
     kernel 1 && ok "the kernel froze the phone all the same" || bad "the phone is not frozen: $(cat "$cg/cgroup.events" | tr '\n' ' ')"
     (( since > 0 )) && ok "the freeze is open in the clock's record" || bad "the clock's record does not know of the freeze"
-    pgrep -f 'x86sim-ctl idle watch' > /dev/null && bad "a watcher runs" || ok "no watcher runs"
+    [[ -n $(mine 'x86sim-ctl idle watch') ]] && bad "a watcher runs" || ok "no watcher runs"
     cpu0=$(cpu); ticks0=$(ticks)
     sleep 45
     (( $(cpu) == cpu0 && $(ticks) == ticks0 )) && ok "0 usec of CPU and no timer tick in 45 s" || bad "CPU while frozen: $(($(cpu) - cpu0)) usec, $(($(ticks) - ticks0)) ticks"
@@ -183,7 +204,7 @@ taker)
     kernel 1 || { echo "FAIL the free phone was not frozen: $(member)"; exit 1; }
     sleep 3
     # No watcher from here on: this is about what the next command finds by itself
-    systemctl --user stop 'x86sim-idle-*.scope' 2> /dev/null
+    stop_watcher
     f0=$(clock 0); since=$(clock 8)
     if [[ ${DROP:-0} == 1 ]]; then
         before=$(awk '$1 == "file" { print int($2 / 1048576) }' "$cg/memory.stat")
@@ -289,7 +310,7 @@ expired-hold)
     exec 9> "$out/hold.in"
     for _ in {1..50}; do grep -qx ready "$out/hold.txt" && break; sleep 0.2; done
     grep -qx ready "$out/hold.txt" && ok "a hold of the phone is live" || bad "hold: $(cat "$out/hold.txt")"
-    pgrep -f 'x86sim-ctl idle watch' > /dev/null && ok "a watcher runs" || bad "no watcher runs"
+    [[ -n $(mine 'x86sim-ctl idle watch') ]] && ok "a watcher runs" || bad "no watcher runs"
     for _ in {1..8}; do
         sleep 3
         x86 x86sim pool status --pool "$pool" --json > /dev/null 2>&1
@@ -301,6 +322,17 @@ expired-hold)
     sleep 2
     [[ $(member | jq -r .state) != leased ]] && ok "the hold gone, the next pool command frees the lease: $(member)" || bad "still leased after the hold ended: $(member)"
     released
+    ;;
+unreset)
+    x86 x86sim pool release "$phone" --reset none --pool "$pool" > /dev/null 2>&1
+    [[ $(member | jq -r '.state + " " + (.unreset | tostring)') == "free true" ]] && ok "released without a reset: $(member)" || bad "after release --reset none: $(member)"
+    sleep 120
+    kernel 0 && ok "120 s later it still runs: $(x86 ctl idle status "$phone" | tail -n 1)" || bad "it was frozen: $(x86 ctl idle status "$phone" | tail -n 1)"
+    again=$(bin/simyard take "$@" --json | jq -er .phone) || { echo "FAIL the take after it"; exit 1; }
+    bin/simyard release --phone "$again" > /dev/null
+    released
+    for i in {1..90}; do kernel 1 && break; sleep 2; done
+    kernel 1 && ok "reset by simyard's release, frozen $((i * 2)) s after it was free" || bad "not frozen after a reset: $(member)"
     ;;
 frames)
     # One recording of 8 s: the countdown it starts at and how its first frames come. $2 = 1: frozen for 30 s first.
