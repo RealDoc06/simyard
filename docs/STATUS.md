@@ -165,6 +165,11 @@ Doc's instruction on 2026-12-04: finish everything still open.
       torn, so a clone marked under an earlier host boot is thrown away and cloned again before it boots.
       Open: a clean host reboot also re-clones (a full copy without reflinks); one first install failed
       once and passed on retry.
+      Review (GPT Sol, live on the lab): merge after fixes. A clone marked as possibly torn could still be
+      booted with `x86sim start` and then leased; the recovery can lose its own marker if interrupted; apps
+      can see the difference while the host is up (a sync on a pipe or a closed file returns success where
+      the kernel returns an error); the final build alone has two pairs, one slower with skipping (199 s
+      against 159 s, and 70 s against 388 s). Back with the author; see Decisions for the default.
     - First install after a boot, what is left with #35: 21 to 52 s. installd reads the Info.plist of every
       built-in framework and app once per boot (237,000 file calls, 7 to 31 s). Leads, untested: the
       runtime mount's 1 s lookup cache; a tiny warm-up install at pool boot.
@@ -302,6 +307,9 @@ Doc's instruction on 2026-12-04: finish everything still open.
   The MCP server does not depend on either. Doc decides when milestone 5 starts; (a) is the default.
 
 ## Decisions
+- 2026-12-06: skipping sync calls (PR #35) ships as an opt-in, real syncs stay the default. The reviewer
+  showed apps can observe it, and the gain is shown only on the lab's hard disk so far. Whether it becomes the
+  default is Doc's call once there are numbers from an SSD host (devbox) as well.
 - 2026-12-06 (Doc): the sub-agents run on Claude Opus 5.5 (high effort); Fable 5.2 only orchestrates. The
   three optimization threads (devbox, speed, disk) were switched in place, so they keep their context and
   there was no handover. Reviews stay with GPT Sol.
