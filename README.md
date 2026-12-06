@@ -102,6 +102,11 @@ so the first default `take` after upgrading prepares a fresh template. Set `SIMY
 gateway to use pools without those two features and reuse existing templates. Start the gateway with the same setting
 used to warm its pools.
 
+Pool phones do not wait for the disk when their apps sync files (x86Sim patch 0046): on a slow disk a boot spent most of
+its time there. The data still reaches the disk, just not at once. After a host restart (a crash and a clean reboot
+look the same), a pool phone that ran this way is cloned again from its template before its next boot. The template always syncs. Set `X86SIM_FSYNC=1` to
+keep real syncs for every phone.
+
 ### Read and interact
 
 `screen` prints accessibility text with element refs. `tap --ref @e3` or `tap --x 25 --y 90` taps in screen points. Use `type --text "Hello"`, `swipe --direction left` (or `swipe --x1 201 --y1 600 --x2 201 --y2 200`), or `scroll --direction down --amount 1`. Each action returns the settled screen: simyard re-reads it for up to 30 s while the front app is still busy. While the software keyboard is up, `scroll` and a directional `swipe` drag inside the visible part above it (x86Sim's own gestures start on the keyboard there and move nothing). Input needs Apple's simulator host components.

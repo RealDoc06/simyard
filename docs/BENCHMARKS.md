@@ -502,13 +502,8 @@ Where the rest of a boot goes on this VM (0.5 s samples of every process of the 
   no CPU.
 - Holding x86Sim's cache upkeep (`x86sim-aot maintain`, which starts 90 s into the boot when the phone looks
   idle, and was in disk wait for 3.6 minutes of one boot) until the phone was ready changed nothing: 480 s.
-- Not tested, and the best lead: the runtime is read through two stacked FUSE daemons, `apfs-fuse` under
-  `fuse-overlayfs`, and each has one thread. Every lookup and read of every process of every phone queues behind
-  those two threads, and time spent waiting for them shows up neither as CPU nor as disk wait in the phone. On
-  an idle host a lookup through the stack took 4 us (cached), 147 us (a new missing name) and 237 us (open and
-  read a small file), so the stack is not slow by itself; whether it is the queue during a boot needs a boot with
-  the two daemons sampled, or a boot on an extracted runtime on the same VM. devbox measured 52 to 190 s for the
-  same take with an extracted runtime on an SSD.
+- Later found (see "Boot without waiting for sync calls"): the quiet stretch is the phone's processes waiting in
+  `fsync` and `sync` for this disk, not the runtime's FUSE daemons.
 
 ### First install after a boot
 
@@ -536,3 +531,76 @@ Same VM and home. installd logs "Reboot detected" when it starts and its own tim
 - Not tested: whether the scan is slow for the same reason as the boot (the FUSE stack above). 285 lookups at
   the idle-host cost are 0.04 s, so the scan itself is not the cost; what installd waits for between them is
   not known.
+
+### Boot without waiting for sync calls (patch 0046)
+
+2026-12-06, same lab VM, home on `main` plus patch 0046, `main`'s runtime mounts, a pool of two stopped phones,
+one phone booted per take. One launcher build serves both columns: `X86SIM_FSYNC=1` keeps real syncs. Runs
+alternate in the order listed. Another home ran a benchmark on the same disk most of the time, so each row
+carries the load and the disk pressure at the start and the end of the take.
+
+| Run | Syncs | Take (s) | Load | Disk pressure | First install (s) | Second install (s) |
+| --- | --- | ---: | --- | --- | ---: | ---: |
+| 1 | real | 848 | 13 to 47 | 48 to 81% | 331 | 77 |
+| 2 | elided | 122 | 21 to 40 | 69 to 75% | failed in 10, then 52 | not run |
+| 3 | elided | 81 | 22 to 25 | 13 to 58% | 32 | 28 |
+| 4 | real | 186 | 16 to 16 | 85 to 21% | 61 | 51 |
+| 5 | real | 150 | 10 to 13 | 16 to 21% | 58 | 35 |
+| 6 | elided | 56 | 11 to 14 | 18 to 12% | 21 | 7 |
+| 7 | elided | 199 | 0 to 23 | 1 to 59% | 52 | 11 |
+| 8 | real | 159 | 14 to 42 | 34 to 72% | 93 | 40 |
+| 9 | real | 388 | 23 to 33 | 23 to 61% | 111 | 36 |
+| 10 | elided | 70 | 13 to 23 | 33 to 19% | 34 | 13 |
+
+Runs 1 to 6 used an earlier build of the same filter, runs 7 to 10 this patch. Run 7 was the first boot after a
+ten-minute compile on that VM, so nothing of the runtime was in memory. Medians: take 186 s with real syncs and
+81 s without, first install 93 s and 34 s, second install 40 s and 12 s.
+
+What a boot with real syncs waits for (one sample a second of every thread of the phone: its state and the system
+call it is in):
+
+- Run 1 (848 s): threads in disk wait spent 1,615 thread-seconds in `fsync`, 656 in `sync`, 115 in `fdatasync`,
+  against 1,329 in page faults and 551 in `read`. One Darling process (`mldr`) sat in a single `sync(2)`, which
+  flushes every file system of the host, for 668 s. The callers of `fsync` were mobileassetd (428), diagnosticd
+  (270), cfprefsd (192), searchd (144), SpringBoard (116), passd (109) and 20 others.
+- Run 9 (388 s): 1,128 in `fsync`, 234 in `sync`, 185 in `fdatasync`.
+- The quiet stretch of a boot (see "Take from a stopped pool") is this wait. With the calls elided it is gone:
+  run 2 went from boot to 5.9 cores within 30 s and stayed at 6 to 8 until the home screen.
+- So the runtime's two FUSE daemons were not the cause. They were the same in every run here.
+
+What the patch does and what it costs:
+
+- A seccomp filter, set by the launcher before the phone's container starts, makes `fsync`, `fdatasync`, `sync`,
+  `syncfs` and `sync_file_range` return 0 at once for every process of the phone. The kernel writes the data
+  back on its own schedule. `/proc/<pid>/status` of SpringBoard shows `Seccomp: 2` with it and `0` without.
+- Per system call the filter added about 35 ns to a 500 ns `getppid` and 25 ns to a 590 ns `pread` on this VM
+  (5 million calls, four alternating runs, load about 40).
+- Nothing is lost while the host stays up: a stopped or killed phone's data is in the kernel's cache. After a
+  host crash or power loss a phone can hold files it believed synced that are missing or half written (a
+  database behind its journal, for example). So only pool clones run this way, each is marked on disk with the
+  host boot it runs under before its container starts, and a clone marked under an earlier host boot is deleted
+  and cloned again from the template before it boots. A clean host restart cannot be told from a crash, so it
+  costs the same re-clone. The template always uses real syncs.
+- What an app can see: a sync call on a closed descriptor, or on one that cannot be synced (a pipe, a socket),
+  returns 0 where the kernel would fail. A negative descriptor still fails with EBADF. A write error that the
+  kernel would report at `fsync` is not reported.
+- `X86SIM_FSYNC=1` keeps real syncs for every phone; `X86SIM_FSYNC=0` elides them for phones outside a pool too,
+  which have no such recovery.
+
+Checked live on the same VM (load 17 to 29):
+
+- Re-clone: a stopped clone given a marker from another host boot was deleted and cloned again before its boot
+  (new folder, its installd logs gone, a new marker with this host boot), then booted with `Seccomp: 2`. The take
+  took 1,508 s, almost all of it the full copy of the 538 MB template: this VM's disk has no reflinks, and another
+  home was busy on it.
+- Same screen: Counter installed, launched to "Count: 0" and was screenshot (status bar fixed at 9:41, full
+  battery) once with the calls elided and once with real syncs. The two PNGs are identical (MSE 0).
+- What the guest's sync calls are on the host (`strace` of cfprefsd and installd during a `defaults write` and an
+  install): only `fsync` and `fdatasync`, no other `fcntl` command than descriptor flags and duplication. Darwin's
+  `F_FULLFSYNC`, which SQLite and Core Data use, does not reach Linux as an `fcntl`: Darling turns the guest's
+  call into a host `fsync`, which the filter covers. With real syncs those calls took 0.24 to 1.42 s each; elided,
+  23 to 55 us.
+- The template, booted on its own, ran with `Seccomp: 0` and got no marker.
+- Unit tests in the patched launcher: the filter returns 0 for each call on a pipe (which the kernel refuses), and
+  a negative descriptor and other calls still reach the kernel; the marker reads as torn only under another host
+  boot.
