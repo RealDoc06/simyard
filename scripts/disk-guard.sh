@@ -25,7 +25,9 @@ guard_pid=$$
 set +m
 setsid -- "$@" &
 command_pid=$!
-stop_group() { kill -KILL -- "-$command_pid" 2>/dev/null || true; }
+# The child by its PID first: until it has called setsid its group does not exist, and a KILL then keeps it from
+# starting anything. After that the group takes everything it started.
+stop_group() { kill -KILL -- "$command_pid" "-$command_pid" 2>/dev/null || true; }
 trap 'stop_group; exit 125' USR1
 trap 'stop_group; exit 130' INT
 trap 'stop_group; exit 143' TERM

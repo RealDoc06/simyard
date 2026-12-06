@@ -1,3 +1,11 @@
 #!/bin/sh
-# simyard's launcher: Node runs the TypeScript sources directly.
+# simyard's launcher: Node runs the TypeScript sources directly. Node 24.2 or newer: older versions have no
+# `import.meta.main`, and the steps run as scripts (the runtime decoder, the pool) would do nothing.
+node=$(node --version) || exit 1
+case $node in
+v[0-9].* | v1[0-9].* | v2[0-3].* | v24.[01].*)
+	echo "simyard needs Node 24.2 or newer; this is $node." >&2
+	exit 1
+	;;
+esac
 exec node "$(dirname "$(realpath "$0")")/../src/cli.ts" "$@"
