@@ -175,6 +175,15 @@ Doc's instruction on 2026-12-04: finish everything still open.
       19 s past its lease's end; a paused thaw counted 12.43 of 12.50 s; a pool whose host died comes back
       with nothing frozen or held; cold live suite 54 of 54. A take now waits up to 30 s for SpringBoard
       (was 10 s). Neon's branch was not used.
+    - **PR #21, fourth check (GPT Sol, live on devbox): merge after small fixes.** Shown live: a free,
+      reset phone used 0 CPU over 65 s; the first take after the thaw took 1.2 s; 66.666 s counted against
+      66.673 s frozen; the third check's findings 1 to 6 closed; with SpringBoard gone a take fails after
+      31 s and leaves no lease. Left, four small fixes: an `apps` reset that falls back to a restart skips
+      the uninstall and still marks the phone reset (the last holder's apps could reach the next lease);
+      `hold` can succeed without its lock; a phone booted without a scope (`X86SIM_IO_MAX=0`) is rejected;
+      a restart overlapping a take can be committed on the old boot's answer. The reviewer could not drive
+      the screens, so the author checks a recording across a lease's end and a launch recording. Then I
+      read the fix diff and merge.
     - PR #29 (fc0e6ad) now contains #21's head and is green; its tap and screen-read numbers are still
       from the old base and are re-measured with one script when the reviewer gives the phones back.
     - Merged: PR #36, a take that finds a phone being reset after `pool up` waits for it instead of failing
@@ -249,6 +258,13 @@ Doc's instruction on 2026-12-04: finish everything still open.
       staging and the image matches the old installer's byte for byte. #32: `runtime rm` refuses and names
       a leased phone, waits for a take in flight and then refuses, and a removal interrupted half way
       finishes on retry without touching the other runtime or other homes.
+      Re-check (GPT Sol): most findings closed. Left, all small: #23 a cancel in the first moment of an
+      install does not stop the writer (nothing is corrupted), and Node 24.0 and 24.1 are still accepted
+      at start; #32 the path checks must run before any change, and cover linked `runtimes` and `data/var`
+      folders; #33 a failed clean-up of the probe fails the whole status command. Back with the disk
+      agent; then I read the diffs and merge the stack, no further review round.
+      For upstream: x86Sim's own `pool status` writes a predictable `.reflink-probe` file and follows a
+      symlink there.
     - Asked Doc: phones on an XFS volume on devbox (one sudo loop mount) would save about 1.4 GB per phone.
   - PR #29 (actions, stacked on #21): a tap through MCP 1.5 to 1.6 s against 2.5 s, a screen read 0.5 s
     against 1.3 s. Not reviewed yet; waits for #21.
