@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Puts the rootless helpers scripts/runtime.sh needs under $SIMYARD_HOME/tools, without sudo: apfs-fuse built
-# from a pinned commit (reads Apple's runtime image) and Debian's fuse-overlayfs unpacked from its package (the
-# small writable layer on top). `simyard setup` runs it; it does nothing when both are there.
+# from a pinned commit (reads Apple's runtime image), the lzfse tool from the same checkout (src/aea.ts unpacks
+# the compressed parts of Apple's download with it) and Debian's fuse-overlayfs unpacked from its package (the
+# writable layer on top of the runtime and of each phone). `simyard setup` runs it; it does nothing when all
+# three are there.
 # Usage: scripts/setup-tools.sh [--check]   --check: exit 0 when ready, 1 when not, change nothing.
 set -euo pipefail
 
@@ -13,8 +15,21 @@ src=$base/src/apfs-fuse
 apfs_repo=https://github.com/sgan81/apfs-fuse
 apfs_sha=66b86bd525e8cb90f9012543be89b1f092b75cf3
 
+# The reference LZFSE tool, from the lzfse checkout apfs-fuse pins as a submodule.
+build_lzfse() {
+    cc -O2 -o "$build/lzfse.new" "$src"/3rdparty/lzfse/src/*.c
+    mv -f -- "$build/lzfse.new" "$build/lzfse"
+}
+
 if [[ -x $build/apfs-fuse && -x $debs/usr/bin/fuse-overlayfs ]]; then
-    echo "apfs-fuse and fuse-overlayfs are in $tools"
+    if [[ ! -x $build/lzfse ]]; then
+        if [[ ${1:-} == --check ]]; then
+            echo "lzfse is missing from $tools"
+            exit 1
+        fi
+        build_lzfse
+    fi
+    echo "apfs-fuse, lzfse and fuse-overlayfs are in $tools"
     exit 0
 fi
 if [[ ${1:-} == --check ]]; then
@@ -63,4 +78,5 @@ if ! { "$cmake" -S "$src" -B "$build" -DCMAKE_BUILD_TYPE=Release -DUSE_FUSE3=ON 
     exit 1
 fi
 rm -- "$log"
-echo "apfs-fuse and fuse-overlayfs are in $tools"
+build_lzfse
+echo "apfs-fuse, lzfse and fuse-overlayfs are in $tools"

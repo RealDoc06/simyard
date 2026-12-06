@@ -134,10 +134,12 @@ test.skipIf(process.env.SIMYARD_E2E !== "1")(
 				...[...screen.matchAll(/id=row-(\d+)/g)].map((m) => Number(m[1])),
 			);
 		const examples = fileURLToPath(new URL("../examples/", import.meta.url));
-		let screen = await tool("build", {
-			path: join(examples, "Counter"),
-			run: true,
-		});
+		// A machine without the Swift toolchain drives a Counter.app built elsewhere (SIMYARD_E2E_APP=path).
+		const prebuilt = process.env.SIMYARD_E2E_APP;
+		if (prebuilt) await tool("install", { path: prebuilt });
+		let screen = prebuilt
+			? await tool("launch", { bundle: "dev.simyard.Counter" })
+			: await tool("build", { path: join(examples, "Counter"), run: true });
 		expect(screen).toMatch(/"Count: 0" id=counter/);
 		screen = await tool("tap", { ref: ref(screen, /id=counter/) });
 		expect(screen).toMatch(/"Count: 1" id=counter/);

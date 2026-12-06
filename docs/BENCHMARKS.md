@@ -684,3 +684,122 @@ Same VM and home. installd logs "Reboot detected" when it starts and its own tim
 - Not tested: whether the scan is slow for the same reason as the boot (the FUSE stack above). 285 lookups at
   the idle-host cost are 0.04 s, so the scan itself is not the cost; what installd waits for between them is
   not known.
+
+## Disk: runtime install
+
+Lab VM (Debian 13, 16 cores, 23 GB RAM, one hard disk shared with other work), iOS 27.3 beta 2 (24C5049d).
+Apple's archive is 8,992,587,776 bytes; the image inside is 8,921,275,380 bytes.
+
+| | Before | After |
+|---|---|---|
+| Most extra disk in use during the install | about 17.9 GB | 8.9 GB |
+| Bytes written | about 26.9 GB | 8.9 GB |
+| Passes over the data | 3 (download, decrypt, unpack) | 1 |
+
+Before: the old steps kept the encrypted archive beside the decrypted one, then the decrypted one beside the
+image. The figures are those file sizes added up; the old install was not run again.
+
+After, measured: `simyard setup` into an empty home on its own 40 GB file system, `df` sampled every second
+through the install. Used space only rose and ended at 10.48 GB: the 8.92 GB image plus
+1.56 GB of x86Sim and helpers. No sample was above the final state. Download, decrypt and unpack took 5 min 11 s
+(29 MB/s, on a hard disk busy with other work).
+
+`src/aea.ts` checks every header and segment against its HMAC and every segment against its SHA-256 before
+writing it, as Apple's tool does. A dropped connection resumes with a range request; an interrupted install
+starts over, because nothing is kept to resume from.
+
+## Disk: phones
+
+2026-12-05. What one more phone costs on disk, three ways. Lab VM (as above, shared with two other simulator
+homes all day, load 20 to 50), iPhone 17 Pro, iOS 27.3 beta 2 (24C5049d).
+
+| Phone's data is | Bytes the phone adds at take | Clone | Result |
+|---|---|---|---|
+| a full copy on ext4 (stock) | the template's size: 534 MB on the lab, 1.4 GB on devbox | plain copy | works |
+| a reflink clone on XFS (stock) | 116 MB (40 minutes after the clone, phone at its home screen) | 86 s | works |
+| a fuse-overlayfs mount (patch 0003) | 70 MB | 188 s | never usable |
+
+Method for the reflink row: a home on its own file system with `x86sim/data/var` on an XFS image of its own, so
+`df` and the image's allocated bytes are exact. Empty image 67 MB; template 534 MB; template plus the phone
+717 MB. x86Sim reports the clone as `(reflink)`. A full copy of that phone would be 570 MB.
+
+After the take every phone grows, whatever it is cloned with:
+
+- On the lab the phone's own bytes went from 116 MB to about 780 MB in the next half hour, almost all of it
+  Apple's downloaded assets (`private/var/MobileAsset`, about 960 MB once unpacked), because the lab's template
+  had stopped before they arrived.
+- On devbox (read only, sizes of existing phones) the template already holds 958 MB of those assets, so a reflink
+  clone would share them. A phone up for 15 hours is 2.6 GB against the template's 1.4 GB: 498 MB of system logs
+  (`var/db/diagnostics`), 340 MB of further assets (`UAF_LinguisticData`), about 160 MB of wallpaper data.
+
+So sharing blocks removes the copy (0.5 to 1.4 GB per phone) and nothing else. About 1.2 GB per long-lived phone
+remains until logs are capped or a released phone is cloned afresh.
+
+Fresh machine, same home, used bytes of its file system: 10.85 GB after `simyard setup`; 13.66 GB with the
+template and one phone up for 75 minutes (1.44 GB of translated code, 1.31 GB of phones).
+
+`simyard runtime rm 24C5049d` on that home, phones stopped: 14.05 GB to 2.00 GB used (8.93 GB runtime, 1.34 GB
+of translated code, 1.70 GB of phones; the XFS image shrank back to 68 MB through `discard`).
+
+### Reflink phones: more phones, an hour on, first boot
+
+2026-12-06, lab VM, home `~/sy/c` with `x86sim/data/var` on its own XFS image, iPhone 17 Pro, iOS 27.3 beta 2.
+Used bytes are the XFS volume's (`df`), so they count shared blocks once.
+
+| Moment | XFS used | What the newest phone owns |
+|---|---:|---|
+| Template only | 830 MB | |
+| Second phone (first clone) just cloned | 834 to 837 MB | 4 to 7 MB |
+| Third phone just cloned (second phone booting) | 1,018 MB | about 2 MB |
+| Second phone 66 minutes after its home screen | 2,014 MB | about 1.1 GB: 690 MB of assets it downloaded, 112 MB of os_log store |
+
+The third phone never reached its home screen (load 40 that morning; x86Sim gave up after 900 s), so its cost an
+hour on was not measured; it would follow the second's, since both start from the same template. The clones took
+639 s and 782 s at load 20 to 40, almost all of it x86Sim's `repath` reading the copied files.
+
+So a reflink clone costs almost nothing at take; what a phone costs later is what it writes, the same as a full copy
+writes. Two things make most of it: the assets Apple's MobileAsset downloads in the first half hour (absent from a
+template stopped before they came) and the os_log store, which grows about 2 MB a minute on an idle phone here.
+
+First boot of a fresh clone of the same template, one phone, nothing else of mine running, in a quiet window
+(other agents asked to hold off). The ext4 side is a full copy of the whole XFS phone folder on the home's ext4
+file system, with the runtime unmounted and mounted again so Darling makes new namespace holders.
+
+| Phones on | Runtime cache | Clone | Boot to home screen | Total | Bytes added |
+|---|---|---:|---:|---:|---:|
+| XFS (reflink) | warm | 30 s | 234 s | 264 s | 82 MB |
+| XFS (reflink) | after a remount | 46 s | 233 s | 279 s | 84 MB |
+| ext4 (full copy) | after a remount | 59 s | 424 s | 483 s | 592 MB |
+| ext4 (full copy), after `sync` and load under 4 | after a remount | 38 s | 413 s | 451 s | 593 MB |
+
+One more XFS run, total only: 223 s. XFS booted a fresh clone in 233 s where ext4 needed 413 to 424 s, twice each.
+The cause is not established. Bytes added on ext4 are the host file system's, where other homes write too. The
+first ext4 run also overlapped the write-back of a 2.1 GB copy, hence the second. A phone already booted once is
+not covered here.
+
+### Why not fuse-overlayfs
+
+Patch 0003's copy-on-write phone was booted for the first time here. Inside the phone, Darwin's `statfs` says:
+
+| Phone's data is | `MNT_LOCAL` | type |
+|---|---|---|
+| a full copy on ext4 | yes | `apfs` |
+| a fuse-overlayfs mount | no | `fuse.fuse-overl` |
+
+x86Sim's Darling calls every FUSE volume a network volume that is not APFS. Apple's SQLite then takes its proxy
+locking path for every database (`.db-conch` files, locks under `tmp/*/sqliteplocks`; a full copy has `-shm`
+files instead). The phone stayed at the Apple logo for 900 s while its data daemon wrote 876 MB for 70 MB of
+phone. With the one FUSE comparison in Darling's `libsystem_kernel.dylib` changed on the lab, SQLite locked
+normally and the home screen came, after about 18 minutes and with input down. That is not "behaves like a full
+copy", so `X86SIM_POOL_OVERLAY=1` is now refused by `simyard take`, and the paragraph on it under "Copy-on-write
+host check" above no longer applies. It can come back when Darling reports fuse-overlayfs as a local APFS volume.
+
+Also found on the way: x86Sim's namespace holder (`darling-userns.sh`) keeps the environment of the phone whose
+command started it, `A64_DEVICE` included, so x86Sim treats that phone as running for good and refuses to erase,
+clone or save it. With simyard that phone is the first one booted on a runtime, normally the template.
+
+Not tested to the end: a full host disk under a sparse XFS image. With the host file system at 0 bytes free, the
+`fsync` of a 200 MB write into the volume had not returned after seven minutes, nor a minute after the space was
+freed, with no kernel error and the phone still at its home screen. The lab's disk was saturated by other work
+(I/O pressure above 90%), so this shows no clean failure and no clean success. Reserve the image with
+`fallocate` to stay clear of the question.

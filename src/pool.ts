@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { z } from "zod";
 import { compareVersions } from "./catalogue.ts";
+import { trimPhoneLogs } from "./logstore.ts";
 import {
 	checkPoolPath,
 	data,
@@ -16,7 +17,6 @@ import {
 	home,
 	installedRuntimes,
 	mountRuntime,
-	overlayPatchesInstalled,
 	poolNames,
 	run,
 } from "./x86sim.ts";
@@ -125,6 +125,12 @@ async function pool(name: string, ...args: string[]) {
 }
 async function status(name: string) {
 	return Status.parse(JSON.parse(await pool(name, "status")));
+}
+// The phones of pool `name` that are leased or being reset, in x86Sim's view (it reaps expired leases first).
+export async function busyPhones(name: string) {
+	return (await status(name)).members
+		.filter((m) => m.state !== "free")
+		.map((m) => m.phone);
 }
 
 // Why no further device can be booted: x86Sim's own reasons when it gives them (its device cap, the host's load,
@@ -247,6 +253,8 @@ export async function release(name?: string) {
 	const selected = choosePhone(await leases(), name);
 	await finishRecording(selected.phone);
 	await pool(selected.pool, "release", selected.phone);
+	// The lease's os_log entries are of no use to the next one; a phone that is never deleted would keep growing.
+	await trimPhoneLogs(selected.phone).catch(() => 0);
 	return { phone: selected.phone, released: true };
 }
 
@@ -294,14 +302,28 @@ export function upTo(members: z.infer<typeof Status>["members"]) {
 	return waiting.length ? Math.min(...waiting) : members.length + 1;
 }
 
+// A phone being reset (a lease that just ended) is free soon: a take waits for it instead of booting or refusing.
+const resetting = (state: z.infer<typeof Status>) =>
+	state.members.some((m) => m.state === "resetting");
+
+// After `pool up`, which stops at a host limit without failing: why the take cannot go on when no phone is free
+// or being reset and no more can boot (the take would only say no device is free), else undefined.
+export function refusedAfterUp(model: string, after: z.infer<typeof Status>) {
+	if (after.free || resetting(after)) return undefined;
+	if (!after.room_for || after.limits?.can_boot === false)
+		return refused(model, after);
+	return undefined;
+}
+
 // `deadline` (ms since the epoch) is when the take that started this gives up waiting for others.
 async function acquire(options: Options, deadline: number) {
 	const { model, runtime, phone } = Selector.parse(options);
-	if (
-		process.env.X86SIM_POOL_OVERLAY === "1" &&
-		!(await overlayPatchesInstalled())
-	)
-		throw new Error("Copy-on-write pools need simyard setup patches first.");
+	// Darling reports a FUSE volume as a network volume that is not APFS: a phone with its data on one never
+	// becomes usable (docs/BENCHMARKS.md, "Disk: phones").
+	if (process.env.X86SIM_POOL_OVERLAY === "1")
+		throw new Error(
+			"Phones on fuse-overlayfs do not boot. To share blocks between phones keep SIMYARD_HOME/x86sim/data/var on XFS or btrfs.",
+		);
 	const runtimes = (await installedRuntimes()).sort(
 		(a, b) =>
 			compareVersions(b.version, a.version) ||
@@ -322,8 +344,8 @@ async function acquire(options: Options, deadline: number) {
 	await mountRuntime(rt.version, rt.build);
 	const id = poolName(model, rt.build);
 	checkPoolPath(id);
-	const state = await status(id);
-	if (!state.free && !state.members.some((m) => m.state === "resetting")) {
+	let state = await status(id);
+	if (!state.free && !resetting(state)) {
 		const leased = state.members.filter((m) => m.state === "leased").length;
 		// x86Sim creates the new clone before its boot-time memory check. Use
 		// its reported room before growing the pool or preparing a template.
@@ -339,10 +361,9 @@ async function acquire(options: Options, deadline: number) {
 			"--os",
 			rt.build,
 		);
-		const after = await status(id);
-		// `up` stops at a host limit without failing, and the take below would only say no device is free.
-		if (!after.free && (!after.room_for || after.limits?.can_boot === false))
-			throw refused(model, after);
+		state = await status(id);
+		const no = refusedAfterUp(model, state);
+		if (no) throw no;
 	}
 	const taken = Taken.parse(
 		JSON.parse(
@@ -353,7 +374,7 @@ async function acquire(options: Options, deadline: number) {
 				phone ? `simyard:${phone}` : "simyard:",
 				"--wait",
 				// A released phone that is being reset is waited for, within what the lock left of the deadline.
-				state.members.some((m) => m.state === "resetting")
+				resetting(state)
 					? String(
 							Math.min(
 								resetWait,

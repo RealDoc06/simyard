@@ -145,3 +145,12 @@ does not start them.
 
 [Original service inventory](https://github.com/RealDoc06/simyard/pull/13),
 [x86Sim boot jobs](https://github.com/x86sim/x86sim/blob/v0.10.2/tools/launcher/core/src/boot/jobs.rs)
+
+## Trimmed between leases
+
+`simyard release` trims the released phone's os_log store (`/var/db/diagnostics`) to its newest 64 MB per book
+(`src/logstore.ts`). logd keeps running and keeps writing. Nothing changes during a lease. For the next holder,
+`log show` and OSLogStore inside the phone reach less far back into the time before its lease, which a released
+phone's reset is meant to put behind it anyway. `simyard logs` reads x86Sim's per-app files, not this store.
+Checked live on the lab by trimming to 1 MB per book under a running phone: logd went on writing, `simyard logs`
+worked, the home screen was complete.

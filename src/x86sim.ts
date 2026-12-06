@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { mkdir, readdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -20,7 +20,8 @@ import { parseUpstreamPins } from "./upstream.ts";
 
 // Everything simyard keeps on disk: x86Sim, its data, Apple's runtimes, caches.
 export const defaultHome = join(homedir(), ".local/share/simyard");
-export const home = process.env.SIMYARD_HOME ?? defaultHome;
+// SIMYARD_HOME, absolute (an empty one means the default); scripts get this exact path.
+export const home = resolve(process.env.SIMYARD_HOME || defaultHome);
 
 const pins = parseUpstreamPins(
 	JSON.parse(
@@ -30,7 +31,7 @@ const pins = parseUpstreamPins(
 const version = pins.x86sim.release.replace(/^v/, "");
 const appImage = join(home, "x86sim", `x86sim-${version}-x86_64.AppImage`);
 export const data = join(home, "x86sim", "data");
-const cache = join(home, "x86sim", "cache");
+export const cache = join(home, "x86sim", "cache");
 const appDir = join(data, "app", version);
 export const payloadReady = join(appDir, ".complete");
 export const patchScript = fileURLToPath(
@@ -493,6 +494,33 @@ export async function poolNames() {
 	return (await readdir(dir))
 		.filter((n) => /^s[a-f0-9]{7}\.json$/.test(n))
 		.map((n) => n.slice(0, -5));
+}
+
+// The pools whose phones boot runtime `build`, read from the template's `runtime` file or, without one, a
+// member's. A pool where neither is readable is an error: it may be on `build`.
+export async function poolsOn(build: string) {
+	const names = await poolNames();
+	const dirs = await readdir(join(data, "var"));
+	const builds = await Promise.all(
+		names.map(async (name) => {
+			const devices = [
+				`device-a64-${name}-template`,
+				...dirs.filter((d) => d.startsWith(`device-a64-${name}-`)),
+			];
+			for (const device of devices) {
+				const dir = await readFile(
+					join(data, "var", device, "runtime"),
+					"utf8",
+				).catch(() => "");
+				const found = parseRuntimeDir(dir)?.build;
+				if (found) return found;
+			}
+			throw new Error(
+				`Pool ${name} has no phone that says which runtime it boots. Remove it first: x86sim pool down --delete --pool ${name}`,
+			);
+		}),
+	);
+	return names.filter((_, index) => builds[index] === build);
 }
 
 export async function mountRuntime(version: string, build: string) {
