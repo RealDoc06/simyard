@@ -355,7 +355,16 @@ host-crash)
     x86 x86sim pool status --pool "$pool" --json > /dev/null 2>&1
     [[ $(member) == '{"state":"free","holder":null,"pid":null,"unreset":null}' ]] && ok "nothing held: the crash left $left, the next pool command reads $(member)" || bad "pool member after the crash: $left, then $(member)"
     start=$(date +%s)
-    phone2=$(bin/simyard take "$@" --json | jq -er .phone) && ok "the next take booted it again and handed it out in $(($(date +%s) - start)) s" || { bad "the next take failed"; exit 1; }
+    if ! phone2=$(bin/simyard take "$@" --json 2> "$out/take.err" | jq -er .phone); then
+        # The pool's room rule counts the cost it measured while the phone ran (it grows in use) plus a 3 GB
+        # reserve; on a small host that refuses the boot. That is memory, not state the crash left: boot it with
+        # the 2 GB reserve the cost re-measure uses, then take.
+        grep -q 'No room to boot' "$out/take.err" || { bad "the next take failed: $(grep -v '^ *at ' "$out/take.err" | tail -n 2)"; exit 1; }
+        echo "the room rule refused the boot: $(grep -o 'x86Sim estimates.*available' "$out/take.err"); booting with a 2 GB reserve"
+        x86 x86sim pool up 1 --pool "$pool" --reserve-mb 2048 > /dev/null 2>&1
+        phone2=$(bin/simyard take "$@" --json | jq -er .phone) || { bad "the next take failed"; exit 1; }
+    fi
+    ok "the next take booted it again and handed it out in $(($(date +%s) - start)) s"
     [[ $phone2 == "$phone" ]] || echo "(took $phone2)"
     (( $(clock 0) == 0 && $(clock 8) == 0 )) && ok "the new boot's clock starts at 0 frozen, no open record" || bad "clock of the new boot: $(clock 0) ns frozen, open since $(clock 8)"
     cg=/sys/fs/cgroup$(cat "$var/run-a64-$phone2/scope")
