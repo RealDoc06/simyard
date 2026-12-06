@@ -1,6 +1,17 @@
 # Status
 
 ## Blocked / needs Doc
+**Power event at 09:05 on 2026-12-06: nodo-3 and devbox both went down hard and restarted by themselves
+(09:08 and 09:09).** Neither log has a shutdown or a kernel error, so it was not the lab VM's load. Your other
+guests on nodo-3 started again on their own. On Proxmox I only read nodo-3's log and load history and started
+my own VM 122 again (it does not start on boot). Nothing pushed was lost; phones, mounts and builds that were
+running were. The Musicah emulator did not come back after the restart, so devbox has memory for a phone
+again and the PR #21 proofs run there (the lab stays the fallback).
+
+**devbox free disk is 9.6 GB and falling through other projects (floor: 8 GB).** simyard has about 2 GB of
+its own left to give. Under the floor simyard stops on devbox.
+
+
 **Shared machine incident, 2026-12-04 23:42 to 2026-12-05 00:50.** Seven other T3 Code threads ("PQ ...", your
 other projects) ran Rust builds on devbox: about 20 GB in 30 minutes, free space from 21 GB to 0.16 GB, all
 CPUs busy. I did not touch those threads or their files. I deleted simyard's own temp files and its iOS 27.2
@@ -104,8 +115,8 @@ Doc's instruction on 2026-12-04: finish everything still open.
   - Fix 2, "the runtime disappeared": the runtime mounts and the shared GPU helper lived in the session that
     started them and died with it, leaving phones stuck in "starting". They now run in their own systemd user
     scope and survive the session. Checked with a throwaway session.
-- **Optimization: Claude Fable 5.2 (high effort) since 2026-12-05**, Doc's decision after Gemini 4 Neon ran out
-  of quota. Doc's goal, verbatim: "make the simulator 100x faster (less resources on host machine) and
+- **Optimization: Claude Opus 5.5 (high effort) since 2026-12-06**, same three agent threads as before (Claude
+  Fable 5.2 from 2026-12-05, Doc's decision after Gemini 4 Neon ran out of quota). Doc's goal, verbatim: "make the simulator 100x faster (less resources on host machine) and
   lightweight on disk". Split three ways on Doc's request to parallelize:
   - idle CPU (freezing unused phones), RAM and many phones, tap round trip, final re-measure: one agent on
     devbox, the only one using devbox's phones. First result (its own, unreviewed): a frozen phone uses 0 CPU.
@@ -157,12 +168,68 @@ Doc's instruction on 2026-12-04: finish everything still open.
       the frozen-time clock) rather than adding guards.
     - Neon agents: speed and disk on the lab, devbox (PR #21, then #29) started after the third check.
       All three stopped on Neon's quota; back with the Fable agents (see Decisions).
-    - **Neon's finding, not yet verified: the long quiet stretch of a boot on the lab is the phone waiting
-      on `fsync` to the slow disk.** With sync calls answered at once inside the phone, one take from a
-      stopped pool took 134 s against 379 to 480 s. The speed agent is checking it paired and judging what
-      it costs (a phone's data after a host crash; the template must stay safe).
-    - Disk: Neon rebased #23, #32, #33 and marked them ready, and says `runtime rm` works with two runtimes
-      in one home. Not yet checked by the Fable agent; review by GPT Sol follows that check.
+    - **Boot without sync waits: PR #35 (patch 0046), verified, in review by GPT Sol.** Neon's finding
+      holds: the long quiet stretch of a boot on the lab is the phone waiting on sync calls to the slow disk
+      (one process sat in a single `sync` for 668 s). Paired on the lab, five runs each, one launcher: take
+      from a stopped pool 186 s against 81 s (median), first install 93 s against 34 s, second 40 s against
+      12 s. Only pool clones skip syncs; the template keeps them. Price: after a host crash a clone may be
+      torn, so a clone marked under an earlier host boot is thrown away and cloned again before it boots.
+      Open: a clean host reboot also re-clones (a full copy without reflinks); one first install failed
+      once and passed on retry.
+      Review (GPT Sol, live on the lab): merge after fixes. A clone marked as possibly torn could still be
+      booted with `x86sim start` and then leased; the recovery can lose its own marker if interrupted; apps
+      can see the difference while the host is up (a sync on a pipe or a closed file returns success where
+      the kernel returns an error); the final build alone has two pairs, one slower with skipping (199 s
+      against 159 s, and 70 s against 388 s). Back with the author; see Decisions for the default.
+      Fixes pushed (507fee9), re-check by GPT Sol running: opt-in `SIMYARD_POOL_SKIP_SYNC=1`, off by
+      default; no boot and no lease for a clone whose marker is stale or unreadable; the re-clone keeps its
+      state outside the folder it replaces. Still owed: the live stale-marker case and five clean pairs.
+      Re-check (GPT Sol, 507fee9): merge after fixes. Closed: the direct-start bypass, the opt-in, the
+      filter, the shared translation cache (x86Sim never synced it). Open, all in the new recovery code: a
+      crash right after a re-clone can leave a partial phone with no marker; an interrupted copy can keep
+      writing into its replacement; the lease check does not cover a paired watch or a renew. Decision: same
+      as PR #21, make it smaller. One rule carries the safety (a phone with a stale marker never boots), one
+      place repairs (under the pool lock, copy to a staging folder, sync, rename), the rest is removed. Last
+      round: if recovery still has holes, it ships as "refuse and name the command that recreates the pool".
+      Smaller version pushed (cf22ec0), last check by GPT Sol running: one marker beside the phone's folder,
+      repair only in `pool up` under the pool lock for stopped phones nobody holds, the copy dies with its
+      parent. Live on the lab: a stale phone does not start, `pool up` replaces it before any lease.
+      Last check (GPT Sol): ship the fallback. The automatic repair can still race the erase worker and
+      clear the marker of a running phone, and a late copy can write into the replacement. So: no automatic
+      repair. A phone with a stale marker refuses to boot and names the command that recreates the pool;
+      only deleting the pool removes a marker. The author is cutting it down to that.
+    - First install after a boot, what is left with #35: 21 to 52 s. installd reads the Info.plist of every
+      built-in framework and app once per boot (237,000 file calls, 7 to 31 s). Leads, untested: the
+      runtime mount's 1 s lookup cache; a tiny warm-up install at pool boot.
+    - **PR #30 (launch) kept by the 10% rule, ready, re-check by GPT Sol running.** Six pairs on the lab:
+      launch animation start to settled app 18.8% shorter, `launch` returns 13.5% sooner, app CPU 12.6%
+      less. The four review findings are fixed (f979dbe). The numbers after the fixes are patched-only:
+      x86Sim deletes the unused stock translation image about 90 s into a boot.
+      Re-check (GPT Sol): merge after fixes. The four findings hold fixed for the tested cases. Left: a
+      failed rollback in `apply-patches.sh` can lose the stock translator; the translation image's key does
+      not change with the switch or the fix, so old images can be reused; and the timing must be rerun on
+      the final build, measuring launch command to first app frame on one clock with the right image
+      proven mapped. The rule stays: at least 10% on that number or the PR is closed. Back with the author.
+      Fixes and final timing pushed (1fa04a0), last check by GPT Sol running. Six pairs in a quiet window,
+      the right image mapped in every run: launch command to first app frame 5.87 s stock against 5.26 s,
+      10.4% shorter in the median. On the line: without the cold first pair it is 9.98%.
+      Last check (GPT Sol): the code passes (installer survived 480 fault cases, image key, stamp). The
+      number does not hold yet: the fixed runs used another image than the prepared one, and six pairs
+      cannot tell 10.4% from 9%. One rerun: 12 pairs, images pinned; kept only if the gain is at least 10%
+      over all pairs and over the warm pairs, otherwise closed. Cost to state either way: the gain is tied
+      to one runtime build (24C5049d); every new build needs the shortcut re-derived by hand.
+    - **Disk: #23, #32, #33 ready, in review by GPT Sol.** The disk agent checked Neon's rebase (same
+      commits, plus sound edits to `scripts/runtime.sh`) and re-ran its claims with logs: installing a
+      second runtime 6 min 23 s and +8.27 GB; `runtime rm` of it while a phone of the other runtime booted
+      16 s, 8.31 GB freed, nothing of the other runtime stopped, no mount left. Live suite on the stack:
+      take, install, launch and tap pass 3 of 3, then it stops at `type` (the bug on main that #29 fixes).
+      Open: main never booted in 4 tries on the loaded lab, so no same-home comparison yet.
+      Review (GPT Sol, code and scratch runs): #23 merge after fixes (a killed install keeps unpacking and
+      can race its retry; empty downloads are retried without limit; needs Node 24.2), #32 do not merge
+      (`runtime rm` can delete a leased phone, and can delete outside the chosen home through a symlink or
+      an empty `SIMYARD_HOME`), #33 merge after fixes (the probe file can overwrite a file through a
+      symlink; wording). Back with the disk agent, fixes before new savings, then two live runs and a
+      re-check.
     - Asked Doc: phones on an XFS volume on devbox (one sudo loop mount) would save about 1.4 GB per phone.
   - PR #29 (actions, stacked on #21): a tap through MCP 1.5 to 1.6 s against 2.5 s, a screen read 0.5 s
     against 1.3 s. Not reviewed yet; waits for #21.
@@ -276,6 +343,18 @@ Doc's instruction on 2026-12-04: finish everything still open.
   The MCP server does not depend on either. Doc decides when milestone 5 starts; (a) is the default.
 
 ## Decisions
+- 2026-12-06: the PR #21 proofs run on the lab VM (home `~/sy/base`, given up by the speed agent, who keeps
+  `~/sy/b`), because devbox has no memory for a phone while another project's emulator runs. Lab timings
+  count only as "not worse" checks. The devbox live suite runs when there is room.
+- 2026-12-06: skipping sync calls (PR #35) ships as an opt-in, real syncs stay the default. The reviewer
+  showed apps can observe it, and the gain is shown only on the lab's hard disk so far. Whether it becomes the
+  default is Doc's call once there are numbers from an SSD host (devbox) as well.
+- 2026-12-06 (Doc): the sub-agents run on Claude Opus 5.5 (high effort); Fable 5.2 only orchestrates. The
+  three optimization threads (devbox, speed, disk) were switched in place, so they keep their context and
+  there was no handover. Reviews stay with GPT Sol.
+- 2026-12-06: devbox ran out of memory for about an hour (load 53, swap full) through another project's
+  Android emulator and build. The devbox agent waited instead of building; back to normal at 05:55. Free disk
+  12 GB.
 - 2026-12-06: Neon's quota ran out after about three hours with three agents (one failed on it, one ended its
   turn in the middle of a benchmark). As Doc said, the three tracks went back to the same Fable 5.2 agents,
   with Neon's unpushed work saved on `neon/*` branches and handed over as unreviewed proposals. I stay on
