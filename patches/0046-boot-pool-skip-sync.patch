@@ -29,15 +29,20 @@ One marker and one gate carry the safety, nothing repairs on its own:
   the same host boot, stale like any other after a restart.
 - Only nothing at the marker's path, or a regular file holding this host
   boot id, lets a device boot; a link, a folder or anything else refuses.
-- A save refuses a device the gate refuses (its restore would carry no
-  marker). Pool up checks the gate before it copies anything, and a take
-  that finds no free device gives the gate's message.
+- A save, a clone and a boot that copies another device's data
+  (A64_CLONE_FROM) refuse a source the gate refuses. Pool up checks the gate
+  before it copies anything, and a take that finds no free device gives the
+  gate's message.
 - pool down --delete holds the pool's lock from start to end and refuses
   while any device of the pool runs, starts or is being reset (a frozen
-  phone counts as running); --force only lets it delete stopped phones
-  that are still leased. It deletes the folders (also one an earlier failed
-  delete left), then the markers and overlay bases, and the state last, so
-  a retry finishes what a failed delete left.
+  phone counts as running), and while a plain or reflink member's lifecycle
+  lock is held (a start by hand takes that lock, not the pool's); it holds
+  those locks until the folders are gone. --force only lets it delete
+  stopped phones that are still leased. A state file it cannot read refuses
+  and changes nothing. Devices are found by folder name only, never by a
+  display name. It deletes the folders (also one an earlier failed delete
+  left), then the markers and overlay bases, and the state last, so a retry
+  finishes what a failed delete left.
 
 What apps can see while the host is up: fsync on a pipe or socket and on a
 closed positive descriptor returns 0 where the kernel says EINVAL or EBADF,
@@ -178,7 +183,7 @@ index 49557b2..da95e33 100644
 +    }
  }
 diff --git a/tools/launcher/core/src/boot/mod.rs b/tools/launcher/core/src/boot/mod.rs
-index 88b91e2..d0a4d3b 100644
+index 88b91e2..082655f 100644
 --- a/tools/launcher/core/src/boot/mod.rs
 +++ b/tools/launcher/core/src/boot/mod.rs
 @@ -258,6 +258,11 @@ pub fn start(extra: &[String]) -> Result<i32> {
@@ -193,7 +198,24 @@ index 88b91e2..d0a4d3b 100644
      // Speed 24: a device's iOS version is its <device>/runtime (a runtimes/ dir name); A64_RUNTIME overrides. A device
      // whose runtime refuses its model is "unavailable" in CoreSimulator, which won't boot it.
      let runtime = match std::env::var_os("A64_RUNTIME") {
-@@ -809,11 +814,25 @@ impl Boot {
+@@ -575,15 +580,7 @@ impl Boot {
+         // like simctl clone (a fresh device's first boot otherwise builds the LaunchServices database for ~80 s)
+         let from = self.cfg.var("A64_CLONE_FROM");
+         if !from.is_empty() && !dev.join("data").is_dir() && Path::new(&from).join("data/var/db/lsd").is_dir() {
+-            let ok = Command::new("cp").args(["-a", "--reflink=auto"]).arg(Path::new(&from).join("data")).arg(dev.join("data")).status().is_ok_and(|s| s.success());
+-            if !ok {
+-                return Err(fail(1, format!("x86sim boot: copying {from}/data failed")));
+-            }
+-            for g in ["var/log", "var/run", "tmp", "simhid.sock", "framebuffer.bgra"] {
+-                let p = dev.join("data").join(g);
+-                let _ = if p.is_dir() { std::fs::remove_dir_all(&p) } else { std::fs::remove_file(&p) };
+-            }
+-            ["var/log", "var/run", "tmp"].iter().for_each(|g| drop(std::fs::create_dir_all(dev.join("data").join(g))));
++            copy_clone_from(Path::new(&from), dev).map_err(|e| fail(1, format!("{e:#}")))?;
+             println!("  cloned data/ from {from}");
+         }
+         if matches!(self.platform, "ios" | "watchos") {
+@@ -809,11 +806,25 @@ impl Boot {
          Ok(f)
      }
  
@@ -219,7 +241,7 @@ index 88b91e2..d0a4d3b 100644
          let timeout = if self.keep { 86400 } else { self.secs + 5 };
          let me = exe();
          let argv = [me.as_os_str(), "boot".as_ref(), "inner".as_ref()];
-@@ -822,7 +841,7 @@ impl Boot {
+@@ -822,7 +833,7 @@ impl Boot {
          c.env_clear().envs(&self.cfg.env).stdin(Stdio::null()).stdout(log.try_clone()?).stderr(log);
          let t = timeout.to_string();
          for (k, v) in
@@ -228,6 +250,57 @@ index 88b91e2..d0a4d3b 100644
          {
              c.env(k, v);
          }
+@@ -976,3 +987,37 @@ pub fn scope_cli(dev: Option<&Path>, cmd: &[String]) -> Result<i32> {
+     let argv: Vec<&std::ffi::OsStr> = cmd.iter().map(|s| s.as_ref()).collect();
+     Err(container::scope(&|k| cfg.var(k), &format!("x86sim-{}", std::process::id()), &argv).env_clear().envs(&cfg.env).exec().into())
+ }
++
++/// A64_CLONE_FROM: the new device `dev`'s data/ as a copy of `from`'s, without its logs, run files and sockets.
++/// Refused when the boot gate refuses `from` (crate::pool::gate): its data may be torn.
++fn copy_clone_from(from: &Path, dev: &Path) -> Result<()> {
++    crate::pool::gate(from)?;
++    let ok = Command::new("cp").args(["-a", "--reflink=auto"]).arg(from.join("data")).arg(dev.join("data")).status().is_ok_and(|s| s.success());
++    anyhow::ensure!(ok, "x86sim boot: copying {}/data failed", from.display());
++    for g in ["var/log", "var/run", "tmp", "simhid.sock", "framebuffer.bgra"] {
++        let p = dev.join("data").join(g);
++        let _ = if p.is_dir() { std::fs::remove_dir_all(&p) } else { std::fs::remove_file(&p) };
++    }
++    ["var/log", "var/run", "tmp"].iter().for_each(|g| drop(std::fs::create_dir_all(dev.join("data").join(g))));
++    Ok(())
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn a_copy_takes_no_data_from_a_device_the_gate_refuses() {
++        let var = std::env::temp_dir().join(format!("x86sim-clonefrom-{}", std::process::id()));
++        let (from, dev) = (var.join("device-a64-p-1"), var.join("device-a64-new"));
++        std::fs::create_dir_all(from.join("data/var/db/lsd")).unwrap();
++        std::fs::create_dir_all(&dev).unwrap();
++        std::fs::write(var.join(".device-a64-p-1.unsynced"), "an-earlier-boot").unwrap();
++        assert!(copy_clone_from(&from, &dev).is_err());
++        assert!(!dev.join("data").exists(), "nothing copied");
++        std::fs::remove_file(var.join(".device-a64-p-1.unsynced")).unwrap();
++        copy_clone_from(&from, &dev).unwrap();
++        assert!(dev.join("data/var/db/lsd").is_dir() && dev.join("data/tmp").is_dir());
++        std::fs::remove_dir_all(&var).unwrap();
++    }
++}
+diff --git a/tools/launcher/core/src/devctl.rs b/tools/launcher/core/src/devctl.rs
+index 6dec5af..ac37022 100644
+--- a/tools/launcher/core/src/devctl.rs
++++ b/tools/launcher/core/src/devctl.rs
+@@ -607,6 +607,8 @@ impl Ctx<'_, '_> {
+         let slug = crate::devlife::slug(name);
+         anyhow::ensure!(!slug.is_empty(), fail(2, "x86sim clone: give the new device a name"));
+         let _lock = crate::devlife::Lifecycle::take(&dev, "clone")?;
++        // a clone that may be torn is not copied (crate::pool::gate), as `saved save` refuses it
++        crate::pool::gate(&dev)?;
+         let new = crate::devlife::realpath(&repo_root().join("var")).join(format!("device-a64-{slug}"));
+         // made here (atomically: a second clone of the same name fails), then filled
+         std::fs::create_dir(&new).map_err(|e| {
 diff --git a/tools/launcher/core/src/instance.rs b/tools/launcher/core/src/instance.rs
 index e466b93..48f165f 100644
 --- a/tools/launcher/core/src/instance.rs
@@ -242,7 +315,7 @@ index e466b93..48f165f 100644
      crate::limits::gate(&inst.dir, wait_s).with_context(|| format!("not starting {}", inst.name))?;
      let s = load_settings(&inst.dir);
 diff --git a/tools/launcher/core/src/pool.rs b/tools/launcher/core/src/pool.rs
-index c7da476..4a6e9dd 100644
+index c7da476..a48b2a2 100644
 --- a/tools/launcher/core/src/pool.rs
 +++ b/tools/launcher/core/src/pool.rs
 @@ -211,6 +211,102 @@ fn member_dir(name: &str) -> PathBuf {
@@ -378,7 +451,7 @@ index c7da476..4a6e9dd 100644
      let st = with_state(pool, |st| {
          reap(st);
          Ok(st.clone())
-@@ -1372,58 +1476,66 @@ pub fn down(pool: &str, delete: bool, force: bool, log: &mut dyn FnMut(&str)) ->
+@@ -1372,62 +1476,95 @@ pub fn down(pool: &str, delete: bool, force: bool, log: &mut dyn FnMut(&str)) ->
              crate::sim::stop(&repo_root().join("var").join(w))?;
          }
      }
@@ -422,23 +495,33 @@ index c7da476..4a6e9dd 100644
 +/// `force`. A retry finishes what a failed one left, a folder whose device files are already gone included.
 +fn delete_pool(pool: &str, force: bool, log: &mut dyn FnMut(&str)) -> Result<()> {
 +    let lock = lock_pool(pool)?;
-+    let st: State = std::fs::read(dir().join(format!("{pool}.json"))).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
++    let st = state_for_delete(&dir().join(format!("{pool}.json")))?;
 +    let mut ids: Vec<String> = st.members.keys().cloned().chain(st.members.values().filter_map(|m| m.watch.clone())).collect();
 +    ids.push(format!("device-a64-{}", template_name(pool)));
 +    ids.push(format!("device-a64-{}", watch_template_name(pool)));
 +    let resetting = st.members.values().filter(|m| m.state == "resetting" && worker_running(m)).map(|m| m.id.as_str());
-+    let busy: Vec<&str> = ids.iter().map(String::as_str).filter(|i| running(i)).chain(resetting).collect();
++    let mut busy: Vec<&str> = ids.iter().map(String::as_str).filter(|i| running(i)).chain(resetting).collect();
++    busy.sort_unstable();
++    busy.dedup();
 +    anyhow::ensure!(busy.is_empty(), "pool {pool} is in use: {} running, starting or being reset", busy.join(", "));
 +    let taken: Vec<&str> = st.members.values().filter(|m| m.state != "free").map(|m| m.id.as_str()).collect();
 +    anyhow::ensure!(force || taken.is_empty(), "taken: {} (--force to delete them anyway)", taken.join(", "));
++    let devs: Vec<PathBuf> = ids.iter().map(|i| repo_root().join("var").join(i)).collect();
++    // a start by hand takes the device's lifecycle lock, not the pool's: held here for every plain or reflink folder
++    // until it is gone (instance::delete takes it for an overlay member)
++    let _held = devs
++        .iter()
++        .filter(|d| d.is_dir() && !pool_overlay::has_overlay(d))
++        .map(|d| crate::devlife::Lifecycle::take(d, "pool delete").map_err(|e| anyhow::anyhow!("pool {pool} is in use: {}: {e:#}", d.display())))
++        .collect::<Result<Vec<_>>>()?;
++    let all = instance::list();
 +    // the members' pairs go with them
-+    let udids: Vec<String> = ids.iter().filter_map(|i| instance::find(i)).map(|i| i.udid).collect();
++    let udids: Vec<String> = ids.iter().filter_map(|i| exact(&all, i)).map(|i| i.udid).collect();
 +    for p in crate::pairs::list().into_iter().filter(|p| udids.contains(&p.watch) || udids.contains(&p.phone)) {
 +        crate::pairs::unpair(&p.id)?;
 +    }
-+    let devs: Vec<PathBuf> = ids.iter().map(|i| repo_root().join("var").join(i)).collect();
 +    for (id, dev) in ids.iter().zip(&devs) {
-+        if let Some(inst) = instance::find(id) {
++        if let Some(inst) = exact(&all, id) {
              // as `x86sim device delete`: also the prefix's overlay work folder, which holds a root-owned dir
              let d = crate::devdelete::delete(&inst, false, false)?;
              log(&format!("deleted {id}"));
@@ -488,7 +571,26 @@ index c7da476..4a6e9dd 100644
      }
      Ok(())
  }
-@@ -1480,6 +1592,48 @@ mod tests {
+ 
++/// The pool's state for a delete: no file is an empty pool; a file that cannot be read or parsed refuses, so nothing
++/// is deleted on a guess
++fn state_for_delete(path: &Path) -> Result<State> {
++    match std::fs::read(path) {
++        Ok(b) => serde_json::from_slice(&b).with_context(|| format!("{} is not a pool state; nothing deleted", path.display())),
++        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(State::default()),
++        Err(e) => Err(e).with_context(|| format!("reading {}; nothing deleted", path.display())),
++    }
++}
++
++/// The device whose folder is `id`. Never one whose display name is `id`, which instance::find also accepts.
++fn exact(all: &[Instance], id: &str) -> Option<Instance> {
++    all.iter().find(|i| i.id == id).cloned()
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+@@ -1480,6 +1617,77 @@ mod tests {
          let _ = std::fs::remove_file(&p);
      }
  
@@ -534,6 +636,35 @@ index c7da476..4a6e9dd 100644
 +        std::fs::remove_dir_all(&var).unwrap();
 +    }
 +
++    #[test]
++    fn a_pool_delete_finds_devices_by_folder_only() {
++        let var = std::env::temp_dir().join(format!("x86sim-exact-{}", std::process::id()));
++        let other = var.join("device-a64-other");
++        std::fs::create_dir_all(&other).unwrap();
++        std::fs::write(other.join("name"), "device-a64-p-template").unwrap();
++        let all = [instance::load(&other)];
++        assert_eq!(all[0].name, "device-a64-p-template", "a phone named like the pool's missing template");
++        assert!(exact(&all, "device-a64-p-template").is_none());
++        assert_eq!(exact(&all, "device-a64-other").map(|i| i.id), Some("device-a64-other".into()));
++        std::fs::remove_dir_all(&var).unwrap();
++    }
++
++    #[test]
++    fn a_pool_delete_refuses_a_state_it_cannot_read() {
++        let d = std::env::temp_dir().join(format!("x86sim-state-{}", std::process::id()));
++        std::fs::create_dir_all(&d).unwrap();
++        assert!(state_for_delete(&d.join("none.json")).unwrap().members.is_empty(), "no state: an empty pool");
++        std::fs::write(d.join("torn.json"), "{\"pool\": \"p\", \"memb").unwrap();
++        assert!(state_for_delete(&d.join("torn.json")).is_err(), "half a file");
++        std::fs::create_dir(d.join("dir.json")).unwrap();
++        assert!(state_for_delete(&d.join("dir.json")).is_err(), "not a file");
++        let one = Member { id: "device-a64-p-1".into(), state: "free".into(), ..Default::default() };
++        let st = State { pool: "p".into(), members: [(one.id.clone(), one)].into(), ..Default::default() };
++        std::fs::write(d.join("ok.json"), serde_json::to_vec(&st).unwrap()).unwrap();
++        assert_eq!(state_for_delete(&d.join("ok.json")).unwrap().members.len(), 1);
++        std::fs::remove_dir_all(&d).unwrap();
++    }
++
      #[test]
      fn names() {
          assert!(check_name("pool").is_ok());
@@ -550,5 +681,3 @@ index 012a1a0..20c534f 100644
      anyhow::ensure!(!crate::pool_overlay::has_overlay(&src), "saving a copy-on-write pool member is not supported");
      let s = slug(name)?;
      anyhow::ensure!(!devlife::running(&src), "{phone} is running: stop it first (x86sim stop {phone}); a saved state is taken from a device that is off");
--- 
-2.47.3

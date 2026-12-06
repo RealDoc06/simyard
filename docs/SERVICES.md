@@ -126,7 +126,17 @@ differences an app can observe while the host stays up:
 
 After a host restart, clean or not, no such clone boots again: every boot checks a marker beside its folder and
 refuses with a message naming its pool. The user then removes the pool (`simyard pool rm <pool>`, README) and the
-next take builds it again. Nothing repairs a clone on its own.
+next take builds it again. Nothing repairs a clone on its own. `x86sim clone`, `saved save` and a boot that copies
+another device's data refuse such a clone too.
+
+Known limits:
+
+- `simyard pool rm` checks under the pool's lock and each phone's own lock, but a start with x86Sim's own command
+  line in the instant between simyard's check and x86Sim's can still overlap the removal.
+- After a removal that failed half way, a member's Darling prefix or run folder can stay behind once its data
+  folder is gone. It only takes disk space; remove it by hand (`x86sim device delete` no longer sees it).
+- After a host restart, a pool whose phones are all still leased answers `take` with "No room" until a lease runs
+  out. `simyard pool rm <pool>` works at once.
 
 ## Added to x86Sim's set
 

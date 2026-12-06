@@ -136,7 +136,8 @@ closed file returns success, and a disk write error those calls would report is 
 still reaches the disk, just not at once, so the price is a host restart: after any restart, clean or not, no pool
 phone that ran this way boots again, and `take` fails with a message naming its pool and the command that recreates
 it: `simyard pool rm <pool>`. That removes the pool's phones and its template (the next `take` builds them again)
-and refuses while any phone of the pool runs. The template always syncs. The switch takes effect at a phone's next
+and refuses while any phone of the pool runs. If every phone of the pool is still leased after the restart, `take`
+says "No room" instead until a lease runs out; `simyard pool rm <pool>` works at once. The template always syncs. The switch takes effect at a phone's next
 boot.
 
 A phone that is free in its pool takes no CPU. With simyard's patches (`simyard setup patches`) it is frozen 20
