@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { z } from "zod";
 import { compareVersions } from "./catalogue.ts";
+import { trimPhoneLogs } from "./logstore.ts";
 import {
 	checkPoolPath,
 	data,
@@ -253,6 +254,8 @@ export async function release(name?: string) {
 	const selected = choosePhone(await leases(), name);
 	await finishRecording(selected.phone);
 	await pool(selected.pool, "release", selected.phone);
+	// The lease's os_log entries are of no use to the next one; a phone that is never deleted would keep growing.
+	await trimPhoneLogs(selected.phone).catch(() => 0);
 	return { phone: selected.phone, released: true };
 }
 

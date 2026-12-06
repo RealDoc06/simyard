@@ -8,7 +8,7 @@ my own VM 122 again (it does not start on boot). Nothing pushed was lost; phones
 running were. The Musicah emulator did not come back after the restart, so devbox has memory for a phone
 again and the PR #21 proofs run there (the lab stays the fallback).
 
-**devbox free disk is 9.6 GB and falling through other projects (floor: 8 GB).** simyard has about 2 GB of
+**devbox free disk is 9.1 GB and falling through other projects (floor: 8 GB).** simyard has about 2 GB of
 its own left to give. Under the floor simyard stops on devbox.
 
 
@@ -184,6 +184,15 @@ Doc's instruction on 2026-12-04: finish everything still open.
       a restart overlapping a take can be committed on the old boot's answer. The reviewer could not drive
       the screens, so the author checks a recording across a lease's end and a launch recording. Then I
       read the fix diff and merge.
+    - **Merged 2026-12-06: PR #21, a phone free in its pool takes no CPU.** The four fixes each have a
+      live case on devbox (the restart fallback removes the last holder's apps; no lock, no hold; a phone
+      without a scope is taken and never frozen; a take on a restarted phone fails plainly). A recording
+      across a lease's end: 1,494 frames in 49.77 s, longest gap 0.033 s, phone not reset. An app launch
+      on a held phone: 569 frames in 18.93 s, no stall (main earlier: 576 in 19.17 s, not recorded again).
+      Cold live suite 54 of 54. I read the fix commit and merged, no fifth review round. Follow-up PR for
+      CodeRabbit's quick ones (an absurd idle setting panics, the setting file is not written atomically,
+      a deleted paired watch counts as a hold, an unconfirmed freeze is reported as frozen, a take retries
+      the same phone); four narrow ones are answered and listed as known limits.
     - PR #29 (fc0e6ad) now contains #21's head and is green; its tap and screen-read numbers are still
       from the old base and are re-measured with one script when the reviewer gives the phones back.
     - Merged: PR #36, a take that finds a phone being reset after `pool up` waits for it instead of failing
@@ -221,6 +230,16 @@ Doc's instruction on 2026-12-04: finish everything still open.
       clear the marker of a running phone, and a late copy can write into the replacement. So: no automatic
       repair. A phone with a stale marker refuses to boot and names the command that recreates the pool;
       only deleting the pool removes a marker. The author is cutting it down to that.
+      Fallback pushed (3b78b4d, main merged), narrow check by GPT Sol running. New: `simyard pool rm POOL`
+      (refuses while a phone of the pool runs or starts; removes the template too; the next take rebuilds
+      the pool). Lab, plain pool: a stale phone refuses to start and names `simyard pool rm <pool>`; rm
+      leaves no marker, folder or state; the next take works. Known: the first take on a stale pool adds
+      one member before it fails. Timing pairs on the final build: 4 of 5 done.
+      Narrow check (GPT Sol, 3b78b4d): do not merge. `pool rm` matches phones by display name, so a
+      renamed running phone can be deleted, and it follows a linked `var` folder out of the home; a
+      delete that fails half way can strand a stale phone on retry; the gate lets a dangling marker link
+      through and a saved and restored clone loses its marker; patch 0046 no longer applies on main (idle
+      freeze). All bounded, so one fix pass on exactly these, then one last narrow re-check.
     - First install after a boot, what is left with #35: 21 to 52 s. installd reads the Info.plist of every
       built-in framework and app once per boot (237,000 file calls, 7 to 31 s). Leads, untested: the
       runtime mount's 1 s lookup cache; a tiny warm-up install at pool boot.
@@ -267,6 +286,15 @@ Doc's instruction on 2026-12-04: finish everything still open.
       Main: typecheck, lint, 56 tests. `setup status` on devbox now shows "each new phone is a full copy".
       In numbers: a runtime install needs 8.9 GB of extra disk at its peak instead of about 17.9 GB;
       `runtime rm` leaves 2.0 GB instead of 14.05 GB and refuses while a phone is leased.
+      Merged: #37 (numbers only). With phones on XFS a new phone costs 2 to 7 MB at take; an hour later it
+      owns about 1.1 GB, of which 690 MB are assets iOS downloads itself and 112 MB system logs (about
+      2 MB a minute on an idle phone). First boot of a fresh phone on the lab: about 233 s on XFS against
+      413 to 424 s on ext4, cause not established.
+      Merged: #38, `release` trims the phone's system log store to its newest 64 MB per book (devbox's
+      long-lived phone holds 839 MB there, about 130 MB with the cap, calculated). Nothing changes during
+      a lease; noted in `docs/SERVICES.md`. Live on the lab: logs kept being written, `simyard logs`
+      worked, home screen complete. Next from the disk agent: re-clone on release, a template that already
+      holds the assets.
       For upstream: x86Sim's own `pool status` writes a predictable `.reflink-probe` file and follows a
       symlink there.
     - Asked Doc: phones on an XFS volume on devbox (one sudo loop mount) would save about 1.4 GB per phone.

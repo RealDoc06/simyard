@@ -361,7 +361,10 @@ The patched Rust storage helper passed an isolated clone, stale mount recovery,
 snapshot deletion refusal while a clone referred to it, and cleanup.
 
 Run `simyard setup patches` for the optional native changes on Debian 13
-with Cargo, CMake, jq and GNU mv with directory exchange. After setup,
+with Cargo, CMake, jq and GNU mv with directory exchange. The translator
+patch (`0031`) also builds `libarm64jit.so`: that needs clang (the Swift
+toolchain from `simyard setup toolchain` has one) and takes ninja and
+Boost's headers from their Debian packages when the system has none. After setup,
 `X86SIM_POOL_OVERLAY=1 simyard take` enables FUSE clones on filesystems
 without reflinks. The first clone takes one full, separate snapshot of the
 stopped template. Further clones in that pool share the snapshot. Recreate
@@ -469,6 +472,151 @@ After review (same day):
   launches. The translation rows above came from a shell loop that passed the flag itself.
 - Not verified: two phones installing at once and both succeeding (one of two timed out at 301.6 s in review), an
   app of production size, an app extension being activated.
+
+## Phones nobody uses: frozen, no CPU (2026-12-05)
+
+devbox, iPhone 17 Pro, iOS 27.3 beta 2 (24C5049d), default phone (widgets and live wallpaper on), patches `0030`
+and `0031` installed with `simyard setup patches`. CPU is the phone's whole scope (`cpu.stat` of
+`x86sim-<pid>.scope`: every guest process and the phone's host helpers) as a share of one core, in 30 s windows.
+"Awake" is the same phone held awake with `x86sim-ctl idle hold`, so before and after come from one boot, except in
+the first row, whose awake value is the round 2 baseline on a lean phone. How it
+works and what a freeze changes: `docs/SERVICES.md`.
+
+By default only a phone that is free in its pool is frozen. A phone someone holds stays awake, so by default its
+idle CPU is the "Awake" column; the two "sleeps between actions" rows need `X86SIM_IDLE_FREEZE=120` set by the
+user, because a sleeping phone's apps make no progress.
+
+| State | Awake | Left alone |
+| --- | --- | --- |
+| Released to the pool (default) | 20.2% (round 2 baseline, lean phone) | 0.000% from 30 to 60 s after the release |
+| Leased, on Home (default) | 9.1% to 9.8% in quiet windows, 29% over 180 s with a widget refresh | the same: not frozen |
+| Leased, on Home, sleeps between actions (opt-in, 120 s) | as above | 0.000% from the freeze on (120 to 150 s after the last use) |
+| Leased, inside the Counter app, sleeps between actions (opt-in, 120 s) | 18% to 27%, 26% over 180 s | 0.000% from the freeze on |
+| Shared GPU helper, per phone | 0% to 2% | 0.006% to 0.010% |
+| Idle watcher, one for all phones | 0.063% (phone held awake, 120 s) | 0.061% (only a frozen phone, 120 s) |
+
+The round 2 baseline for the same states was 9.7% (11.5% with widgets), 30.8% and 20.2%.
+
+What the next use costs: the screen read that thaws a phone took 1.2 s on Home and 2.2 s in Counter (0.6 to
+0.7 s on a phone that is awake), and a warm `take` of a frozen pool phone took 1.5 s (1.4 s before). When the
+host had dropped the phone's file pages meanwhile, they are read back first: 0.8 to 10.7 s for the first screen
+read, depending on how much was dropped (156 to 838 MB noted); 3.8, 7.0 and 9.0 s in the three runs below.
+
+Thaw checks, `scripts/thaw-proof.sh PHONE MINUTES OUT` (Safari on a page that reports the wall clock, a 1 s
+timer, the uptime clock and a CSS animation's position; the phone's file pages are pushed out with
+`memory.reclaim` while it is frozen, the worst a host short of memory does):
+
+| Frozen | CPU while frozen | SpringBoard | Uptime and animation | Wall clock | Timer | Screenshot | Tap, launch, network |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 2 min | 0 usec in 124 s | same process | went on from where they stopped (11.0 s run, 11.0 s counted) | right | 1/s, no replay | same page (SSIM 0.994) | pass |
+| 12 min | 0 usec in 725 s | same process | 12.0 s run, 11.9 s counted | right | 1/s, no replay | same page (SSIM 0.989) | pass |
+| 30 min | 0 usec in 1804 s | same process | 16.1 s run, 16.0 s counted | right | 1/s, no replay | same page (SSIM 0.992) | pass |
+
+The table is from the first version of the patches. After the review rework (a held phone is not frozen by
+default, a freeze counts only once the kernel confirms it) the 2 minute check was run again on the final patch
+set: every check passes, 0 usec in 124 s frozen, first screen read 5.0 s.
+
+Who is frozen, checked on one phone after that rework: held and unused for 150 s under the default, still awake.
+`X86SIM_IDLE_FREEZE=30` on one command: frozen 42 s after it, 0 usec in 20 s, and the screen read that woke it
+took 1.2 s. `X86SIM_IDLE_FREEZE=0` on one command: awake 90 s later, and still awake 100 s after a release.
+Released under the default: frozen 32 s after the release, 0 usec in 30 s, and the next warm `take` took 1.5 s.
+Stopped 19 s after a release, the moment the watcher is about to freeze it: stopped cleanly, nothing left
+frozen. Twenty freezes written to the scope and taken back 20 ms later left the phone answering.
+
+A free phone taken again after the host dropped its pages (frozen, then every file page the kernel gives up
+pushed out with `memory.reclaim`, three rounds on one boot): the `take` took 6.3, 4.4 and 2.0 s, because it now
+waits until the thawed phone's SpringBoard and input answer, and the first screen read after it worked each time
+(9.3, 2.2 and 1.1 s; 0.6 to 0.9 s for the second).
+
+Fidelity after a thaw: an iOS 27.2 phone was frozen for 116 s with its file pages pushed out, thawed, and then
+run through `scripts/fidelity-capture.sh` and `scripts/fidelity-compare.ts` against Apple's reference. Every
+still region scores what main scored in its last run (`whole` 0.9990, 0.9964 and 0.9990; the three `status-bar`
+regions stay under the bar at 0.9848, 0.9894 and 0.9848, as on main), and the Settings launch video scores
+0.874 minimum, 0.953 mean and 0.9988 settled against main's 0.871, 0.945 and 0.9987.
+
+Without the two fixes a long freeze failed here: with the file pages dropped and not read back, SpringBoard did
+not answer for about 10 s after the thaw and was restarted (150 s frozen); without the frozen clock, uptime and
+every animation jump ahead by the time spent frozen. Four freeze, drop, thaw cycles 50 s apart also kept
+SpringBoard (first screen 4.8, 2.9, 0.8 and 0.8 s).
+
+### A process that dies in the middle of a freeze or a thaw (2026-12-06)
+
+`scripts/idle-crash-proof.sh CASE OUT`, devbox, iPhone 17 Pro, iOS 27.3 beta 2, default phone, patches `0030`
+and `0031` at this PR's head (after the third review), load 4 to 12 from the phone itself. x86Sim stops itself at
+a named step (`X86SIM_IDLE_TEST_STOP`); the script kills it there with SIGKILL, or lets it go on later. "Counted"
+is the frozen time in the phone's clock record, which the translator takes off the guest's uptime; "held" is the
+time from the freeze to the moment `cgroup.events` said the phone runs again.
+
+| Case | What happened | Counted against held | Lease |
+| --- | --- | --- | --- |
+| `watcher`: watcher killed right after its freeze request (held phone, opt-in 10 s, Safari on the proof page) | The kernel finished the freeze, 0 usec and no timer tick in 45 s, no watcher alive. The screen read that thawed it took 4.7 s; a tap reloaded the page; same SpringBoard; uptime and the animation went on from where they stopped; wall clock right. | 51.56 s against 51.60 s | The holder's, free after the release |
+| `taker`: `take` killed after it counted the frozen time, before the thaw (free pool phone, no watcher) | The phone stayed frozen (0 usec in 30 s) under a lease in the dead taker's name. The next `take` freed that lease, reset the phone and handed it out in 3.7 s; screen read and a tap on Settings worked; same SpringBoard. | 36.90 s against 36.93 s | None left |
+| `race`: the same with the file pages pushed out (1178 MB to 105 MB), then a `take`, a screen read and a stop of that phone at once | The screen read thawed it and answered in 1 s, then the stop took it down in 1 s. The racing `take` booted the phone again and was then refused by the room rule (below). | 38.67 s against 38.71 s | None left. The next `take` took 2 s; screen read and a tap on Settings worked. |
+| `paused-thaw`: a thaw stopped for 6 s after it counted, then let go on | The phone stayed frozen while the thaw stood still; the screen read after it worked. | 12.43 s against 12.50 s | None left |
+| `stop-take`: a `take` stopped right before it commits its lease, the phone stopped, the take let go on | The stop finished in 1.3 s while the take waited. The take failed: "was stopped during the take". A hold of the stopped phone failed ("is not running") and did not say `ready`. | | None left |
+| `stale-take`: a `take` stopped before it commits, its phone released and taken by someone else, the take let go on | The first take failed: "the phone was taken away during the take". The other's lease untouched, the phone not reset or restarted, the new holder's screen read worked. | | The new holder's |
+| `expired-hold`: a lease of 5 s runs out under a live hold (as a recording's) | 19 s past the lease's end and 8 pool commands later the phone was not reset ("in use, reset once it is not"). Once the hold ended, the next pool command reset and freed it. | | Freed after the hold |
+| `host-crash`: a free phone frozen in its pool, then every process of it (`cgroup.kill` on its scope) and the watcher killed at once, as a power cut leaves it | Nothing says frozen: `idle status` and x86Sim's status say `off`. The pool file still said `resetting` (a reset that had ended, not yet settled); the next pool command read `free` with no holder. Nothing blocked the next `take`: the room rule refused the boot on memory (cost 4016 MB measured while the phone ran, 6960 MB available), so it was booted with the 2 GB reserve the cost re-measure uses, and the take handed it out 109 s after the first attempt. The new boot's clock started at 0 with no open record; screen read and a tap on Settings worked. | | None left |
+
+Two watchers: a second `x86sim-ctl idle watch` started next to the running one exited 0 in 551 ms, one watcher
+left.
+
+The real host restart of devbox (09:05, the same power event as the lab's) left the same kind of state: after it
+no phone was listed frozen and no lease blocked a take. The one thing to redo was the runtime's FUSE mount, which
+`simyard take` does itself and x86Sim's own `pool up` does not.
+
+The racing `take` in `race` failed with "No room to boot another iPhone 17 Pro" in both runs: it booted the
+stopped phone (`pool up`), then read the pool again, found no free phone yet and gave up on the room rule (cost
+3963 and 4083 MB plus a 3 GB reserve, against 4236 and 4108 MB available) instead of waiting. In the first run
+that `pool up` also made a second clone (`s41120f3-2`, 1.4 GB on disk). This is `src/pool.ts` on main, not the
+freeze. Three other failures in the first runs were the script's and are fixed in it: it read the counted time
+after the racing take's boot had started the clock again at 0, it read every member of the pool once there were
+two, and its `x86` helper printed a hold's `ready` only when the hold ended.
+
+First frames and a countdown, against the same phone when it stayed awake (`frames`: Safari on the proof page
+with a square crossing every 2 s and a countdown driven by a 1 s timer; an 8 s recording at 30 fps started 30 s
+later, once with the phone awake and once with it frozen for those 30 s, so the recording's start is what
+thaws it):
+
+| | Stayed awake | Frozen 33 s, thawed by the recording |
+| --- | --- | --- |
+| Countdown | 578 to 534 in 43.3 s of host time | 512 to 500 in 45.9 s of host time, 33.5 s of them frozen |
+| First new frame in the recording | 0.03 s | 0.03 s |
+| New frames in the first 5 s (150 possible) | 147 | 147 |
+| Longest stall after the first frame | 0.03 s | 0.03 s |
+
+The countdown loses exactly the time the phone was frozen and nothing else, which is what the opt-in costs an
+app with a timer. The round before gave 133 and 149 new frames and stalls of 0.37 and 0.03 s, so differences
+between the columns are noise.
+
+`unreset`: a phone given back without a reset (`x86sim pool release --reset none`) was still awake 120 s later
+under the default; taken and released again through simyard, it was frozen 34 s after the release.
+
+The cold live suite (`SIMYARD_E2E=1 pnpm test`) on this head: 54 tests passed in 380 s.
+
+After the fourth review, same phone and runtime, load 4 to 14:
+
+| Case | What happened |
+| --- | --- |
+| `restart-take`: a `take` stopped before it commits, the phone restarted and running again (101.6 s), the take let go on | The take failed: "was restarted during the take" (the boot it checked is gone). No lease left. |
+| `no-lock`: the phone's lock file made unreadable | A hold failed ("its lock file: Permission denied") and did not say `ready`; the take failed the same way and left no lease. With the lock back the next take worked, screen read and a tap on Settings. |
+| `no-scope`: a phone booted with `X86SIM_IO_MAX=0` (no scope of its own) | A take booted and handed it out, a hold said `ready`, screen read and tap worked. Free and reset for 40 s it was not frozen; the next take took 2.4 s. |
+| `reset-fallback`: Counter installed during a lease, SpringBoard stopped, the lease released | The pool called the phone hung, the apps reset fell back to a restart, then removed Counter (gone from `listapps`); a new SpringBoard. The AOT image was not refreshed after that uninstall (a chunk missing from the translation cache, placement unchanged); this is the uninstall's AOT step, not the reset. |
+| `lease-record`: a recording started, the lease cut to 10 s, 8 pool commands over 40 s, the recording stopped | Not reset ("in use, reset once it is not"). The video: 1,494 frames over 49.77 s (1,493 at 30 fps), longest gap 0.033 s, longest run of identical frames 0.067 s. Freed once the recording ended. |
+
+`stop-take`, `stale-take`, `expired-hold`, `taker` (37.18 s counted against 37.21 s), `paused-thaw` (14.05 s
+against 14.11 s), `host-crash` (booted again and handed out in 124 s) and `unreset` (frozen 32 s after a reset)
+passed again on this head.
+
+App launch on a held phone, default settings (`scripts/fidelity-capture.sh`, iOS 27.2, Settings opened from Home,
+recorded at 30 fps): 569 frames over 18.93 s, longest gap 0.033 s, longest run of identical frames 0.033 s. The
+same recording on `main` without the idle patches (`after-27.2`): 576 frames over 19.17 s, 0.033 s and 0.067 s.
+Against Apple's reference both fail the same way (`scripts/fidelity-compare.ts`): the status bar, and a launch
+that moves over 58 frames (57 and 70 on `main`) against the reference's 6, minimum motion SSIM 0.889 (0.871 and
+0.873 on `main`). One new failing region: Home's icons, 1.1 % of pixels differ (0.37 % on `main`), all in the
+calendar icon, which shows today's date. No baseline was recorded again for this head.
+
+The cold live suite after it: 54 tests passed in 366 s.
 
 ### Take from a stopped pool
 
@@ -687,6 +835,42 @@ template and one phone up for 75 minutes (1.44 GB of translated code, 1.31 GB of
 
 `simyard runtime rm 24C5049d` on that home, phones stopped: 14.05 GB to 2.00 GB used (8.93 GB runtime, 1.34 GB
 of translated code, 1.70 GB of phones; the XFS image shrank back to 68 MB through `discard`).
+
+### Reflink phones: more phones, an hour on, first boot
+
+2026-12-06, lab VM, home `~/sy/c` with `x86sim/data/var` on its own XFS image, iPhone 17 Pro, iOS 27.3 beta 2.
+Used bytes are the XFS volume's (`df`), so they count shared blocks once.
+
+| Moment | XFS used | What the newest phone owns |
+|---|---:|---|
+| Template only | 830 MB | |
+| Second phone (first clone) just cloned | 834 to 837 MB | 4 to 7 MB |
+| Third phone just cloned (second phone booting) | 1,018 MB | about 2 MB |
+| Second phone 66 minutes after its home screen | 2,014 MB | about 1.1 GB: 690 MB of assets it downloaded, 112 MB of os_log store |
+
+The third phone never reached its home screen (load 40 that morning; x86Sim gave up after 900 s), so its cost an
+hour on was not measured; it would follow the second's, since both start from the same template. The clones took
+639 s and 782 s at load 20 to 40, almost all of it x86Sim's `repath` reading the copied files.
+
+So a reflink clone costs almost nothing at take; what a phone costs later is what it writes, the same as a full copy
+writes. Two things make most of it: the assets Apple's MobileAsset downloads in the first half hour (absent from a
+template stopped before they came) and the os_log store, which grows about 2 MB a minute on an idle phone here.
+
+First boot of a fresh clone of the same template, one phone, nothing else of mine running, in a quiet window
+(other agents asked to hold off). The ext4 side is a full copy of the whole XFS phone folder on the home's ext4
+file system, with the runtime unmounted and mounted again so Darling makes new namespace holders.
+
+| Phones on | Runtime cache | Clone | Boot to home screen | Total | Bytes added |
+|---|---|---:|---:|---:|---:|
+| XFS (reflink) | warm | 30 s | 234 s | 264 s | 82 MB |
+| XFS (reflink) | after a remount | 46 s | 233 s | 279 s | 84 MB |
+| ext4 (full copy) | after a remount | 59 s | 424 s | 483 s | 592 MB |
+| ext4 (full copy), after `sync` and load under 4 | after a remount | 38 s | 413 s | 451 s | 593 MB |
+
+One more XFS run, total only: 223 s. XFS booted a fresh clone in 233 s where ext4 needed 413 to 424 s, twice each.
+The cause is not established. Bytes added on ext4 are the host file system's, where other homes write too. The
+first ext4 run also overlapped the write-back of a 2.1 GB copy, hence the second. A phone already booted once is
+not covered here.
 
 ### Why not fuse-overlayfs
 
