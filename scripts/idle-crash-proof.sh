@@ -99,15 +99,22 @@ springboard() {
         if grep -qa 'SpringBoard.app/SpringBoard' "/proc/$pid/cmdline" 2> /dev/null; then echo "$pid"; return; fi
     done
 }
-# Notes the moment the kernel lets the phone run again (monotonic ns), in the background
+# Notes the moment the kernel lets the phone run again (monotonic ns), and the frozen time counted once the thaw
+# closed the clock's record (a later boot starts the clock again at 0), in the background
 note_thaw() {
-    rm -f "$out/thawed-at"
-    (until kernel 0; do sleep 0.02; done; mono > "$out/thawed-at") &
+    rm -f "$out/thawed-at" "$out/counted-at"
+    (
+        until kernel 0; do sleep 0.02; done
+        mono > "$out/thawed-at"
+        for _ in {1..250}; do [[ $(clock 8) == 0 ]] && break; sleep 0.02; done
+        clock 0 > "$out/counted-at"
+    ) &
 }
 # The frozen time x86Sim counted since $1 against the time from $2 (monotonic ns, the freeze) to the thaw
 counted() {
     local got want
-    got=$(awk -v a="$(clock 0)" -v b="$1" 'BEGIN { print (a - b) / 1e9 }')
+    for _ in {1..300}; do [[ -s $out/counted-at ]] && break; sleep 0.02; done
+    got=$(awk -v a="$(cat "$out/counted-at")" -v b="$1" 'BEGIN { print (a - b) / 1e9 }')
     want=$(awk -v a="$(cat "$out/thawed-at")" -v b="$2" 'BEGIN { print (a - b) / 1e9 }')
     within "$got" "$want" 1 && ok "frozen time counted: $got s, the kernel held it frozen for $want s" || bad "frozen time counted: $got s, the kernel held it frozen for $want s"
     [[ $(clock 8) == 0 ]] && ok "the clock's record is closed" || bad "the clock's record is still open on a phone that runs"
@@ -341,7 +348,10 @@ host-crash)
     [[ $st == off* ]] && ok "idle status: $st" || bad "idle status after the crash: $st"
     state=$(x86 aot sim status --json | jq -r --arg p "$phone" '.[] | select(.name == $p) | .state')
     [[ $state == off ]] && ok "x86Sim's status: $state" || bad "x86Sim's status after the crash: $state"
-    [[ $(member) == '{"state":"free","holder":null,"pid":null,"unreset":null}' ]] && ok "the pool still lists it free, nothing held: $(member)" || bad "pool member: $(member)"
+    left=$(member)
+    # (a reset that ended before the crash is settled by the next pool command, as without a crash)
+    x86 x86sim pool status --pool "$pool" --json > /dev/null 2>&1
+    [[ $(member) == '{"state":"free","holder":null,"pid":null,"unreset":null}' ]] && ok "nothing held: the crash left $left, the next pool command reads $(member)" || bad "pool member after the crash: $left, then $(member)"
     start=$(date +%s)
     phone2=$(bin/simyard take "$@" --json | jq -er .phone) && ok "the next take booted it again and handed it out in $(($(date +%s) - start)) s" || { bad "the next take failed"; exit 1; }
     [[ $phone2 == "$phone" ]] || echo "(took $phone2)"
