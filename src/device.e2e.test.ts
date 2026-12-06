@@ -153,8 +153,12 @@ test.skipIf(process.env.SIMYARD_E2E !== "1")(
 		const scrolled = topRow(screen);
 		screen = await tool("swipe", { direction: "up" });
 		expect(topRow(screen)).toBeGreaterThan(scrolled);
-		// With the launcher patches a phone frozen as unused comes back where it was at the next call.
-		if (await overlayPatchesInstalled()) {
+		// With the launcher patches a phone frozen as unused comes back where it was at the next call. A phone
+		// without a scope of its own (X86SIM_IO_MAX=0, no user systemd) is never frozen: idle status says "off".
+		if (
+			(await overlayPatchesInstalled()) &&
+			(await run("ctl", ["idle", "status", acquired])).startsWith("awake")
+		) {
 			const row = topRow(screen);
 			// Past the settled screen's frame request: a frozen phone whose frames are wanted is thawed.
 			await new Promise((resolve) => setTimeout(resolve, 5000));
