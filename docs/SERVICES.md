@@ -43,7 +43,7 @@ Who is frozen (`X86SIM_IDLE_FREEZE`):
 - A number of seconds is the opt-in "the phone sleeps between actions": a held phone is frozen as well, after
   that long without a command, a recording or a viewer. This changes how apps behave (see below), so it is never
   on unless the user sets it.
-- `0` freezes nothing. The setting is kept per phone and follows the last command that named the phone, so `0`
+- `0` freezes nothing, and so does any value that is not a number of seconds (`1e20` too). The setting is kept per phone and follows the last command that named the phone, so `0`
   on any command reaches a phone that is already running; the one watcher reads each phone's setting every
   second.
 
@@ -59,18 +59,24 @@ How it stays safe:
 - A command gets the phone only once the kernel says it runs (`cgroup.events`, not the request bit); simyard's
   own holds (viewer input, the video stream, recorder start, the island request) wait for x86Sim's `ready` line
   and fail otherwise. A freeze the kernel does not confirm within 5 s is taken back and tried again later, 30 s
-  to 16 minutes apart, also across a restart of the phone.
+  to 16 minutes apart, also across a restart of the phone. One that cannot be taken back either is not reported
+  as frozen; its record stays open, so a freeze that completes late is still counted at the next thaw.
 - A `take` hands out a phone that runs and answers, or fails. Until it is done the lease belongs to the taking
   process itself, so the pool frees it at once if that process dies. Its last step holds the phone, notes the
   boot (its launchd's start), waits until SpringBoard and input answer (up to 30 s), and then, still holding it
-  and under the pool's lock, checks that the phone still runs, is that boot, and that the lease is still its own. A stop removes the phone's
-  scope note before anything else, so a take never commits a phone whose stop has begun. A take that fails
-  there gives back its own lease and nothing else; it resets and restarts nothing (a phone that hangs is
-  restarted by the pool's own health check, as before).
+  and under the pool's lock, checks that the phone still runs, is that boot, and that the lease is still its
+  own. The lease's time counts from there, not from the start of the wait. A stop removes the phone's scope note
+  before anything else, so a take does not commit a phone whose stop has begun (one instant aside, see the known
+  limits). A take that fails there gives back its own lease and nothing else; it resets and restarts nothing
+  (a phone that hangs is restarted by the pool's own health check, as before), and tries another free phone
+  before that one again.
 - No phone is reset under a live hold because its lease ran out or it looks hung. A command, a recording or a
   viewer that still holds the phone keeps the pool from resetting it; the lease lapses once the hold is gone.
-  An explicit `release` resets at once, as before.
-- A hold of a phone that is not running fails; it never says `ready`. So does a hold that cannot take the
+  An explicit `release` resets at once, as before. A device that is gone (a paired watch removed with
+  `x86sim device delete`) holds nothing.
+- A hold of a phone that is not running fails; it never says `ready`. So does a hold or a thaw the kernel does not
+  confirm. `x86sim-ctl idle freeze` freezes only a phone whose SpringBoard and input answer, as the watcher does,
+  because a frozen phone counts as healthy in the pool's status. So does a hold that cannot take the
   phone's lock: without it the watcher could freeze the phone under the command.
 - A phone booted without a scope (`X86SIM_IO_MAX=0`, or no user systemd) works as before and is never frozen.
 - A process that dies in the middle leaves nothing wrong. The freeze is open in the clock's record from before
@@ -101,6 +107,23 @@ How it stays safe:
   and the phone is not called hung, whichever process did the thaw (patch `0030`).
 - x86Sim's jetsam helper counts only time the phone ran, so no daemon is killed for time spent frozen. The
   earlier attempt in this repo raced with actions and missed the clock, the pages and the lock.
+
+Known limits, none of them in normal use:
+
+- The clock's record opens just before the freeze request and is stamped again when the kernel confirms it. A
+  watcher or command that is kept off the CPU between the two and then dies at exactly that step leaves the
+  earlier stamp, so the next thaw also takes off time the phone ran: its uptime clock can step back by that long
+  (normally microseconds).
+- A hold that comes between the pool's check that an expired lease is unused and the start of its reset worker
+  can have that reset (the lease's apps removed, Home) run under it. Without these patches an expired lease was
+  reset with no such check at all.
+- Until a take is done, its lease is marked with the taking process's id. Two takes inside one process (x86Sim's
+  own MCP server) cannot be told apart by it; simyard runs each take in a process of its own.
+- x86Sim's own MCP server resolves the implicit phone of `app_launch` once for the hold and once for the call,
+  so with phones changing in between it could wake one and act on another. simyard always names the phone.
+- A direct `x86sim stop` of a free pool phone that starts in the instant between a take's last check and its
+  commit hands out a phone that is stopping; its holder's first command then fails with "is not running". Only an
+  explicit stop of a pool phone during someone's take does this; simyard stops phones only through the pool.
 
 What a freeze changes for a held phone (the opt-in only): nothing is drawn or recorded while it is frozen,
 because a recording or a viewer keeps it awake, so no capture spans a freeze. The wall clock is right after the

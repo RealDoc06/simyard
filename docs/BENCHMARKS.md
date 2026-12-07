@@ -504,7 +504,8 @@ read, depending on how much was dropped (156 to 838 MB noted); 3.8, 7.0 and 9.0 
 
 Thaw checks, `scripts/thaw-proof.sh PHONE MINUTES OUT` (Safari on a page that reports the wall clock, a 1 s
 timer, the uptime clock and a CSS animation's position; the phone's file pages are pushed out with
-`memory.reclaim` while it is frozen, the worst a host short of memory does):
+`memory.reclaim` while it is frozen; file pages only, so swapped-out anonymous memory and memory pressure that
+goes on during the thaw are not covered):
 
 | Frozen | CPU while frozen | SpringBoard | Uptime and animation | Wall clock | Timer | Screenshot | Tap, launch, network |
 | --- | --- | --- | --- | --- | --- | --- | --- |
