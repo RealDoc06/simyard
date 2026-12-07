@@ -6,3 +6,4 @@ dist/
 *.xip
 /runtimes/
 /.cache/
+__pycache__/
