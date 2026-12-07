@@ -310,10 +310,11 @@ const Status = type({
 export type Phone = Awaited<ReturnType<typeof phones>>[number];
 
 // Every phone x86Sim knows, with the runtime build it boots and, while running, its memory and process count.
-// Samples for about a second (x86Sim measures CPU over that time).
+// `--sample 0` skips x86Sim's CPU measurement, which simyard does not read and which takes a second
+// (patches/0032; a launcher without the patch ignores the flag and takes that second).
 export async function phones() {
 	const status = Status.assert(
-		JSON.parse(await run("aot", ["sim", "status", "--json"])),
+		JSON.parse(await run("aot", ["sim", "status", "--json", "--sample", "0"])),
 	);
 	return Promise.all(
 		status.map(async (s) => {
