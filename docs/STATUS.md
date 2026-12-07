@@ -165,7 +165,13 @@ Doc's instruction on 2026-12-04: finish everything still open.
       Photos migration. Frozen phones are at 0. Ordered from the speed agent on the lab: a clean
       per-process measurement, cause per service (our platform's bug, real work, or wrong
       memory-pressure signal), proposals. Bar: a fix is ordered at 30% of the held phone's CPU at rest,
-      or for any crash loop. On-demand drawing is now judged on the launch case only.
+      or for any crash loop. Apple's side: `rest-cpu` scenario for the macOS reference runner (branch
+      `ci/rest-cpu-reference`), first run started 2026-12-07.
+    - **On-demand drawing: measured, not adopted (2026-12-07).** A still screen already costs nothing
+      (2 presents in 120 s at Home). Pausing the compositor when nobody reads would save about 11 of
+      13.7 s of renderer CPU on a launch, but apps that draw with Metal would step differently when
+      nobody watches, and every `simyard launch` reads frames from its first poll, so agents would
+      save nothing. Write-up comes with the rest-CPU docs PR.
     - **Disk floor breached once, 2026-12-07:** devbox dipped to 7.9 GB free when a mistaken
       `simyard take --phone` rebuilt the 27.3 beta 2 pool during the parking runs. That pool was
       deleted again; 8.9 GB free after. Ordered: clones removed to 13 GB free before any boot, free
