@@ -150,6 +150,9 @@ Doc's instruction on 2026-12-04: finish everything still open.
       later, inside installd, cause unknown.
     - Not started: lower CPU for held phones, the final re-measure and the one before/after table. Many
       phones (branch `perf/park`, no PR): four phones ran at once where the baseline stopped at one.
+      Rerun on devbox 2026-12-07 (interim, report pending): five phones booted with parking on, one
+      with it off. A parked phone holds 0.35 to 0.6 GB RAM and 1.4 to 2.1 GB swap; a frozen phone that
+      is not parked holds 4.0 to 4.6 GB RAM. The branch still needs a port onto #39's patch 0030.
     - Disk, all drafts: #23 runtime install unpacks while it downloads (peak extra disk 8.9 GB against about
       17.9 GB, image byte-identical), #32 `runtime rm` frees the runtime's pools and translated code (14.05
       to 2.00 GB) and no longer fails with "busy", #33 `setup status` shows whether phones are cheap clones.
@@ -341,9 +344,9 @@ Doc's instruction on 2026-12-04: finish everything still open.
       the gap between its first frame and its turning active cannot be hit reliably (the load either
       competes with the first frame or does not fire). As measured #31 gives the first frame 1.5 s
       sooner and makes `simyard launch` return 0.9 to 1.2 s later; agents wait on the return, and the
-      zoom would still be about 75 frames against Apple's 13. Write-up and closing by the speed agent.
-      With that, nothing measured clears 15% on a cold launch: it is as fast as the translator runs
-      UIKit.
+      launch animation would still be 101 to 215 frames (161 to 283 today) against Apple's 13. #31
+      closed, branch kept at 2955fec, write-up in BENCHMARKS (#50). With that, nothing measured clears
+      15% on a cold launch: it is as fast as the translator runs UIKit.
     - **Disk: #23, #32, #33 ready, in review by GPT Sol.** The disk agent checked Neon's rebase (same
       commits, plus sound edits to `scripts/runtime.sh`) and re-ran its claims with logs: installing a
       second runtime 6 min 23 s and +8.27 GB; `runtime rm` of it while a phone of the other runtime booted
