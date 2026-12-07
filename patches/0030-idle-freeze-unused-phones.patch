@@ -31,7 +31,7 @@ when it changed.
  tools/launcher/core/src/bin/x86sim.rs         |   5 +
  tools/launcher/core/src/boot/container.rs     |   3 +
  tools/launcher/core/src/boot/mod.rs           |   6 +-
- tools/launcher/core/src/idle.rs               | 925 ++++++++++++++++++
+ tools/launcher/core/src/idle.rs               | 926 ++++++++++++++++++
  tools/launcher/core/src/instance.rs           |  38 +-
  tools/launcher/core/src/key.rs                |   7 +
  tools/launcher/core/src/lib.rs                |   2 +
@@ -40,7 +40,7 @@ when it changed.
  tools/launcher/core/src/ring.rs               |  16 +-
  tools/launcher/core/src/services/jetsam.rs    |  33 +-
  tools/launcher/core/src/services/prefetch.rs  |  82 +-
- 17 files changed, 1567 insertions(+), 150 deletions(-)
+ 17 files changed, 1568 insertions(+), 150 deletions(-)
  create mode 100644 tools/launcher/core/src/bin/ctl_parts/idle.rs
  create mode 100644 tools/launcher/core/src/idle.rs
 
@@ -238,10 +238,10 @@ index 66267db..88b91e2 100644
          }
 diff --git a/tools/launcher/core/src/idle.rs b/tools/launcher/core/src/idle.rs
 new file mode 100644
-index 0000000..6e08c7d
+index 0000000..8366f5a
 --- /dev/null
 +++ b/tools/launcher/core/src/idle.rs
-@@ -0,0 +1,925 @@
+@@ -0,0 +1,926 @@
 +//! A phone nobody uses takes no CPU (X86SIM_IDLE_FREEZE; unset or 0: off).
 +//!
 +//! A running phone costs 10-50% of a core at its home screen (run loops, display links, daemons' timers) whether or
@@ -1026,8 +1026,9 @@ index 0000000..6e08c7d
 +    let mut c = Command::new("systemd-run");
 +    c.args(["--user", "--scope", "--quiet", "--collect", "--slice=x86sim.slice"]).arg(format!("--unit={unit}")).arg("--").arg(exe).args(["idle", "watch"]);
 +    c.envs(cmd.get_envs().filter_map(|(k, v)| Some((k, v?))));
-+    // not one of the phone's own processes (container::join_scope takes those into the phone's scope)
-+    for k in ["DPREFIX", "A64_DPREFIX", "__mldr_sockpath", "SIMULATOR_UDID"] {
++    // not one of the phone's own processes (container::join_scope takes those into the phone's scope; erase, clone and
++    // delete count a process with the boot's A64_DEVICE as the phone running, for as long as the watcher lives)
++    for k in ["DPREFIX", "A64_DPREFIX", "A64_DEVICE", "__mldr_sockpath", "SIMULATOR_UDID"] {
 +        c.env_remove(k);
 +    }
 +    // (each phone's own setting counts: the watcher's commands put no phone under another)
