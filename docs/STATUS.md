@@ -197,8 +197,17 @@ Doc's instruction on 2026-12-04: finish everything still open.
       data folder walked the mounted runtimes while two phones ran and the host had 6 GB in swap. The
       27.2 mount then returned input/output errors, both phones died with SIGBUS, and one parking proof
       run was void. 27.2 was remounted; the broken 27.3 mount is kept as evidence. Lead: a full walk of
-      the mount (grep, find, du, an indexer) breaks it. Until fixed: no tree walks over the data folder
-      while phones run.
+      the mount (grep, find, du, an indexer) breaks it.
+      **Cause found and fixed (#57, issue closed).** apfs-fuse, which mounts Apple's runtime image, sent
+      a random inode generation with every lookup. The kernel keeps answers for 24 h; after that a walk
+      by path gets a different one, marks the open root as stale, and every read under the runtime
+      fails (reported as out of memory; SIGBUS for phones). Reproduced in 5 s on the lab, held 8 of 8
+      rounds with the one-line patch (`patches/apfs-fuse/`, applied by `setup-tools.sh`). Not a leak:
+      the overlay daemon tops out at about 1 GB with the whole tree cached. devbox gets the rebuilt
+      tool and a remount of both runtimes at the devbox agent's next pause. Upstreaming: Doc's call.
+    - **Boots that never reach Home (open).** 2 of 7 erased first boots on the lab, one on devbox
+      today, each a 15 minute wait for a failure. Not the mount bug. Ordered from the speed agent:
+      where a hung boot stops, what take does today, then a fix or an early retry.
     - **Parking (#51): seven proofs pass on e0d92ce, not yet sent to review.** Two bugs found and fixed
       by the proofs (take admission, shared memory read back: first screen after a parked thaw 22 to
       13.5 s). Open by decision: three parked phones leave room for one held phone where park off gives
