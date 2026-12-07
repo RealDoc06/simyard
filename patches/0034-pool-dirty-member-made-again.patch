@@ -51,7 +51,7 @@ index 20469d3..a00bb1f 100644
          if empty > 60 {
              say("no phone runs: done");
 diff --git a/tools/launcher/core/src/pool.rs b/tools/launcher/core/src/pool.rs
-index 73dd316..d316124 100644
+index 83a1af4..2f7e129 100644
 --- a/tools/launcher/core/src/pool.rs
 +++ b/tools/launcher/core/src/pool.rs
 @@ -97,6 +97,13 @@ pub struct Member {
@@ -216,7 +216,7 @@ index 73dd316..d316124 100644
              Ok(())
          })?;
          if with_watches {
-@@ -990,7 +1046,7 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
+@@ -995,7 +1051,7 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
                  cancelled = true;
                  return Ok(None);
              };
@@ -225,7 +225,7 @@ index 73dd316..d316124 100644
              let watch_ready = |m: &Member| m.watch.as_ref().is_some_and(|w| ready(lv.get(w)));
              let nfree = st.members.values().filter(free).count();
              let id = if nfree <= ahead {
-@@ -1083,6 +1139,12 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
+@@ -1088,6 +1144,12 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
          if let (Some(mut t), Some(id)) = (got.clone(), setup) {
              let left = (until - t0.elapsed().as_secs_f64()).max(0.0) as u64;
              let r = (|| -> Result<Option<String>> {
@@ -238,7 +238,7 @@ index 73dd316..d316124 100644
                  let w = if o.paired_watch { Some(ensure_watch(pool, &id, &mut |s| tracing::info!(component = "pool", device = %id, "{s}"))?) } else { None };
                  bring_up_as(&id, w.as_deref(), &who, left)?;
                  Ok(w)
-@@ -1102,6 +1164,7 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
+@@ -1107,6 +1169,7 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
                          }
                          if let Some(m) = st.members.get_mut(&id) {
                              m.note.clear();
@@ -246,7 +246,7 @@ index 73dd316..d316124 100644
                          }
                          Ok(())
                      })?;
-@@ -1199,8 +1262,12 @@ pub fn renew(pool: &str, phone: &str, ttl_s: u64) -> Result<u64> {
+@@ -1215,8 +1278,12 @@ pub fn renew(pool: &str, phone: &str, ttl_s: u64) -> Result<u64> {
  }
  
  /// The reset worker (`x86sim pool _reset`): runs detached, then the member is free again (reap sees the worker gone).
@@ -260,7 +260,7 @@ index 73dd316..d316124 100644
      opt_in_ksm();
      let inst = instance::find(id).context("device vanished")?;
      let watch = with_state(pool, |st| Ok(st.members.get(id).and_then(|m| m.watch.clone())))?.and_then(|w| instance::find(&w));
-@@ -1231,13 +1298,18 @@ pub fn reset_worker(pool: &str, id: &str, mode: &str, apps_at_take: &[String], w
+@@ -1247,13 +1314,18 @@ pub fn reset_worker(pool: &str, id: &str, mode: &str, apps_at_take: &[String], w
          std::fs::remove_dir_all(&d.dir)?;
          clone_phone(&t, d.id.strip_prefix("device-a64-").unwrap_or(&d.id)).map(|_| ())
      };
@@ -280,7 +280,7 @@ index 73dd316..d316124 100644
              }
          }
          crate::hid::Hid::new(&d.sock).press_for("home", 100);
-@@ -1305,7 +1377,26 @@ pub fn reset_worker(pool: &str, id: &str, mode: &str, apps_at_take: &[String], w
+@@ -1321,7 +1393,26 @@ pub fn reset_worker(pool: &str, id: &str, mode: &str, apps_at_take: &[String], w
          }
          _ => {}
      }
@@ -308,7 +308,7 @@ index 73dd316..d316124 100644
  }
  
  // ---- status / down ----
-@@ -1390,7 +1481,8 @@ pub fn status(pool: &str) -> Result<PoolStatus> {
+@@ -1406,7 +1497,8 @@ pub fn status(pool: &str) -> Result<PoolStatus> {
                  phone: s.map(|s| s.name.clone()).unwrap_or_else(|| m.id.clone()),
                  id: m.id.clone(),
                  state: m.state.clone(),
@@ -318,7 +318,7 @@ index 73dd316..d316124 100644
                  hung: s.is_some_and(|s| s.hung),
                  phase: s.map(|s| s.state.clone()).unwrap_or_else(|| "missing".into()),
                  memory_mb: s.map(|s| s.memory_mb).unwrap_or(0.0),
-@@ -1451,31 +1543,50 @@ pub fn pools() -> Vec<String> {
+@@ -1467,31 +1559,50 @@ pub fn pools() -> Vec<String> {
      v
  }
  
@@ -389,7 +389,7 @@ index 73dd316..d316124 100644
      if delete {
          let mut ids: Vec<String> = st.members.keys().cloned().collect();
          ids.extend(st.members.values().filter_map(|m| m.watch.clone()));
-@@ -1516,18 +1627,42 @@ pub fn down(pool: &str, delete: bool, force: bool, log: &mut dyn FnMut(&str)) ->
+@@ -1532,18 +1643,42 @@ pub fn down(pool: &str, delete: bool, force: bool, log: &mut dyn FnMut(&str)) ->
                  let _ = std::fs::remove_file(e.path());
              }
          }
@@ -441,7 +441,7 @@ index 73dd316..d316124 100644
  }
  
  #[cfg(test)]
-@@ -1582,6 +1717,75 @@ mod tests {
+@@ -1598,6 +1733,75 @@ mod tests {
          let _ = std::fs::remove_file(&p);
      }
  
