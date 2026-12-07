@@ -277,8 +277,8 @@ Doc's instruction on 2026-12-04: finish everything still open.
       active: take from a stopped pool 110 s against 113 s (3%), first install 95 s against 99 s (4%),
       second install 17 s against 19 s. Under the 20% bar on both. It pays on a slow disk (lab: 78
       against 128 s) and not on an SSD, and it would carry a gate, a marker, a new command and limits
-      that stayed open after six review rounds. Branch parked at a35c68b; the write-up goes into
-      `docs/BENCHMARKS.md` as a docs PR. The test pool is removed, no marker is left on devbox. Five clean pairs on the lab, option
+      that stayed open after six review rounds. Branch parked at a35c68b; written up in
+      `docs/BENCHMARKS.md` (PR #48, merged), PR #35 closed. The test pool is removed, no marker is left on devbox. Five clean pairs on the lab, option
       on against off, medians: take from a stopped pool 78 s against 128 s (shorter in 4 of 5), first
       install 56 s against 102 s, second install 10 s against 47 s.
     - First install after a boot, what is left with #35: 21 to 52 s. installd reads the Info.plist of every
