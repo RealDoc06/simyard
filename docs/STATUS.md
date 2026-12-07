@@ -299,9 +299,14 @@ Doc's instruction on 2026-12-04: finish everything still open.
       more setup, a retranslation of the runtime and a gain tied to one runtime build. Written up in
       `docs/BENCHMARKS.md` (PR #40, merged). PR #31 stands on main without it (rebased, edc6ff3, draft).
       Next for the speed agent: the first install after a boot (kept only if at least 30% shorter).
-      Lead 1 (the runtime mount's lookup cache) closed without a change: lookups are already cached for
-      good (6 µs each at 3 s and 13 s); the cost is per call through Darling and the translator. Lead 2
-      (the scan before anyone waits): so far only a real install starts installd's scan.
+      Both leads closed, not adopted (`docs/BENCHMARKS.md`, PR #46, merged). The runtime mount already
+      caches lookups for good; the cost is per call through Darling and the translator. Only an install
+      starts installd's scan; a refused install does too (next preflight 0.02 s) but leaves log lines
+      and state files a stock phone does not have, so it is out.
+      Next for the speed agent, a measurement, no fix: where a cold launch goes from the launch command
+      to the first app frame (5.7 to 6.2 s on the lab; the zoom lasts 53 to 70 frames against Apple's
+      13). A fix is ordered only for an estimated gain of 15% or more that is not tied to one runtime
+      build.
     - **Disk: #23, #32, #33 ready, in review by GPT Sol.** The disk agent checked Neon's rebase (same
       commits, plus sound edits to `scripts/runtime.sh`) and re-ran its claims with logs: installing a
       second runtime 6 min 23 s and +8.27 GB; `runtime rm` of it while a phone of the other runtime booted
