@@ -211,7 +211,11 @@ Doc's instruction on 2026-12-04: finish everything still open.
     - **Splashboardd at boot (patch 0023, branch `fix/splashboardd-at-load`):** Settings' first launch
       timed out in 5 of 5 fresh boots on main, 0 of 5 with the patch (lab). Starts the daemon at boot
       with restart on crash; it aborts once in warm-up in 4 of 5 boots, no crash report, about 25 MiB
-      per phone. Waits on devbox's before and after recordings, then PR and merge. Standing fidelity
+      per phone. devbox's recordings (2026-12-07 evening, devbox short on RAM and stalling): one fresh
+      boot with the patch showed the white launch image, a second still timed out although the daemon
+      had been up 4 minutes. So the patch fixes "daemon not started yet", not SpringBoard's 2 s wait
+      running out on a loaded host. The fidelity agent reads the logs for the miss, then opens the PR
+      with that stated. Standing fidelity
       comparison on main plus 0023: Settings 0.9999, General 1.0000, recording settled 0.999 with 31
       frames of motion against Apple's 13 (known). Home pending a clean boot.
     - **Boots that never reach Home (open).** 2 of 7 erased first boots on the lab, one on devbox
@@ -224,7 +228,8 @@ Doc's instruction on 2026-12-04: finish everything still open.
       never drop below park off. Then GPT Sol.
     - **Bug on main (from #39), fix ordered:** a phone whose reset is cut off (`pool down --force`, or
       the releasing process exiting) is never frozen until it is taken and released again; one ran at
-      145% CPU for 30 minutes. Fix goes first, own PR, then GPT Sol.
+      145% CPU for 30 minutes. Fix is PR #58 (an unfinished reset is redone, at most three times, and
+      the watcher settles pools every 30 s; two live proofs, 0 ms CPU after). In review by GPT Sol.
     - **Fixed: first-boot lock held by leftover helpers (#56).** `flock` ran without `--close`, so
       orphaned helpers of a deleted phone stalled every later first boot.
     - **On-demand drawing: measured, not adopted (2026-12-07).** A still screen already costs nothing
