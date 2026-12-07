@@ -979,6 +979,19 @@ node scripts/bench-rest.ts PHONE --seconds 300
 | Covered by the per-process sum | 88% | 89% | 89% | 88% |
 | Shared GPU helper (mtlvk), outside the scope | 0.9 | 0.8 | 0.8 | 0.8 |
 
+These numbers hold for the first 20 minutes after a boot only. Later, homed runs away on v0.10.2: rapportd is
+missing from its boot set, a known upstream issue fixed in v0.12.0. One held phone on the same lab home, with
+`bench-rest.ts --seconds 120` at 10 and 40 minutes after the take (s/min):
+
+| x86Sim | Minutes after take | Phone scope | homed | homed RSS | diagnosticd | darlingserver |
+| --- | --- | --- | --- | --- | --- | --- |
+| v0.10.2 | 10 | 79.8 | 0.09 | 77 MB | 2.6 | 5.8 |
+| v0.10.2 | 40 | 133.8 | 42.7 | 316 to 408 MB in 2 min | 21.1 | 20.7 |
+
+The 10-minute sample ran on a loaded host (load 9, a file copy in the same 2 minutes) with the widget and poster
+extensions still busy (34 of the 80 s/min), so it is not a settled phone like the table above. The
+40-minute row is homed itself: 43 s/min and its memory growing by about 45 MB a minute; devbox measured 42 s/min.
+
 There is no top cause. It is a long tail (s/min, processes seen in 5 minutes in brackets):
 
 | Program | Home 1 | Home 2 | Counter 1 | Counter 2 |
