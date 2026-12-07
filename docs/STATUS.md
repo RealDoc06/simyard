@@ -208,16 +208,16 @@ Doc's instruction on 2026-12-04: finish everything still open.
       A mount going bad can also change what a phone draws without failing the boot: on the lab the
       status bar clock lost its narrow space (1 pt off) and a first boot wrote a purple wallpaper
       instead of amber. Both on a 26 h old mount, both gone after a remount.
-    - **Splashboardd at boot (patch 0023, branch `fix/splashboardd-at-load`):** Settings' first launch
-      timed out in 5 of 5 fresh boots on main, 0 of 5 with the patch (lab). Starts the daemon at boot
-      with restart on crash; it aborts once in warm-up in 4 of 5 boots, no crash report, about 25 MiB
-      per phone. devbox's recordings (2026-12-07 evening, devbox short on RAM and stalling): one fresh
-      boot with the patch showed the white launch image, a second still timed out although the daemon
-      had been up 4 minutes. So the patch fixes "daemon not started yet", not SpringBoard's 2 s wait
-      running out on a loaded host. The fidelity agent reads the logs for the miss, then opens the PR
-      with that stated. Standing fidelity
-      comparison on main plus 0023: Settings 0.9999, General 1.0000, recording settled 0.999 with 31
-      frames of motion against Apple's 13 (known). Home pending a clean boot.
+    - **Splashboardd at boot: merged (#59, patch 0023).** Settings' first launch on a fresh phone timed
+      out in 5 of 5 boots on main and 0 of 5 with the patch (lab). The daemon starts at boot with
+      restart on crash; it aborts once in warm-up in 4 of 5 boots (no crash report, about 50 log lines)
+      and costs about 25 MiB per phone. Limit, stated in SERVICES.md: on devbox the running daemon
+      answered in 1.46 and 1.75 s against SpringBoard's 2 s wait, and one request timed out at 2.48 s
+      on a host that was swapping.
+    - **Standing fidelity comparison, main plus 0023 (lab, 27.3 beta 2 against Apple's 27.2):** Home
+      0.9969, Settings 0.9999, General 1.0000, nothing under 0.99. Recording of opening Settings:
+      settled 0.999, 52 frames of motion against Apple's 13 (known: zoom length at this CPU's speed).
+      In FIDELITY.md.
     - **Boots that never reach Home: three different things (2026-12-07).**
       (A) A real stall at the very start, seen once (a devbox clone): launchd_sim hands out its first
       services and nothing ever runs; below iOS (launchd_sim, xpcproxy_sim or darlingserver). No cause
