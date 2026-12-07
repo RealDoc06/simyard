@@ -1,0 +1,170 @@
+x86sim profile: backboardd (pid 81), 20.5 s, 822 samples of 1.0 ms CPU each (822 ms CPU), polled (no CPU-time sampling: perf_event_open refused)
+  times are of the translated x86-64 code (relative costs differ from a device)
+  guest code 95.1%, native library functions 4.1%, translator 0.7%
+
+Top 25 by self time (all threads):
+    25.3%    208.0 ms    25.3% total  libsystem_platform.dylib+0x12fc  [libsystem_platform.dylib]
+     3.4%     28.0 ms     4.4% total  CA::Render::Updater::prepare_layer0(CA::Render::Updater::GlobalState&, CA::Render::Laye...  [QuartzCore]
+     2.7%     22.0 ms     2.8% total  CA::Render::Updater::prepare_layer(CA::Render::Updater::GlobalState&, CA::Render::Updat...  [QuartzCore]
+     2.3%     19.0 ms     2.3% total  objc_msgSend  [libobjcMsgSend.dylib]
+     1.7%     14.0 ms     2.4% total  CA::Render::Updater::prepare_sublayer0(CA::Render::Updater::GlobalState&, CA::Render::U...  [QuartzCore]
+     1.5%     12.0 ms     1.9% total  CA::OGL::MetalContext::draw(MTLPrimitiveType, unsigned int, unsigned int, void const*, ...  [QuartzCore]
+     1.3%     11.0 ms     1.3% total  __ring_open_block_invoke  [SimFramebuffer]
+     0.9%      7.0 ms     1.1% total  mach_o::UnsafeHeader::forEachLoadCommand(void ( block_pointer)(load_command const*, boo...  [dyld_sim]
+     0.9%      7.0 ms     0.9% total  objc_release_x8  [libobjc.A.dylib]
+     0.9%      7.0 ms     0.9% total  libsystem_platform.dylib+0x1770  [libsystem_platform.dylib]
+     0.9%      7.0 ms     0.9% total  CA::Render::HitTestTree::append_layer_node(CA::Render::LayerNode const*, unsigned int, ...  [QuartzCore]
+     0.7%      6.0 ms     0.7% total  [translator: code cache runtime]  [-]
+     0.6%      5.0 ms     0.7% total  AutoreleasePoolPage::moveTLSAutoreleaseToPool(ReturnAutoreleaseInfo)  [libobjc.A.dylib]
+     0.6%      5.0 ms     0.6% total  libsystem_platform.dylib+0x157c  [libsystem_platform.dylib]
+     0.6%      5.0 ms     0.6% total  libsystem_platform.dylib+0x13d4  [libsystem_platform.dylib]
+     0.6%      5.0 ms     0.6% total  malloc_type_calloc  [libsystem_malloc.dylib]
+     0.5%      4.0 ms     1.1% total  -[OS_xpc_object dealloc]  [libxpc.dylib]
+     0.5%      4.0 ms     0.5% total  libsystem_platform.dylib+0x13ec  [libsystem_platform.dylib]
+     0.5%      4.0 ms     0.5% total  CA::OGL::LayerNode::apply(float, CA::OGL::Surface**, float*)  [QuartzCore]
+     0.5%      4.0 ms     0.5% total  CA::Render::Updater::prepare_transform_layers(CA::Render::Updater::GlobalState&, x_link...  [QuartzCore]
+     0.5%      4.0 ms     0.5% total  objc_release_x0  [libobjc.A.dylib]
+     0.5%      4.0 ms     0.5% total  [native] mach_msg  [native]
+     0.5%      4.0 ms     0.5% total  libsystem_kernel.dylib+0x22d0  [libsystem_kernel.dylib]
+     0.4%      3.0 ms     0.5% total  _platform_memset_pattern4  [dyld_sim]
+     0.4%      3.0 ms     0.5% total  CA::OGL::prepare_layer_image(CA::OGL::Renderer&, CA::OGL::Layer*, CA::OGL::Gstate const&)  [QuartzCore]
+
+Top 25 by total time (all threads):
+     0.2%      2.0 ms    25.4% total  dump  [SimFramebuffer]
+    25.3%    208.0 ms    25.3% total  libsystem_platform.dylib+0x12fc  [libsystem_platform.dylib]
+     3.4%     28.0 ms     4.4% total  CA::Render::Updater::prepare_layer0(CA::Render::Updater::GlobalState&, CA::Render::Laye...  [QuartzCore]
+     2.7%     22.0 ms     2.8% total  CA::Render::Updater::prepare_layer(CA::Render::Updater::GlobalState&, CA::Render::Updat...  [QuartzCore]
+     1.7%     14.0 ms     2.4% total  CA::Render::Updater::prepare_sublayer0(CA::Render::Updater::GlobalState&, CA::Render::U...  [QuartzCore]
+     2.3%     19.0 ms     2.3% total  objc_msgSend  [libobjcMsgSend.dylib]
+     1.5%     12.0 ms     1.9% total  CA::OGL::MetalContext::draw(MTLPrimitiveType, unsigned int, unsigned int, void const*, ...  [QuartzCore]
+     0.2%      2.0 ms     1.8% total  CA::Render::Server::server_thread(void*)  [QuartzCore]
+     0.1%      1.0 ms     1.5% total  -[MTLSerializerRenderCommandEncoder writeDescriptor]  [MetalSerializer]
+     1.3%     11.0 ms     1.3% total  __ring_open_block_invoke  [SimFramebuffer]
+     0.9%      7.0 ms     1.1% total  mach_o::UnsafeHeader::forEachLoadCommand(void ( block_pointer)(load_command const*, boo...  [dyld_sim]
+     0.5%      4.0 ms     1.1% total  -[OS_xpc_object dealloc]  [libxpc.dylib]
+     0.9%      7.0 ms     0.9% total  objc_release_x8  [libobjc.A.dylib]
+     0.9%      7.0 ms     0.9% total  libsystem_platform.dylib+0x1770  [libsystem_platform.dylib]
+     0.9%      7.0 ms     0.9% total  CA::Render::HitTestTree::append_layer_node(CA::Render::LayerNode const*, unsigned int, ...  [QuartzCore]
+     0.7%      6.0 ms     0.7% total  [translator: code cache runtime]  [-]
+     0.6%      5.0 ms     0.7% total  AutoreleasePoolPage::moveTLSAutoreleaseToPool(ReturnAutoreleaseInfo)  [libobjc.A.dylib]
+     0.2%      2.0 ms     0.7% total  _xpc_serializer_append  [libxpc.dylib]
+     0.0%      0.0 ms     0.7% total  CA::Render::KeyValueArray::get_float_key(unsigned int, double) const  [QuartzCore]
+     0.0%      0.0 ms     0.7% total  [thread without guest code]  [-]
+     0.6%      5.0 ms     0.6% total  libsystem_platform.dylib+0x157c  [libsystem_platform.dylib]
+     0.6%      5.0 ms     0.6% total  libsystem_platform.dylib+0x13d4  [libsystem_platform.dylib]
+     0.6%      5.0 ms     0.6% total  malloc_type_calloc  [libsystem_malloc.dylib]
+     0.1%      1.0 ms     0.6% total  CA::WindowServer::Server::render_for_time(double, CVTimeStamp const*, unsigned long lon...  [QuartzCore]
+     0.5%      4.0 ms     0.5% total  libsystem_platform.dylib+0x13ec  [libsystem_platform.dylib]
+
+Threads:
+
+  com.apple.corea (tid 622): 344 samples, 41.8% of the profile
+     8.1%     28.0 ms    10.5% total  CA::Render::Updater::prepare_layer0(CA::Render::Updater::GlobalState&, CA::Render::Laye...  [QuartzCore]
+     6.1%     21.0 ms     6.4% total  CA::Render::Updater::prepare_layer(CA::Render::Updater::GlobalState&, CA::Render::Updat...  [QuartzCore]
+     4.1%     14.0 ms     5.8% total  CA::Render::Updater::prepare_sublayer0(CA::Render::Updater::GlobalState&, CA::Render::U...  [QuartzCore]
+     4.1%     14.0 ms     4.1% total  objc_msgSend  [libobjcMsgSend.dylib]
+     3.2%     11.0 ms     4.1% total  CA::OGL::MetalContext::draw(MTLPrimitiveType, unsigned int, unsigned int, void const*, ...  [QuartzCore]
+     2.0%      7.0 ms     2.6% total  mach_o::UnsafeHeader::forEachLoadCommand(void ( block_pointer)(load_command const*, boo...  [dyld_sim]
+     2.0%      7.0 ms     2.0% total  CA::Render::HitTestTree::append_layer_node(CA::Render::LayerNode const*, unsigned int, ...  [QuartzCore]
+     1.2%      4.0 ms     1.2% total  CA::Render::Updater::prepare_transform_layers(CA::Render::Updater::GlobalState&, x_link...  [QuartzCore]
+
+  backboardd (tid 8231): 139 samples, 16.9% of the profile
+    53.2%     74.0 ms    53.2% total  libsystem_platform.dylib+0x12fc  [libsystem_platform.dylib]
+     7.9%     11.0 ms     7.9% total  __ring_open_block_invoke  [SimFramebuffer]
+     2.2%      3.0 ms     2.2% total  malloc_type_calloc  [libsystem_malloc.dylib]
+     1.4%      2.0 ms     2.2% total  _CFRelease  [CoreFoundation]
+     1.4%      2.0 ms     1.4% total  [translator: code cache runtime]  [-]
+     1.4%      2.0 ms     1.4% total  libsystem_platform.dylib+0x157c  [libsystem_platform.dylib]
+     0.7%      1.0 ms    54.0% total  dump  [SimFramebuffer]
+     0.7%      1.0 ms     0.7% total  _xpc_data_serialize  [libxpc.dylib]
+
+  backboardd (tid 7836): 87 samples, 10.6% of the profile
+    64.4%     56.0 ms    64.4% total  libsystem_platform.dylib+0x12fc  [libsystem_platform.dylib]
+     2.3%      2.0 ms     2.3% total  objc_msgSend  [libobjcMsgSend.dylib]
+     1.1%      1.0 ms     2.3% total  -[BKEventDeferringGraph deliveryChainForPID:sender:environment:display:dispatchTarget:]  [BackBoardHIDEventFoundation]
+     1.1%      1.0 ms     2.3% total  -[BKEventDeferringEnvironmentGraph deferringPathForPID:dispatchTarget:returnModalities:...  [BackBoardHIDEventFoundation]
+     1.1%      1.0 ms     1.1% total  _xpc_connection_call_reply_async  [libxpc.dylib]
+     1.1%      1.0 ms     1.1% total  -[__NSSetM getObjects:count:]  [CoreFoundation]
+     1.1%      1.0 ms     1.1% total  -[__NSOrderedSetM count]  [CoreFoundation]
+     1.1%      1.0 ms     1.1% total  CFStringGetBytes  [CoreFoundation]
+
+  backboardd (tid 8471): 81 samples, 9.9% of the profile
+    72.8%     59.0 ms    72.8% total  libsystem_platform.dylib+0x12fc  [libsystem_platform.dylib]
+     1.2%      1.0 ms    74.1% total  dump  [SimFramebuffer]
+     1.2%      1.0 ms     1.2% total  [native] mach_make_memory_entry_64  [native]
+     1.2%      1.0 ms     1.2% total  class_createInstance  [libobjc.A.dylib]
+     1.2%      1.0 ms     1.2% total  objc_retain_x8  [libobjc.A.dylib]
+     1.2%      1.0 ms     1.2% total  dispatch_data_get_size  [libdispatch.dylib]
+     1.2%      1.0 ms     1.2% total  libsystem_pthread.dylib+0x1124  [libsystem_pthread.dylib]
+     1.2%      1.0 ms     1.2% total  [translator: code cache runtime]  [-]
+
+  com.apple.corea (tid 586): 78 samples, 9.5% of the profile
+     3.8%      3.0 ms     3.8% total  [native] mach_msg  [native]
+     3.8%      3.0 ms     3.8% total  CA::Render::Server::CmdStreamMsg::run(bool&, bool&, double&)  [QuartzCore]
+     2.6%      2.0 ms    19.2% total  CA::Render::Server::server_thread(void*)  [QuartzCore]
+     2.6%      2.0 ms     2.6% total  CA::Render::Layer::Layer(CA::Render::Decoder*)  [QuartzCore]
+     2.6%      2.0 ms     2.6% total  libsystem_kernel.dylib+0x22d0  [libsystem_kernel.dylib]
+     2.6%      2.0 ms     2.6% total  CFRunLoopPerformBlock  [CoreFoundation]
+     2.6%      2.0 ms     2.6% total  malloc_zone_free  [libsystem_malloc.dylib]
+     2.6%      2.0 ms     2.6% total  objc_msgSend  [libobjcMsgSend.dylib]
+
+  backboardd (tid 8861): 39 samples, 4.7% of the profile
+    43.6%     17.0 ms    43.6% total  libsystem_platform.dylib+0x12fc  [libsystem_platform.dylib]
+     5.1%      2.0 ms     5.1% total  [translator: code cache runtime]  [-]
+     2.6%      1.0 ms     5.1% total  __vfprintf  [libsystem_c.dylib]
+     2.6%      1.0 ms     5.1% total  _CFRuntimeCreateInstance  [CoreFoundation]
+     2.6%      1.0 ms     5.1% total  _dispatch_workloop_worker_thread  [libdispatch.dylib]
+     2.6%      1.0 ms     2.6% total  xpc_double_get_value  [libxpc.dylib]
+     2.6%      1.0 ms     2.6% total  +[NSObject instancesRespondToSelector:]  [libobjc.A.dylib]
+     2.6%      1.0 ms     2.6% total  -[BKSHIDEventKeyCommand isEqual:]  [BackBoardServices]
+
+  backboardd (tid 5241): 20 samples, 2.4% of the profile
+    10.0%      2.0 ms    10.0% total  -[__NSDictionaryI countByEnumeratingWithState:objects:count:]  [CoreFoundation]
+    10.0%      2.0 ms    10.0% total  objc_claimAutoreleasedReturnValue  [libobjc.A.dylib]
+     5.0%      1.0 ms    10.0% total  __CFBinaryPlistCreateObjectFiltered  [CoreFoundation]
+     5.0%      1.0 ms    10.0% total  AXUnserializeCFType3  [AXRuntime]
+     5.0%      1.0 ms     5.0% total  -[NSData(BPlistConvenience) _getBPlistMarker:offset:trailer:]  [Foundation]
+     5.0%      1.0 ms     5.0% total  -[NSEnumerator countByEnumeratingWithState:objects:count:]  [CoreFoundation]
+     5.0%      1.0 ms     5.0% total  -[__NSCFString hash]  [CoreFoundation]
+     5.0%      1.0 ms     5.0% total  objc_retain_x0  [libobjc.A.dylib]
+
+  backboardd (tid 8859): 20 samples, 2.4% of the profile
+    10.0%      2.0 ms    10.0% total  objc_release_x8  [libobjc.A.dylib]
+     5.0%      1.0 ms     5.0% total  __110-[BSDescriptionStream _appendSectionWithTotalItemCount:truncatedItemCount:openDeli...  [BaseBoard]
+     5.0%      1.0 ms     5.0% total  objc_destructInstance  [libobjc.A.dylib]
+     5.0%      1.0 ms     5.0% total  libsystem_platform.dylib+0x12fc  [libsystem_platform.dylib]
+     5.0%      1.0 ms     5.0% total  -[OS_xpc_object dealloc]  [libxpc.dylib]
+     5.0%      1.0 ms     5.0% total  -[__NSPlaceholderArray initWithCapacity:]  [CoreFoundation]
+     5.0%      1.0 ms     5.0% total  _BSProtobufValidateClassForEncoding  [BaseBoard]
+     5.0%      1.0 ms     5.0% total  objc_release_x28  [libobjc.A.dylib]
+
+  main (tid 81): 4 samples, 0.5% of the profile
+    25.0%      1.0 ms    25.0% total  __CFRunLoopRun  [CoreFoundation]
+    25.0%      1.0 ms    25.0% total  libsystem_platform.dylib+0x1770  [libsystem_platform.dylib]
+    25.0%      1.0 ms    25.0% total  objc_release_x8  [libobjc.A.dylib]
+    25.0%      1.0 ms    25.0% total  libsystem_kernel.dylib+0x3d1c  [libsystem_kernel.dylib]
+     0.0%      0.0 ms    25.0% total  __108-[_CFXPreferences(SearchListAdditions) withSearchListForIdentifier:container:cloud...  [CoreFoundation]
+     0.0%      0.0 ms    25.0% total  __CFRunLoopServiceMachPort  [CoreFoundation]
+     0.0%      0.0 ms    25.0% total  CFXNotificationRegistrarValidateToken  [CoreFoundation]
+
+  backboardd (tid 8470): 4 samples, 0.5% of the profile
+    25.0%      1.0 ms    25.0% total  _os_object_release_without_xref_dispose  [libdispatch.dylib]
+    25.0%      1.0 ms    25.0% total  [native] mach_make_memory_entry_64  [native]
+    25.0%      1.0 ms    25.0% total  [translator: code cache runtime]  [-]
+    25.0%      1.0 ms    25.0% total  class_getInstanceMethod  [libobjc.A.dylib]
+     0.0%      0.0 ms    25.0% total  [thread without guest code]  [-]
+     0.0%      0.0 ms    25.0% total  dispatch_data_make_memory_entry  [libdispatch.dylib]
+     0.0%      0.0 ms    25.0% total  _os_activity_stream_entry_encode_v2  [libsystem_trace.dylib]
+
+  com.apple.CoreM (tid 630): 3 samples, 0.4% of the profile
+    33.3%      1.0 ms    33.3% total  [native] pthread_mutex_unlock  [native]
+    33.3%      1.0 ms    33.3% total  _CFArrayReplaceValues  [CoreFoundation]
+    33.3%      1.0 ms    33.3% total  _dispatch_main_queue_wakeup  [libdispatch.dylib]
+     0.0%      0.0 ms    33.3% total  __CFRunLoopRun  [CoreFoundation]
+     0.0%      0.0 ms    33.3% total  dispatch_channel_async  [libdispatch.dylib]
+
+  thread 8857 (tid 8857): 3 samples, 0.4% of the profile
+    33.3%      1.0 ms    33.3% total  ____NSDictionaryI_new_block_invoke  [CoreFoundation]
+    33.3%      1.0 ms    33.3% total  __CFBasicHashRehash  [CoreFoundation]
+    33.3%      1.0 ms    33.3% total  CFSetAddValue  [CoreFoundation]
+     0.0%      0.0 ms    33.3% total  CFBasicHashAddValue  [CoreFoundation]
