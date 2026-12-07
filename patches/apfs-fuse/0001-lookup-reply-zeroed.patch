@@ -1,0 +1,21 @@
+apfs-fuse: zero the lookup reply, so a lookup never reports a random inode generation
+
+apfs_lookup filled a stack fuse_entry_param without clearing it, so every reply carried whatever was on the stack
+as the inode's generation (and as its attributes when the stat failed). Once the kernel's cached entry expires
+(FUSE_TIMEOUT, 24 h), the next lookup of the same inode can report another generation; the kernel then takes the
+inode it holds as stale and marks it bad. Everything still using it gets EIO: an overlay that holds the volume
+root open, and files mapped from it (SIGBUS). simyard issue #55.
+
+diff --git a/apfsfuse/ApfsFuse.cpp b/apfsfuse/ApfsFuse.cpp
+index bf01558..130dd14 100644
+--- a/apfsfuse/ApfsFuse.cpp
++++ b/apfsfuse/ApfsFuse.cpp
+@@ -376,7 +376,7 @@ static void apfs_lookup(fuse_req_t req, fuse_ino_t ino, const char *name)
+ 	}
+ 	else
+ 	{
+-		fuse_entry_param e;
++		fuse_entry_param e = {};
+ 
+ 		e.ino = res.file_id;
+ 		e.attr_timeout = FUSE_TIMEOUT;
