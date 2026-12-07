@@ -415,17 +415,17 @@ Doc's instruction on 2026-12-04: finish everything still open.
       with no black frame; 1 shows a black card for 258 frames, with one timed-out request to
       splashboardd in SpringBoard's log (SpringBoard took 9 s to act). A launch right after Home, in the
       load spike after a boot, goes black reliably. So timing shows: the small launcher patch
-      (splashboardd started at boot) is ordered, after a check that the daemon's start is what misses
-      the 2 s wait. Noted: we report Home minutes before the phone is quiet (devbox: Home after about
+      (splashboardd started at boot) is ordered. Checked on the lab with both logs kept: the request
+      starts splashboardd on demand, it needs 2.3 s to come up at load 25, SpringBoard gives up at
+      2 s; once up it answers in under 1 s. So starting it at boot fixes this. Patch in progress. Noted: we report Home minutes before the phone is quiet (devbox: Home after about
       350 s, load under 3 another 300 to 400 s later); Apple's reference waits for boot status.
-      New, found on devbox 2026-12-07: the first recording after a fresh boot shows only the boot logo
-      for its whole length (simyard's `record` and x86Sim's own recorder), while screenshots are live;
-      a second recording is right. With the fidelity agent: cause and fix at the cause, 5 fresh boots
-      as proof. Until then, record twice after a fresh boot.
-      First read of devbox's recordings: late, not stuck. The video follows the screen but seconds
-      behind (logo for 7 to 31 s after Home was reported). One ring, one backboardd, one SpringBoard
-      per boot. Two causes left: simfb hands out a frame whose drawing had not finished (its 1 s
-      watchdog), or Home is reported from an early frame. Lab run with both logged is under way.
+      Not a bug (2026-12-07): "the first recording after a fresh boot shows only the boot logo" was the
+      devbox test script calling Home too early. It polled the accessibility snapshot's front app;
+      SpringBoard is in front about 25 s before Home is on screen. `simyard take` waits for x86Sim's
+      home frame from the ring, and recordings started then were right 3 of 3 on the lab (Home in
+      frame 1, every change within a frame, 30 fps at load 20 to 30). Take, the MCP take, the gateway
+      and `pool up` all wait for the home frame; nothing of ours uses the front app alone. No patch.
+      We keep handing phones out at Home (Apple's reference waits minutes longer for boot status).
       Item 2 (clock): Apple's clock spans x 170 to 265 px, ours 173 to 268. The display mask is not the
       cause: no phone process ever asks simfb for it. Capabilities match Apple's except always-on-time,
       which changes nothing. The island's position and the clock's width match; only the status bar's
