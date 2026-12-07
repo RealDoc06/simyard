@@ -1,0 +1,376 @@
+15:54:08 jetsam: killed pasted (pid 398, daemon clean and idle 30 s)
+15:54:12 jetsam: killed assistant_cdmd (pid 401, daemon clean and idle 30 s)
+15:54:14 jetsam: killed UsageTrackingAgent (pid 419, daemon clean and idle 30 s)
+15:54:30 jetsam: killed devicecheckd (pid 660, daemon clean and idle 30 s)
+15:54:32 jetsam: devicecheckd came back 0 s after its kill; grace now x2
+15:54:32 jetsam: killed spotlightknowledged (pid 661, daemon clean and idle 30 s)
+15:54:34 jetsam: killed merchantd (pid 659, daemon clean and idle 30 s)
+15:54:36 jetsam: killed mediaanalysisd (pid 672, daemon clean and idle 30 s)
+15:54:38 jetsam: spotlightknowledged came back 0 s after its kill; grace now x2
+15:54:38 jetsam: killed nanoregistryd (pid 658, daemon clean and idle 30 s)
+15:54:40 jetsam: merchantd came back 0 s after its kill; grace now x2
+15:54:40 jetsam: killed logd_helper (pid 886, daemon clean and idle 30 s)
+15:54:42 jetsam: mediaanalysisd came back 0 s after its kill; grace now x2
+15:54:46 jetsam: killed chronod (pid 611, daemon clean and idle 30 s)
+15:54:52 jetsam: chronod came back 0 s after its kill; grace now x2
+15:55:04 jetsam: killed siriinferenced (pid 418, daemon clean and idle 30 s)
+15:55:08 jetsam: killed contactsd (pid 695, daemon clean and idle 30 s)
+15:55:10 jetsam: killed ScreenTimeAgent (pid 654, daemon clean and idle 30 s)
+15:55:10 jetsam: killed localspeechrecognition (pid 1098, daemon clean and idle 30 s)
+15:55:12 jetsam: killed fileproviderd (pid 663, daemon clean and idle 30 s)
+15:55:12 jetsam: killed healthd (pid 664, daemon clean and idle 30 s)
+15:55:18 jetsam: contactsd came back 8 s after its kill; grace now x2
+15:55:20 jetsam: killed corespeechd (pid 655, daemon clean and idle 30 s)
+15:55:26 jetsam: killed biomed (pid 75, daemon clean and idle 31 s)
+15:55:26 jetsam: killed amsaccountsd (pid 694, daemon clean and idle 30 s)
+15:55:30 jetsam: biomed came back 3 s after its kill; grace now x2
+15:55:34 jetsam: killed com.apple.datamigrator (pid 1025, daemon clean and idle 30 s)
+15:55:40 jetsam: com.apple.datamigrator came back 5 s after its kill; grace now x2
+15:55:40 jetsam: killed devicecheckd (pid 1231, daemon clean and idle 60 s)
+15:55:40 jetsam: killed syncdefaultsd (pid 1291, daemon clean and idle 30 s)
+15:55:42 jetsam: devicecheckd is in use (back at once twice): kept from now on
+15:55:42 jetsam: devicecheckd came back 0 s after its kill; grace now x4
+15:55:44 jetsam: siriinferenced came back 38 s after its kill; grace now x2
+15:55:44 jetsam: corespeechd came back 22 s after its kill; grace now x2
+15:55:44 jetsam: killed filecoordinationd (pid 925, daemon clean and idle 30 s)
+15:55:46 jetsam: localspeechrecognition came back 34 s after its kill; grace now x2
+15:55:54 jetsam: healthd came back 40 s after its kill; grace now x2
+15:55:56 jetsam: killed merchantd (pid 1296, daemon clean and idle 60 s)
+15:55:58 jetsam: merchantd is in use (back at once twice): kept from now on
+15:55:58 jetsam: merchantd came back 0 s after its kill; grace now x4
+15:56:07 jetsam: killed assetsd (pid 1548, daemon clean and idle 30 s)
+15:56:13 jetsam: killed AdaptiveMusicControl (pid 2149, extension suspended 11 s)
+15:56:13 jetsam: killed ControlCenterControlsExtension (pid 2177, extension suspended 11 s)
+15:56:15 jetsam: killed financed (pid 417, daemon clean and idle 30 s)
+15:56:15 jetsam: killed com.apple.FaceTime.FTConversationService (pid 1678, daemon clean and idle 31 s)
+15:56:23 jetsam: killed gamed (pid 1598, daemon clean and idle 30 s)
+15:56:25 jetsam: killed com.apple.CallKit.CallDirectoryMaintenance (pid 1903, daemon clean and idle 30 s)
+15:56:27 jetsam: killed mobiletimerd (pid 1481, daemon clean and idle 30 s)
+15:56:27 jetsam: killed PhotosReliveWidget (pid 2311, extension suspended 10 s)
+15:56:31 jetsam: killed siriknowledged (pid 2029, daemon clean and idle 30 s)
+15:56:33 jetsam: mobiletimerd came back 3 s after its kill; grace now x2
+15:56:33 jetsam: killed passd (pid 85, daemon clean and idle 30 s)
+15:56:35 jetsam: killed searchd (pid 674, daemon clean and idle 30 s)
+15:56:37 jetsam: PhotosReliveWidget came back 7 s after its kill; grace now x2
+15:56:37 jetsam: passd came back 2 s after its kill; grace now x2
+15:56:43 jetsam: financed came back 26 s after its kill; grace now x2
+15:56:43 jetsam: killed profiled (pid 1337, daemon clean and idle 32 s)
+15:56:45 jetsam: killed spotlightknowledged (pid 1281, daemon clean and idle 61 s)
+15:56:47 jetsam: searchd came back 10 s after its kill; grace now x2
+15:56:47 jetsam: assetsd came back 38 s after its kill; grace now x2
+15:56:49 jetsam: killed MacinTalkAUSP (pid 2586, extension suspended 11 s)
+15:56:49 jetsam: killed BatteriesWidgetExtension (pid 2667, extension suspended 10 s)
+15:56:53 jetsam: killed MauiAUSP (pid 2763, extension suspended 11 s)
+15:56:55 jetsam: killed com.apple.datamigrator (pid 1864, daemon clean and idle 61 s)
+15:56:55 jetsam: killed ContextService (pid 2312, daemon clean and idle 30 s)
+15:56:55 jetsam: killed SiriAUSP (pid 2838, extension suspended 10 s)
+15:56:59 jetsam: killed localspeechrecognition (pid 2018, daemon clean and idle 61 s)
+15:56:59 jetsam: killed assetsubscriptiond (pid 2082, daemon clean and idle 32 s)
+15:57:01 jetsam: killed siriinferenced (pid 1913, daemon clean and idle 61 s)
+15:57:04 jetsam: killed callservicesd (pid 901, daemon clean and idle 32 s)
+15:57:06 jetsam: killed liveactivitiesd (pid 1009, daemon clean and idle 31 s)
+15:57:06 jetsam: killed BatteriesAvocadoWidgetExtension (pid 2903, extension suspended 13 s)
+15:57:08 jetsam: killed IntentsExtension (pid 2975, extension suspended 11 s)
+15:57:08 jetsam: killed BatteriesWidgetIntentsExtension (pid 3065, extension suspended 11 s)
+15:57:12 jetsam: killed ScreenTimeWidgetExtension (pid 2926, extension suspended 10 s)
+15:57:12 jetsam: killed HealthMentalHealthWidgetExtension (pid 3160, extension suspended 12 s)
+15:57:14 jetsam: BatteriesWidgetExtension came back 23 s after its kill; grace now x2
+15:57:14 jetsam: killed contactsd (pid 1684, daemon clean and idle 61 s)
+15:57:14 jetsam: killed CalendarWidgetExtension (pid 2617, extension suspended 11 s)
+15:57:14 jetsam: killed ScreenTimeWidgetIntentsExtension (pid 3114, extension suspended 12 s)
+15:57:16 jetsam: killed mediaremoted (pid 1384, daemon clean and idle 32 s)
+15:57:16 jetsam: killed AccessibilityControlsExtension (pid 3205, extension suspended 12 s)
+15:57:18 jetsam: killed STExtractionService (pid 2654, daemon clean and idle 31 s)
+15:57:20 jetsam: CalendarWidgetExtension came back 3 s after its kill; grace now x2
+15:57:20 jetsam: killed accountsd (pid 72, daemon clean and idle 30 s)
+15:57:20 jetsam: killed PassbookLockedWidgetsExtension (pid 3249, extension suspended 12 s)
+15:57:22 jetsam: killed com.apple.MobileAsset.DownloadService.Builtin (pid 1184, daemon clean and idle 31 s)
+15:57:22 jetsam: killed sirittsd (pid 2217, daemon clean and idle 31 s)
+15:57:22 jetsam: killed ScreenTimeAgent (pid 2615, daemon clean and idle 31 s)
+15:57:24 jetsam: killed SetStoreUpdateService (pid 2782, daemon clean and idle 31 s)
+15:57:26 jetsam: BatteriesWidgetIntentsExtension came back 16 s after its kill; grace now x2
+15:57:26 jetsam: killed HealthMedicationsWidgetExtension (pid 3280, extension suspended 12 s)
+15:57:28 jetsam: liveactivitiesd came back 20 s after its kill; grace now x2
+15:57:28 jetsam: memory warning
+15:57:28 jetsam: killed ShortcutsWidgetExtension (pid 3217, extension suspended 11 s)
+15:57:32 jetsam: accountsd came back 9 s after its kill; grace now x2
+15:57:34 jetsam: profiled came back 50 s after its kill; grace now x2
+15:57:34 jetsam: killed BarcodeScannerWidgetExtension (pid 3453, extension suspended 10 s)
+15:57:36 jetsam: killed PhotosReliveWidget (pid 2691, extension suspended 21 s)
+15:57:36 jetsam: killed navd (pid 3100, daemon clean and idle 30 s)
+15:57:38 jetsam: IntentsExtension came back 28 s after its kill; grace now x2
+15:57:38 jetsam: killed BatteriesWidgetExtension (pid 3339, extension suspended 21 s)
+15:57:40 jetsam: callservicesd came back 34 s after its kill; grace now x2
+15:57:40 jetsam: contactsd came back 24 s after its kill; grace now x4
+15:57:40 jetsam: killed akd (pid 3136, daemon clean and idle 30 s)
+15:57:42 jetsam: killed calaccessd (pid 3047, daemon clean and idle 30 s)
+15:57:42 jetsam: killed CalendarWidgetExtension (pid 3418, extension suspended 21 s)
+15:57:44 jetsam: killed NewsToday2 (pid 2864, extension suspended 10 s)
+15:57:46 jetsam: killed PassbookWidgetsExtension-iPad (pid 3668, extension suspended 12 s)
+15:57:48 jetsam: killed mediaanalysisd (pid 1304, daemon clean and idle 61 s)
+15:57:48 jetsam: killed BridgeWidgetExtension (pid 3694, extension suspended 11 s)
+15:57:50 jetsam: akd came back 8 s after its kill; grace now x2
+15:57:52 jetsam: killed GeneralMapsWidget (pid 2823, extension suspended 11 s)
+15:57:52 jetsam: killed SafariWidgetExtension (pid 3750, extension suspended 11 s)
+15:57:54 jetsam: killed PeopleWidget_iOSExtension (pid 3521, extension suspended 11 s)
+15:57:54 jetsam: killed TVRemoteWidget (pid 3807, extension suspended 12 s)
+15:57:54 jetsam: killed HearingWidgetExtension (pid 3834, extension suspended 11 s)
+15:57:56 jetsam: killed filecoordinationd (pid 3206, daemon clean and idle 30 s)
+15:57:56 jetsam: killed MusicRecognitionControls (pid 3918, extension suspended 11 s)
+15:57:58 jetsam: killed WidgetFaceExtension (pid 3365, extension suspended 11 s)
+15:57:58 jetsam: killed com.apple.MobileInstallationHelperService (pid 3469, daemon clean and idle 30 s)
+15:58:00 jetsam: killed InfographPoster (pid 3504, extension suspended 11 s)
+15:58:00 jetsam: killed FitnessWidget (pid 3880, extension suspended 11 s)
+15:58:00 jetsam: killed PassbookWidgetsExtension-iPhone (pid 3952, extension suspended 11 s)
+15:58:02 jetsam: PeopleWidget_iOSExtension came back 6 s after its kill; grace now x2
+15:58:02 jetsam: CalendarWidgetExtension came back 19 s after its kill; grace now x4
+15:58:02 jetsam: BatteriesWidgetExtension came back 23 s after its kill; grace now x4
+15:58:02 jetsam: killed BatteriesWidgetIntentsExtension (pid 3551, extension suspended 22 s)
+15:58:02 jetsam: killed SleepWidgetExtension (pid 3999, extension suspended 11 s)
+15:58:02 jetsam: killed HealthBalanceWidgetExtension (pid 4086, extension suspended 11 s)
+15:58:04 jetsam: BatteriesWidgetIntentsExtension came back 1 s after its kill; grace now x4
+15:58:04 jetsam: killed MirroredWidgetExtension (pid 4129, extension suspended 11 s)
+15:58:04 jetsam: killed HealthCycleTrackingWidgetExtension (pid 4164, extension suspended 11 s)
+15:58:07 jetsam: killed RemindersWidgetExtension (pid 4184, extension suspended 11 s)
+15:58:12 jetsam: killed AdaptiveMusicWidget (pid 3973, extension suspended 10 s)
+15:58:12 jetsam: killed AdaptiveMusicControl (pid 4195, extension suspended 10 s)
+15:58:14 jetsam: com.apple.MobileInstallationHelperService came back 15 s after its kill; grace now x2
+15:58:14 jetsam: killed geod (pid 657, daemon clean and idle 32 s)
+15:58:14 jetsam: killed RemindersIntentsExtension (pid 4248, extension suspended 11 s)
+15:58:16 jetsam: geod came back 0 s after its kill; grace now x2
+15:58:18 jetsam: killed SelectPerson_iOS (pid 3936, extension suspended 10 s)
+15:58:24 jetsam: killed PeopleWidget_iOSExtension (pid 4297, extension suspended 21 s)
+15:58:26 jetsam: killed corespeechd (pid 1918, daemon clean and idle 60 s)
+15:58:32 jetsam: killed Spotlight (pid 3605, app in the background 60 s (suspended, role 6, not visible, rb suspended))
+15:58:32 jetsam: killed IntentsExtension (pid 3776, extension suspended 20 s)
+15:58:32 jetsam: killed syncdefaultsd (pid 3906, daemon clean and idle 32 s)
+15:58:32 jetsam: killed PhotosPosterProvider (pid 4237, extension suspended 10 s)
+15:58:34 jetsam: killed mobiletimerd (pid 2603, daemon clean and idle 61 s)
+15:58:34 jetsam: killed gamed (pid 3969, daemon clean and idle 34 s)
+15:58:34 jetsam: killed com.apple.FaceTime.FTConversationService (pid 3986, daemon clean and idle 36 s)
+15:58:34 jetsam: killed coreauthd (pid 4074, daemon clean and idle 36 s)
+15:58:38 jetsam: killed healthd (pid 2116, daemon clean and idle 62 s)
+15:58:38 jetsam: killed passd (pid 2725, daemon clean and idle 62 s)
+15:58:40 jetsam: killed amsaccountsd (pid 2836, daemon clean and idle 30 s)
+15:58:42 jetsam: amsaccountsd came back 1 s after its kill; grace now x2
+15:58:44 jetsam: killed CalendarWidgetExtension (pid 4306, extension suspended 41 s)
+15:58:44 jetsam: killed BatteriesWidgetExtension (pid 4314, extension suspended 41 s)
+15:58:46 jetsam: killed com.apple.MapKit.SnapshotService (pid 3216, daemon clean and idle 31 s)
+15:58:48 jetsam: killed liveactivitiesd (pid 3609, daemon clean and idle 62 s)
+15:58:50 jetsam: killed profiled (pid 3718, daemon clean and idle 62 s)
+15:58:50 jetsam: killed BatteriesWidgetIntentsExtension (pid 4353, extension suspended 40 s)
+15:58:56 jetsam: killed com.apple.CallKit.CallDirectoryMaintenance (pid 4010, daemon clean and idle 32 s)
+15:59:02 jetsam: killed biomed (pid 1777, daemon clean and idle 62 s)
+15:59:04 jetsam: killed siriactionsd (pid 408, daemon clean and idle 31 s)
+15:59:04 jetsam: killed linkd (pid 2036, daemon clean and idle 30 s)
+15:59:04 jetsam: killed akd (pid 4072, daemon clean and idle 62 s)
+15:59:06 jetsam: com.apple.CallKit.CallDirectoryMaintenance came back 8 s after its kill; grace now x2
+15:59:06 jetsam: akd came back 0 s after its kill; grace now x4
+15:59:06 jetsam: linkd came back 0 s after its kill; grace now x2
+15:59:06 jetsam: liveactivitiesd came back 16 s after its kill; grace now x4
+15:59:06 jetsam: healthd came back 27 s after its kill; grace now x4
+15:59:06 jetsam: siriactionsd came back 1 s after its kill; grace now x2
+15:59:10 jetsam: profiled came back 19 s after its kill; grace now x4
+15:59:12 jetsam: mobiletimerd came back 36 s after its kill; grace now x4
+15:59:12 jetsam: biomed came back 8 s after its kill; grace now x4
+15:59:16 jetsam: killed assetsd (pid 2941, daemon clean and idle 61 s)
+15:59:44 jetsam: killed filecoordinationd (pid 4832, daemon clean and idle 30 s)
+15:59:49 jetsam: killed assistant_cdmd (pid 4873, daemon clean and idle 30 s)
+15:59:51 jetsam: killed videosubscriptionsd (pid 4859, daemon clean and idle 30 s)
+15:59:51 jetsam: killed mapssyncd (pid 4860, daemon clean and idle 30 s)
+15:59:51 jetsam: killed SetStoreUpdateService (pid 5108, daemon clean and idle 30 s)
+15:59:53 jetsam: killed medialibraryd (pid 5129, daemon clean and idle 30 s)
+15:59:55 jetsam: killed itunescloudd (pid 4838, daemon clean and idle 30 s)
+15:59:57 jetsam: itunescloudd came back 0 s after its kill; grace now x2
+15:59:57 jetsam: medialibraryd came back 3 s after its kill; grace now x2
+16:00:01 jetsam: killed siriknowledged (pid 4884, daemon clean and idle 30 s)
+16:00:03 jetsam: killed assetsubscriptiond (pid 5109, daemon clean and idle 30 s)
+16:00:05 jetsam: killed com.apple.MobileInstallationHelperService (pid 4414, daemon clean and idle 61 s)
+16:00:05 jetsam: killed STExtractionService (pid 5406, daemon clean and idle 30 s)
+16:00:07 jetsam: killed geod (pid 4428, daemon clean and idle 60 s)
+16:00:09 jetsam: geod is in use (back at once twice): kept from now on
+16:00:09 jetsam: geod came back 0 s after its kill; grace now x4
+16:00:11 jetsam: killed financed (pid 2831, daemon clean and idle 60 s)
+16:00:17 jetsam: killed com.apple.CallKit.CallDirectoryMaintenance (pid 4774, daemon clean and idle 60 s)
+16:00:21 jetsam: killed callservicesd (pid 3794, daemon clean and idle 61 s)
+16:00:25 jetsam: killed chronod (pid 1397, daemon clean and idle 60 s)
+16:00:25 jetsam: killed searchd (pid 2940, daemon clean and idle 62 s)
+16:00:25 jetsam: killed linkd (pid 4837, daemon clean and idle 60 s)
+16:00:25 jetsam: killed siriactionsd (pid 4895, daemon clean and idle 62 s)
+16:00:25 jetsam: killed ctkd (pid 5472, daemon clean and idle 30 s)
+16:00:27 jetsam: chronod is in use (back at once twice): kept from now on
+16:00:27 jetsam: chronod came back 0 s after its kill; grace now x4
+16:00:33 jetsam: linkd came back 7 s after its kill; grace now x4
+16:00:39 jetsam: siriactionsd came back 12 s after its kill; grace now x4
+16:00:41 jetsam: searchd came back 15 s after its kill; grace now x4
+16:00:43 jetsam: financed came back 31 s after its kill; grace now x4
+16:00:43 jetsam: killed BarcodeScannerWidgetExtension (pid 5853, extension suspended 12 s)
+16:00:43 jetsam: killed AdaptiveMusicControl (pid 5859, extension suspended 11 s)
+16:00:43 jetsam: killed HealthMentalHealthWidgetExtension (pid 5867, extension suspended 10 s)
+16:00:45 jetsam: killed SafariWidgetExtension (pid 5900, extension suspended 12 s)
+16:00:45 jetsam: killed GeneralMapsWidget (pid 5915, extension suspended 11 s)
+16:00:47 jetsam: killed ScreenTimeWidgetExtension (pid 5956, extension suspended 10 s)
+16:00:47 jetsam: killed NewsToday2 (pid 5980, extension suspended 11 s)
+16:00:47 jetsam: killed BatteriesAvocadoWidgetExtension (pid 6040, extension suspended 10 s)
+16:00:49 jetsam: killed NewsTag (pid 6020, extension suspended 11 s)
+16:00:49 jetsam: killed RemindersWidgetExtension (pid 6061, extension suspended 10 s)
+16:00:49 jetsam: killed ControlCenterControlsExtension (pid 6082, extension suspended 11 s)
+16:00:51 jetsam: killed TVRemoteWidget (pid 6121, extension suspended 12 s)
+16:00:51 jetsam: killed HealthMedicationsWidgetExtension (pid 6161, extension suspended 10 s)
+16:00:53 jetsam: killed FitnessWidget (pid 6139, extension suspended 11 s)
+16:00:53 jetsam: killed PassbookWidgetsExtension-iPad (pid 6242, extension suspended 10 s)
+16:00:55 jetsam: killed PassbookWidgetsExtension-iPhone (pid 6188, extension suspended 11 s)
+16:00:55 jetsam: killed ShortcutsWidgetExtension (pid 6209, extension suspended 10 s)
+16:00:55 jetsam: killed SleepWidgetExtension (pid 6260, extension suspended 11 s)
+16:00:55 jetsam: killed BridgeWidgetExtension (pid 6298, extension suspended 11 s)
+16:00:57 jetsam: killed PassbookLockedWidgetsExtension (pid 6366, extension suspended 12 s)
+16:00:57 jetsam: killed HealthCycleTrackingWidgetExtension (pid 6390, extension suspended 11 s)
+16:00:57 jetsam: killed HearingWidgetExtension (pid 6405, extension suspended 11 s)
+16:00:59 jetsam: ScreenTimeWidgetExtension came back 10 s after its kill; grace now x2
+16:00:59 jetsam: RemindersWidgetExtension came back 8 s after its kill; grace now x2
+16:00:59 jetsam: NewsTag came back 9 s after its kill; grace now x2
+16:00:59 jetsam: killed PeopleWidget_iOSExtension (pid 5879, extension suspended 22 s)
+16:00:59 jetsam: killed AccessibilityControlsExtension (pid 6431, extension suspended 12 s)
+16:00:59 jetsam: killed HealthBalanceWidgetExtension (pid 6472, extension suspended 11 s)
+16:00:59 jetsam: killed MusicRecognitionControls (pid 6484, extension suspended 11 s)
+16:01:01 jetsam: AdaptiveMusicControl came back 16 s after its kill; grace now x2
+16:01:01 jetsam: killed PhotosReliveWidget (pid 6004, extension suspended 21 s)
+16:01:01 jetsam: killed SelectPerson_iOS (pid 6223, extension suspended 11 s)
+16:01:01 jetsam: killed MirroredWidgetExtension (pid 6497, extension suspended 11 s)
+16:01:09 jetsam: killed itunescloudd (pid 5526, daemon clean and idle 61 s)
+16:01:09 jetsam: killed medialibraryd (pid 5559, daemon clean and idle 61 s)
+16:01:09 jetsam: killed IntentsExtension (pid 6108, extension suspended 22 s)
+16:01:09 jetsam: killed AdaptiveMusicWidget (pid 6415, extension suspended 11 s)
+16:01:11 jetsam: itunescloudd is in use (back at once twice): kept from now on
+16:01:11 jetsam: itunescloudd came back 0 s after its kill; grace now x4
+16:01:13 jetsam: medialibraryd is in use (back at once twice): kept from now on
+16:01:13 jetsam: medialibraryd came back 2 s after its kill; grace now x4
+16:01:15 jetsam: HealthCycleTrackingWidgetExtension came back 17 s after its kill; grace now x2
+16:01:15 jetsam: killed CalendarWidgetExtension (pid 5931, extension suspended 41 s)
+16:01:15 jetsam: killed BatteriesWidgetExtension (pid 5994, extension suspended 40 s)
+16:01:17 jetsam: killed ScreenTimeWidgetIntentsExtension (pid 6452, extension suspended 11 s)
+16:01:17 jetsam: killed RemindersIntentsExtension (pid 6571, extension suspended 11 s)
+16:01:19 jetsam: killed akd (pid 4778, daemon clean and idle 121 s)
+16:01:19 jetsam: killed NewsTodayIntents (pid 6512, extension suspended 12 s)
+16:01:21 jetsam: akd is in use (back at once twice): kept from now on
+16:01:21 jetsam: akd came back 0 s after its kill; grace now x8
+16:01:21 jetsam: killed PhotosPosterProvider (pid 6528, extension suspended 12 s)
+16:01:21 jetsam: killed ScreenTimeWidgetExtension (pid 6671, extension suspended 22 s)
+16:01:21 jetsam: killed RemindersWidgetExtension (pid 6684, extension suspended 20 s)
+16:01:21 jetsam: killed AdaptiveMusicControl (pid 6723, extension suspended 20 s)
+16:01:23 jetsam: killed NewsTag (pid 6707, extension suspended 21 s)
+16:01:25 jetsam: killed profiled (pid 5127, daemon clean and idle 121 s)
+16:01:29 jetsam: killed ScreenTimeAgent (pid 6014, daemon clean and idle 30 s)
+16:01:31 jetsam: killed BatteriesWidgetIntentsExtension (pid 6337, extension suspended 41 s)
+16:01:33 jetsam: killed filecoordinationd (pid 6583, daemon clean and idle 31 s)
+16:01:37 jetsam: killed HealthCycleTrackingWidgetExtension (pid 6986, extension suspended 21 s)
+16:01:41 jetsam: killed com.apple.datamigrator (pid 5798, daemon clean and idle 61 s)
+16:01:52 jetsam: killed DayStreamProcessorService (pid 6918, daemon clean and idle 30 s)
+16:01:52 jetsam: killed HistoricalAnalyzerService (pid 6919, daemon clean and idle 30 s)
+16:01:54 jetsam: killed com.apple.MobileAsset.DownloadService.Builtin (pid 5377, daemon clean and idle 30 s)
+16:01:54 jetsam: killed finhealthd (pid 6871, daemon clean and idle 30 s)
+16:01:58 jetsam: killed passd (pid 6258, daemon clean and idle 60 s)
+16:02:02 jetsam: killed mediaremoted (pid 5763, daemon clean and idle 30 s)
+16:02:04 jetsam: killed BatteriesAvocadoWidgetExtension (pid 7111, extension suspended 11 s)
+16:02:06 jetsam: killed assetsd (pid 6132, daemon clean and idle 60 s)
+16:02:10 jetsam: killed localspeechrecognition (pid 6670, daemon clean and idle 60 s)
+16:02:28 jetsam: killed liveactivitiesd (pid 4839, daemon clean and idle 120 s)
+16:02:38 jetsam: killed contactsd (pid 3796, daemon clean and idle 121 s)
+16:02:40 jetsam: killed mobiletimerd (pid 5178, daemon clean and idle 120 s)
+16:02:40 jetsam: killed GeneralMapsWidget (pid 7247, extension suspended 11 s)
+16:02:42 jetsam: passd came back 42 s after its kill; grace now x4
+16:02:42 jetsam: killed accountsd (pid 3675, daemon clean and idle 61 s)
+16:02:42 jetsam: killed healthappd (pid 6625, daemon clean and idle 30 s)
+16:02:44 jetsam: accountsd came back 0 s after its kill; grace now x4
+16:02:44 jetsam: killed corespeechd (pid 6624, daemon clean and idle 62 s)
+16:02:58 jetsam: assetsd came back 50 s after its kill; grace now x4
+16:02:58 jetsam: killed appprotectiond (pid 80, daemon clean and idle 143 s)
+16:02:58 jetsam: killed securityd (pid 420, daemon clean and idle 104 s)
+16:02:58 jetsam: killed trustd (pid 1173, daemon clean and idle 36 s)
+16:02:58 jetsam: killed pkd (pid 1230, daemon clean and idle 118 s)
+16:02:58 jetsam: killed systemstatusd (pid 1534, daemon clean and idle 117 s)
+16:02:58 jetsam: killed iconservicesagent (pid 3358, daemon clean and idle 234 s)
+16:03:00 jetsam: killed navd (pid 7291, daemon clean and idle 30 s)
+16:03:02 jetsam: killed calaccessd (pid 7307, daemon clean and idle 30 s)
+16:03:10 jetsam: killed sleepd (pid 86, daemon clean and idle 30 s)
+16:03:10 jetsam: killed com.apple.MapKit.SnapshotService (pid 7318, daemon clean and idle 30 s)
+16:03:14 jetsam: killed containermanagerd_system (pid 336, daemon clean and idle 30 s)
+16:03:14 jetsam: killed usernotificationsd (pid 914, daemon clean and idle 31 s)
+16:03:16 jetsam: killed linkd (pid 5909, daemon clean and idle 121 s)
+16:03:16 jetsam: killed siriactionsd (pid 6081, daemon clean and idle 121 s)
+16:03:28 jetsam: killed tccd (pid 74, daemon clean and idle 31 s)
+16:03:28 jetsam: killed containermanagerd (pid 626, daemon clean and idle 31 s)
+16:03:30 jetsam: killed cloudd (pid 641, daemon clean and idle 30 s)
+16:04:30 jetsam: killed biomed (pid 5202, daemon clean and idle 121 s)
+16:04:42 jetsam: killed financed (pid 6271, daemon clean and idle 121 s)
+16:04:51 jetsam: killed healthd (pid 4870, daemon clean and idle 121 s)
+16:04:51 jetsam: killed searchd (pid 6227, daemon clean and idle 122 s)
+16:05:07 jetsam: killed assetsd (pid 7589, daemon clean and idle 121 s)
+16:05:25 jetsam: killed containermanagerd_system (pid 7873, daemon clean and idle 30 s)
+16:05:27 jetsam: killed usernotificationsd (pid 7856, daemon clean and idle 30 s)
+16:05:35 jetsam: killed accountsd (pid 7521, daemon clean and idle 121 s)
+16:05:45 jetsam: searchd came back 52 s after its kill; grace now x8
+16:05:47 jetsam: containermanagerd_system came back 20 s after its kill; grace now x2
+16:05:49 jetsam: accountsd came back 13 s after its kill; grace now x8
+16:06:27 jetsam: killed appprotectiond (pid 8069, daemon clean and idle 30 s)
+16:06:29 jetsam: killed containermanagerd (pid 8124, daemon clean and idle 30 s)
+16:06:45 jetsam: killed passd (pid 7459, daemon clean and idle 122 s)
+16:06:55 jetsam: killed containermanagerd_system (pid 8099, daemon clean and idle 60 s)
+16:06:59 jetsam: killed com.apple.datamigrator (pid 8176, daemon clean and idle 60 s)
+16:07:05 jetsam: killed BatteriesAvocadoWidgetExtension (pid 8365, extension suspended 12 s)
+16:07:17 jetsam: killed tccd (pid 8123, daemon clean and idle 30 s)
+16:07:29 jetsam: containermanagerd came back 58 s after its kill; grace now x2
+16:07:31 jetsam: containermanagerd_system came back 34 s after its kill; grace now x4
+16:07:33 jetsam: tccd came back 14 s after its kill; grace now x2
+16:07:51 jetsam: killed GeneralMapsWidget (pid 8470, extension suspended 12 s)
+16:08:08 jetsam: killed navd (pid 8540, daemon clean and idle 30 s)
+16:08:08 jetsam: killed NewsToday2 (pid 8706, extension suspended 10 s)
+16:08:14 jetsam: killed calaccessd (pid 8557, daemon clean and idle 30 s)
+16:08:14 jetsam: killed usernotificationsd (pid 8591, daemon clean and idle 30 s)
+16:08:20 jetsam: killed com.apple.MapKit.SnapshotService (pid 8583, daemon clean and idle 30 s)
+16:08:28 jetsam: killed filecoordinationd (pid 8747, daemon clean and idle 30 s)
+16:08:30 jetsam: killed trustd (pid 8727, daemon clean and idle 30 s)
+16:09:00 jetsam: killed containermanagerd (pid 8519, daemon clean and idle 60 s)
+16:09:34 jetsam: killed tccd (pid 8602, daemon clean and idle 60 s)
+16:09:48 jetsam: killed containermanagerd_system (pid 8558, daemon clean and idle 121 s)
+16:09:58 jetsam: killed biomed (pid 8080, daemon clean and idle 121 s)
+16:10:06 jetsam: killed searchd (pid 8051, daemon clean and idle 241 s)
+16:10:44 jetsam: searchd came back 36 s after its kill; grace now x16
+16:10:46 jetsam: biomed came back 46 s after its kill; grace now x8
+16:10:46 jetsam: containermanagerd_system came back 57 s after its kill; grace now x8
+16:11:25 jetsam: killed ShortcutsTopHitsExtension (pid 9465, extension suspended 10 s)
+16:11:43 jetsam: killed appprotectiond (pid 9166, daemon clean and idle 31 s)
+16:11:49 jetsam: killed usernotificationsd (pid 9348, daemon clean and idle 30 s)
+16:11:55 jetsam: killed pkd (pid 9564, daemon clean and idle 30 s)
+16:11:57 jetsam: killed syncdefaultsd (pid 9534, daemon clean and idle 30 s)
+16:11:57 jetsam: killed securityd (pid 9551, daemon clean and idle 30 s)
+16:11:57 jetsam: killed com.apple.FaceTime.FTConversationService (pid 9656, daemon clean and idle 30 s)
+16:11:59 jetsam: killed com.apple.datamigrator (pid 9261, daemon clean and idle 60 s)
+16:11:59 jetsam: killed sleepd (pid 9590, daemon clean and idle 30 s)
+16:11:59 jetsam: killed systemstatusd (pid 9715, daemon clean and idle 30 s)
+16:11:59 jetsam: killed trustd (pid 9741, daemon clean and idle 30 s)
+16:12:03 jetsam: killed gamed (pid 9647, daemon clean and idle 30 s)
+16:12:07 jetsam: killed containermanagerd (pid 9212, daemon clean and idle 61 s)
+16:12:07 jetsam: killed BatteriesAvocadoWidgetExtension (pid 9870, extension suspended 10 s)
+16:12:21 jetsam: killed ScreenTimeWidgetExtension (pid 9877, extension suspended 21 s)
+16:12:29 jetsam: killed cloudd (pid 9386, daemon clean and idle 30 s)
+16:12:29 jetsam: killed com.apple.CallKit.CallDirectoryMaintenance (pid 9721, daemon clean and idle 60 s)
+16:12:31 jetsam: killed callservicesd (pid 9517, daemon clean and idle 60 s)
+16:12:39 jetsam: containermanagerd came back 31 s after its kill; grace now x4
+16:12:43 jetsam: usernotificationsd came back 53 s after its kill; grace now x2
+16:12:51 jetsam: killed ScreenTimeAgent (pid 9930, daemon clean and idle 30 s)
+16:13:01 jetsam: killed GeneralMapsWidget (pid 10074, extension suspended 11 s)
+16:13:21 jetsam: killed navd (pid 10133, daemon clean and idle 30 s)
+16:13:23 jetsam: killed siriactionsd (pid 9324, daemon clean and idle 121 s)
+16:13:23 jetsam: killed calaccessd (pid 10148, daemon clean and idle 30 s)
+16:13:25 jetsam: killed contactsd (pid 9499, daemon clean and idle 121 s)
+16:13:27 jetsam: killed mobiletimerd (pid 9527, daemon clean and idle 121 s)
+16:13:29 jetsam: killed liveactivitiesd (pid 9598, daemon clean and idle 121 s)
+16:13:31 jetsam: killed profiled (pid 9666, daemon clean and idle 121 s)
+16:13:31 jetsam: killed com.apple.MapKit.SnapshotService (pid 10158, daemon clean and idle 30 s)
+16:13:43 jetsam: killed linkd (pid 9414, daemon clean and idle 121 s)
+16:13:45 jetsam: killed tccd (pid 9211, daemon clean and idle 61 s)
+16:13:52 jetsam: killed usernotificationsd (pid 10165, daemon clean and idle 60 s)
+16:17:09 jetsam: killed BatteriesAvocadoWidgetExtension (pid 10935, extension suspended 11 s)
+16:18:11 jetsam: killed GeneralMapsWidget (pid 11106, extension suspended 11 s)
+16:18:13 jetsam: killed NewsToday2 (pid 11092, extension suspended 11 s)
