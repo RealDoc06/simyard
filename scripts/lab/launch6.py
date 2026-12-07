@@ -14,6 +14,10 @@
 # by then; a SIGUSR1 before it ends the process).
 # READER=0: nobody reads frames (no deadline stamped, the ring is not read). LAUNCHER=x86sim: `x86sim launch`
 # (no screen read by the command) instead of `simyard launch`. WINDOW=S: every launch is watched for S seconds.
+# AXOFF=alt: before odd runs (1, 3, ...) the phone's ApplicationAccessibilityEnabled is written off without the change
+# notification, as PR #31 does after a launch; even runs start with it on, as the previous launch's screen read left it.
+# Either way the app's mapped accessibility bundles are counted every 20 ms ("axb": (s, count) at each change).
+# "ring": simfb's counters over the watch (presents from backboardd, copies into the ring, superseded).
 # One JSON line per launch to stdout, then LAUNCH6DONE. Reads only; the phone stays as it was apart from the launches.
 import ctypes, glob, json, mmap, os, re, struct, subprocess, sys, time
 runs, phone, bundles = int(sys.argv[1]), sys.argv[2], sys.argv[3].split(",")
@@ -127,6 +131,9 @@ for r in range(runs):
     for bundle in bundles:
         exe = EXE[bundle]
         subprocess.run([sy, "terminate", "--phone", phone, "--bundle", bundle], env=env, capture_output=True)
+        ax_off = os.environ.get("AXOFF") == "alt" and r % 2 == 0
+        if ax_off:
+            subprocess.run(["node", H("~/wt/xb.mjs"), "x86sim", "--phone", phone, "spawn", "defaults", "write", "com.apple.Accessibility", "ApplicationAccessibilityEnabled", "-bool", "false"], env=env, capture_output=True)
         time.sleep(15)
         pids = phone_pids()
         keyp = {}
@@ -144,9 +151,11 @@ for r in range(runs):
                 raws[n] = f"{PROF}/raw-{n}-{bundle}-{r + 1}.txt"
                 prof_req(p, f"start 1000 60 {raws[n]}\n")
             time.sleep(0.5)
+        rs0 = struct.unpack_from("<4Q", mm, 192)
         t0 = time.monotonic(); b0 = boot(); w0 = time.time() - 1
         cmd = [sy, "launch", "--phone", phone, "--bundle", bundle] if LAUNCHER == "simyard" else ["node", H("~/wt/xb.mjs"), "x86sim", "--phone", phone, "launch", bundle]
         pr = subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        axb, nxt_ax = [], 0.0
         ret = None; nxt_cpu = 0.25; nxt_new = 0.0; nxt_mt = 0.0; sched_ff = None
         while True:
             now = time.monotonic(); t = now - t0
@@ -174,6 +183,10 @@ for r in range(runs):
                 nxt_mt = t + 0.01
                 s = rd(f"/proc/{app}/task/{app}/stat"); w = rd(f"/proc/{app}/task/{app}/wchan")
                 if s: mt.append((round(t, 3), s[s.rindex(b")") + 2:s.rindex(b")") + 3].decode(), (w or b"").decode()))
+            if app is not None and t >= nxt_ax:
+                nxt_ax = t + 0.02
+                n_ax = (rd(f"/proc/{app}/maps") or b"").count(b"AccessibilityBundles")
+                if not axb or axb[-1][1] != n_ax: axb.append((round(t, 3), n_ax))
             if want_prof and t >= nxt_sig:  # only after dyld_sim: its translator's SIGUSR1 handler is in place
                 nxt_sig = t + 0.01
                 rl = ready_log(exe, w0)
@@ -189,6 +202,7 @@ for r in range(runs):
             if ret is None and pr.poll() is not None: ret = t
             if t > 120 or (WINDOW and t > WINDOW and ret is not None) or (not WINDOW and ret is not None and t > ret + 4 and frames and t > frames[-1][0] + 4): break
             time.sleep(0.002)
+        ring_d = dict(zip(("submits", "superseded", "watchdog", "copied"), (b - a for a, b in zip(rs0, struct.unpack_from("<4Q", mm, 192)))))
         out = pr.communicate()[0].decode("utf-8", "replace")
         if pend and os.path.exists(pend): os.unlink(pend)
         if PROF:
@@ -227,7 +241,7 @@ for r in range(runs):
                           "first_app_frame": first_app, "frames": len(frames), "frame_times": [(round(f[0], 3), round(diff(f[1], final), 1), round(diff(f[1], frames[i - 1][1]), 1) if i else None) for i, f in enumerate(frames)], "app_pid": app, "app_seen": seen,
                           "app_start": round(s[3] - b0, 3) if s else None, "out_ok": "error" not in out.lower(),
                           "cpu_to_first_frame": delta(first_app), "cpu_to_end": delta(None), "cpu_to_return": delta(ret),
-                          "mode": {"reader": READER, "launcher": LAUNCHER, "window": WINDOW},
+                          "ring": ring_d, "ax_off": ax_off, "axb": axb, "mode": {"reader": READER, "launcher": LAUNCHER, "window": WINDOW},
                           "sched": {n: [round(b - a, 2) for a, b in zip(sched0.get(n) or (0, 0), v)] for n, v in sched1.items() if v},
                           "main_thread": mt, "timeline": timeline, "logs": logs, "prof": raws, "prof_diag": diag[-4:], "out": out[-300:]}), flush=True)
 print("LAUNCH6DONE", flush=True)
