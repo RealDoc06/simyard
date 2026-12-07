@@ -1,0 +1,32 @@
+10:14:47 jetsam: killed GeneralMapsWidget (pid 8171, extension suspended 11 s)
+10:15:01 jetsam: killed tccd (pid 7910, daemon clean and idle 30 s)
+10:15:03 jetsam: killed containermanagerd_system (pid 8246, daemon clean and idle 30 s)
+10:15:07 jetsam: killed trustd (pid 8271, daemon clean and idle 30 s)
+10:15:07 jetsam: killed navd (pid 8275, daemon clean and idle 30 s)
+10:15:07 jetsam: killed usernotificationsd (pid 8323, daemon clean and idle 30 s)
+10:15:09 jetsam: killed calaccessd (pid 8301, daemon clean and idle 30 s)
+10:15:17 jetsam: killed com.apple.MapKit.SnapshotService (pid 8312, daemon clean and idle 30 s)
+10:15:25 jetsam: killed assetsd (pid 7871, daemon clean and idle 121 s)
+10:15:33 jetsam: killed containermanagerd (pid 8244, daemon clean and idle 60 s)
+10:16:37 jetsam: killed biomed (pid 8013, daemon clean and idle 122 s)
+10:16:53 jetsam: killed geod (pid 8192, daemon clean and idle 120 s)
+10:17:32 jetsam: geod came back 37 s after its kill; grace now x8
+10:17:54 jetsam: killed NewsToday2 (pid 8743, extension suspended 11 s)
+10:18:12 jetsam: killed containermanagerd_system (pid 8856, daemon clean and idle 30 s)
+10:18:20 jetsam: containermanagerd_system came back 7 s after its kill; grace now x2
+10:18:36 jetsam: killed trustd (pid 8874, daemon clean and idle 32 s)
+10:18:38 jetsam: killed BatteriesAvocadoWidgetExtension (pid 9140, extension suspended 21 s)
+10:18:42 jetsam: killed ScreenTimeWidgetExtension (pid 9128, extension suspended 21 s)
+10:18:44 jetsam: killed filecoordinationd (pid 8892, daemon clean and idle 60 s)
+10:18:44 jetsam: killed securityd (pid 9031, daemon clean and idle 30 s)
+10:18:46 jetsam: killed containermanagerd (pid 8811, daemon clean and idle 60 s)
+10:19:12 jetsam: killed ScreenTimeAgent (pid 9167, daemon clean and idle 30 s)
+10:19:16 jetsam: killed cloudd (pid 9056, daemon clean and idle 30 s)
+10:19:28 jetsam: killed containermanagerd_system (pid 9196, daemon clean and idle 60 s)
+10:19:34 jetsam: containermanagerd came back 48 s after its kill; grace now x4
+10:19:36 jetsam: killed tccd (pid 9055, daemon clean and idle 30 s)
+10:19:38 jetsam: containermanagerd_system came back 8 s after its kill; grace now x4
+10:19:40 jetsam: tccd came back 2 s after its kill; grace now x2
+10:19:57 jetsam: killed GeneralMapsWidget (pid 9400, extension suspended 10 s)
+10:23:40 jetsam: killed BatteriesAvocadoWidgetExtension (pid 10363, extension suspended 21 s)
+10:25:04 jetsam: killed GeneralMapsWidget (pid 10614, extension suspended 11 s)
