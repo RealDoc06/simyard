@@ -172,6 +172,14 @@ Doc's instruction on 2026-12-04: finish everything still open.
       unless the services rule is met. homed 0.4 s and assetsd 0.2 s with no restarts, so homed's load
       and assetsd's crash loop on ours are ours to fix. intelligencetasksd crashes in a loop on stock
       too. Seconds are not comparable (native against translated), the pattern is.
+      **Clean measurement (lab, two boots, RAM not tight):** a held phone uses 22 to 26 s of CPU per
+      minute, about 0.4 of a core, Home or Counter in front. No top cause, a long tail: darlingserver
+      2.2, MapKit snapshots 1.9, SpringBoard 1.8, managedappdistributiond 1.7 (a new process every
+      20 s, Apple has one: being looked at), the rest under 1.6 each. homed 0.3, no assetsd crash, no
+      crash reports. So devbox's 127 s, homed at 42 s and the assetsd loop came from devbox being short
+      on RAM, not from the phone. Nothing here reaches the 30% bar. x86Sim's own jetsam kills idle
+      daemons after 30 to 60 s (32 kills in 11 minutes) to save RAM at the cost of restarts: kept,
+      RAM is devbox's limit. Open: managedappdistributiond's reason, then the write-up.
     - **On-demand drawing: measured, not adopted (2026-12-07).** A still screen already costs nothing
       (2 presents in 120 s at Home). Pausing the compositor when nobody reads would save about 11 of
       13.7 s of renderer CPU on a launch, but apps that draw with Metal would step differently when
