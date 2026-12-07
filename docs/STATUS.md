@@ -256,7 +256,14 @@ Doc's instruction on 2026-12-04: finish everything still open.
       but the phone keeps booting and reaches Home; `take` fails although a ready phone follows.
       Healthy erased first boots on the lab take 390 to 839 s (17 boots).
       Done (#60): `take` keeps waiting for such a phone until its own deadline, and its error names the
-      launcher log (TypeScript only). Not ordered: a patch to x86Sim's restart check (upstream list),
+      launcher log (TypeScript only).
+      **Correction, 2026-12-07 late: devbox's (C) cases were our own bug.** The idle watcher (patch
+      0030) froze the phone in the middle of its boot: a booting pool phone counts as free, and a boot
+      slower than 300 s is frozen before Home ("frozen after 300 s without use (606% CPU)" in the
+      watcher's log, twice that evening), so `pool up` timed out and the next command thawed it. On
+      main it needs a boot slower than 5 minutes, which devbox only does when short on RAM. Fix ordered
+      in 0030 on the v0.12.0 branch: a phone is in use from the start of its boot until its first Home
+      frame. Not ordered: a patch to x86Sim's restart check (upstream list),
       and an early retry for (A) until a second stall brings evidence.
     - **Found: our idle watcher keeps a stopped phone "running" for erase, clone and delete** (it
       inherits `A64_DEVICE`), for over 10 minutes after `pool down`. One-line fix, goes into #58.
