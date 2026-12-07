@@ -90,8 +90,8 @@ stop_watcher() {
 }
 # The phones this script holds a lease of (simyard take/release through these two), given back if it stops early
 : > "$out/owned"
-take() { local j; j=$(take "$@") || return; echo "$j"; jq -r .phone <<< "$j" >> "$out/owned"; }
-give() { give "$1" && sed -i "/^$1\$/d" "$out/owned"; }
+take() { local j; j=$(bin/simyard take "$@") || return; echo "$j"; jq -r .phone <<< "$j" >> "$out/owned"; }
+give() { bin/simyard release --phone "$1" && sed -i "/^$1\$/d" "$out/owned"; }
 phone=$(take "$@" --json | jq -er .phone) || { echo "FAIL no phone to take"; exit 1; }
 pool=${phone%-*}
 device=$(x86 aot sim status --json | jq -er --arg p "$phone" '.[] | select(.name == $p) | .path')
