@@ -15,11 +15,11 @@ A pool prices a phone by what it needs and the host cannot drop (private and ker
 instead of its PSS, which counted the runtime's file pages every phone shares and swung from 2.3 to 4.1 GB for the
 same phone. X86SIM_IDLE_PARK=0 turns parking off.
 ---
- tools/launcher/core/src/idle.rs | 123 +++++++++++++++++++---
+ tools/launcher/core/src/idle.rs | 123 +++++++++++++++--
  tools/launcher/core/src/lib.rs  |   2 +
- tools/launcher/core/src/park.rs | 177 ++++++++++++++++++++++++++++++++
- tools/launcher/core/src/pool.rs |  49 ++++++---
- 4 files changed, 322 insertions(+), 29 deletions(-)
+ tools/launcher/core/src/park.rs | 238 ++++++++++++++++++++++++++++++++
+ tools/launcher/core/src/pool.rs |  49 ++++---
+ 4 files changed, 383 insertions(+), 29 deletions(-)
  create mode 100644 tools/launcher/core/src/park.rs
 
 diff --git a/tools/launcher/core/src/idle.rs b/tools/launcher/core/src/idle.rs
@@ -255,10 +255,10 @@ index b6f28d0..1f403de 100644
  pub mod limits;
 diff --git a/tools/launcher/core/src/park.rs b/tools/launcher/core/src/park.rs
 new file mode 100644
-index 0000000..fc4388d
+index 0000000..f455e72
 --- /dev/null
 +++ b/tools/launcher/core/src/park.rs
-@@ -0,0 +1,177 @@
+@@ -0,0 +1,238 @@
 +//! A frozen phone's memory may go to swap ("parked"), and is read back before the phone thaws.
 +//!
 +//! A phone that runs never swaps to a disk (limits::device_swap: its processes would stall on every page). A frozen
@@ -266,7 +266,9 @@ index 0000000..fc4388d
 +//! [`park`] moves it, as long as the host keeps SWAP_FLOOR of free swap. Measured on a 10 GB host: a parked phone
 +//! holds 0.4 to 0.5 GB instead of 3.4 to 4.4 GB, moved out in 7 s.
 +//!
-+//! Before the thaw every page in swap is read back ([`unpark`]) through /proc/PID/mem, by several readers, and swap
++//! Before the thaw every page in swap is read back ([`unpark`]) through /proc/PID/mem, by several readers, and so are
++//! the shared memory files its processes hold open (memfd, /dev/shm: mtlvk's GPU memory, Darling's memory entries),
++//! whose pages in swap no page table shows (measured: 0.4 to 0.5 GB of a parked phone, missed without them). Then swap
 +//! is forbidden again: a phone thawed with its memory still in swap would fault it in page by page under its
 +//! watchdogs. Measured: 2.1 to 3.0 GB read back and the first screen read answered in 10 to 16 s. With nothing in
 +//! swap this costs one small file read.
@@ -280,7 +282,8 @@ index 0000000..fc4388d
 +//! X86SIM_IDLE_PARK=0 keeps frozen phones in memory (no swap use at all).
 +
 +use std::fs::File;
-+use std::os::unix::fs::FileExt;
++use std::os::fd::AsRawFd;
++use std::os::unix::fs::{FileExt, MetadataExt};
 +use std::path::Path;
 +use std::time::{Duration, Instant};
 +
@@ -410,6 +413,59 @@ index 0000000..fc4388d
 +    read
 +}
 +
++/// The memfd and /dev/shm files the processes hold open, each once. A page of shared memory in swap is no swap entry in
++/// a page table (`read_back` does not see it), but the file's own.
++fn shared_files(pids: &[u32]) -> Vec<File> {
++    let mut seen = std::collections::HashSet::new();
++    let mut files = vec![];
++    for pid in pids {
++        let Ok(fds) = std::fs::read_dir(format!("/proc/{pid}/fd")) else { continue };
++        for fd in fds.flatten() {
++            let Ok(to) = std::fs::read_link(fd.path()) else { continue };
++            let to = to.to_string_lossy();
++            if !(to.starts_with("/memfd:") || to.starts_with("/dev/shm/")) {
++                continue;
++            }
++            // (opened anew: its offset is not the process's)
++            let Ok(f) = File::open(fd.path()) else { continue };
++            if f.metadata().is_ok_and(|m| seen.insert((m.dev(), m.ino()))) {
++                files.push(f);
++            }
++        }
++    }
++    files
++}
++
++/// A file's data back from swap, its holes left alone (reading one would fill it); the bytes read
++fn read_file(f: &File, buf: &mut [u8], until: Instant) -> u64 {
++    let fd = f.as_raw_fd();
++    let (mut off, mut read) = (0, 0u64);
++    loop {
++        // SAFETY: an open descriptor (-1, ENXIO: no data after `off`)
++        let start = unsafe { libc::lseek(fd, off, libc::SEEK_DATA) };
++        // SAFETY: as above
++        let end = if start < 0 { start } else { unsafe { libc::lseek(fd, start, libc::SEEK_HOLE) } };
++        if end <= start {
++            return read;
++        }
++        let mut at = start as u64;
++        while at < end as u64 {
++            let want = ((end as u64 - at) as usize).min(buf.len());
++            match f.read_at(&mut buf[..want], at) {
++                Ok(k) if k > 0 => {
++                    at += k as u64;
++                    read += k as u64;
++                }
++                _ => return read,
++            }
++            if Instant::now() >= until {
++                return read;
++            }
++        }
++        off = end;
++    }
++}
++
 +/// Reads a frozen scope's memory back from swap and forbids swap again (the phone is about to run); the bytes read
 +pub fn unpark(scope: &Path) -> u64 {
 +    let read = if parked(scope) == 0 {
@@ -417,7 +473,8 @@ index 0000000..fc4388d
 +    } else {
 +        let pids: Vec<u32> = std::fs::read_to_string(scope.join("cgroup.procs")).unwrap_or_default().lines().filter_map(|l| l.parse().ok()).collect();
 +        let until = Instant::now() + UNPARK_MAX;
-+        let next = std::sync::atomic::AtomicUsize::new(0);
++        let files = shared_files(&pids);
++        let (next, next_file) = (std::sync::atomic::AtomicUsize::new(0), std::sync::atomic::AtomicUsize::new(0));
 +        std::thread::scope(|sc| {
 +            let readers: Vec<_> = (0..READERS)
 +                .map(|_| {
@@ -425,6 +482,10 @@ index 0000000..fc4388d
 +                        let mut read = 0;
 +                        while let Some(pid) = pids.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
 +                            read += read_back(*pid, until);
++                        }
++                        let mut buf = vec![0u8; 1 << 20];
++                        while let Some(f) = files.get(next_file.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
++                            read += read_file(f, &mut buf, until);
 +                        }
 +                        read
 +                    })
