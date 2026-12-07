@@ -1,0 +1,73 @@
+Subject: [PATCH] repath: a clone of a template that kept running after its first boot
+
+A pool template that was booted more than once, or stayed up after its home screen, could not be cloned:
+- Photos.sqlite gets a full-text index on Core Data's tokenizer. repath read every table through the host's
+  sqlite, which has no such module ("no such tokenizer: _CoreDataTokenizer"). Virtual tables are skipped (their
+  rows live in shadow tables, which are ordinary tables), and so are tables without a rowid.
+- chronod archives each widget's timeline entries with the device's path inside, in a format repath cannot
+  rewrite ("still have the template's paths"). They are deleted like the other caches; chronod asks the widget
+  for them again, as it does in a clone of a template stopped before any were written.
+
+---
+ tools/launcher/core/src/repath.rs | 33 ++++++++++++++++++++++++++++++---
+ 1 file changed, 30 insertions(+), 3 deletions(-)
+
+diff --git a/tools/launcher/core/src/repath.rs b/tools/launcher/core/src/repath.rs
+index 2284714..a77b75a 100644
+--- a/tools/launcher/core/src/repath.rs
++++ b/tools/launcher/core/src/repath.rs
+@@ -56,10 +56,18 @@ impl Repath {
+     fn sqlite(&self, db: &Path) -> Result<usize> {
+         use rusqlite::types::Value as Sql;
+         let mut c = rusqlite::Connection::open(db)?;
+-        let tables: Vec<String> = c.prepare("select name from sqlite_master where type='table'")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
++        // not virtual tables: reading one needs its module, and the host's sqlite has none of Apple's (Photos.sqlite's
++        // full-text index uses Core Data's tokenizer: "no such tokenizer: _CoreDataTokenizer"). Their rows are in
++        // their shadow tables, which are ordinary tables and are rewritten like the rest.
++        let tables: Vec<String> = c.prepare("select name from sqlite_master where type='table' and sql not like 'create virtual table%'")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
+         let tx = c.transaction()?;
+         let mut n = 0;
+         for t in &tables {
++            // a WITHOUT ROWID table (FTS5's _idx and _config shadow tables) has no rowid to address a cell by: left
++            // as it is, and a path still in the file afterwards is reported like any other
++            if tx.prepare(&format!("select rowid from \"{t}\" limit 0")).is_err() {
++                continue;
++            }
+             let cols: Vec<String> = tx.prepare(&format!("pragma table_info(\"{t}\")"))?.query_map([], |r| r.get(1))?.collect::<Result<_, _>>()?;
+             for col in &cols {
+                 let rows: Vec<(i64, Sql)> = tx.prepare(&format!("select rowid, \"{col}\" from \"{t}\""))?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
+@@ -151,8 +159,10 @@ pub fn repath(dev: &Path, base: &Path, force: bool, log: &mut dyn Write) -> Resu
+             writeln!(log, "  deleted {} (past os_log entries)", rel(p))?;
+             continue;
+         }
+-        // the search knowledge updater's embedding cache (simyard runs spotlightknowledged.updater, see jobs.rs)
+-        let cache = ["/index.spotlightV2/", "/CoreSpotlight/Priority/", "/com.apple.e5rt.e5bundlecache/", "/SpotlightKnowledgeEvents/index.V2/embedding_cache/"].iter().filter_map(|k| name.find(k).map(|i| PathBuf::from(&name[..i + k.len() - 1]))).next_back();
++        // the search knowledge updater's embedding cache (simyard runs spotlightknowledged.updater, see jobs.rs);
++        // a widget's timelines (chronod's archive of its entries, not text: it asks the widget for them again, as
++        // in a clone of a template that was stopped before any were written)
++        let cache = ["/index.spotlightV2/", "/CoreSpotlight/Priority/", "/com.apple.e5rt.e5bundlecache/", "/SpotlightKnowledgeEvents/index.V2/embedding_cache/", "/SystemData/com.apple.chrono/timelines/"].iter().filter_map(|k| name.find(k).map(|i| PathBuf::from(&name[..i + k.len() - 1]))).next_back();
+         if let Some(cut) = cache {
+             let _ = std::fs::remove_dir_all(&cut);
+             writeln!(log, "  deleted {}/ (cache)", rel(&cut))?;
+@@ -243,4 +253,21 @@ mod tests {
+         assert_eq!(inner, Value::Array(vec!["/V/a/dev-2/x".into()]));
+         assert_eq!(replace(b"a/V/a/dev/b/V/a/dev/", b"/V/a/dev/", b"/N/"), b"a/N/b/N/");
+     }
++
++    #[test]
++    fn rewrites_a_database_with_a_virtual_table_of_an_unknown_module_and_a_table_without_rowid() {
++        let db = std::env::temp_dir().join(format!("x86sim-repath-{}.sqlite", std::process::id()));
++        let _ = std::fs::remove_file(&db);
++        {
++            let c = rusqlite::Connection::open(&db).unwrap();
++            c.execute_batch("create table t(p text); insert into t values('/V/a/dev/x'); create table w(k primary key, v) without rowid; insert into w values('k', 'v'); pragma writable_schema=on; insert into sqlite_master(type, name, tbl_name, rootpage, sql) values('table', 'v', 'v', 0, 'CREATE VIRTUAL TABLE v USING nosuchmodule(p)'); pragma writable_schema=off;").unwrap();
++        }
++        let r = Repath { old: "/V/a/dev/".into(), new: "/V/a/dev-2/".into() };
++        assert_eq!(r.sqlite(&db).unwrap(), 1);
++        let c = rusqlite::Connection::open(&db).unwrap();
++        assert_eq!(c.query_row("select p from t", [], |r| r.get::<_, String>(0)).unwrap(), "/V/a/dev-2/x");
++        assert_eq!(c.query_row("select count(*) from sqlite_master where name='v'", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
++        drop(c);
++        let _ = std::fs::remove_file(&db);
++    }
+ }

@@ -188,9 +188,11 @@ The recording still fails on length: the zoom runs at this CPU's speed. The capt
    app draws its first frame inside the 13-frame zoom; here that takes over a second of CPU. Faster first frames
    (translation and drawing speed) would close it, not a service change. A phone's very first cold launch can
    still miss the wait while splashboardd starts; Apple's job is on demand too, so it is not started at boot.
-   Separately, an accessibility query while Settings is suspended can kill Settings with SIGPIPE: x86Sim's
-   `host/simax/simax.m` writes to a socket the host already closed. Setting `SO_NOSIGPIPE` there would fix it
-   upstream.
+   Separately, an accessibility query while Settings was suspended or in the background could kill Settings with
+   SIGPIPE: x86Sim's `host/simax/simax.m` answered on a socket the host had already closed. Fixed by patch 0060
+   (`SO_NOSIGPIPE` on the reader's connection, written to go upstream). Lab, 2026-12-06: a request left in Settings'
+   socket by a client that closed at once, then Settings brought back; stock killed it 3 of 3 times (last exit
+   SIGPIPE), patched it kept its pid 20 of 20 times (12 suspended, 8 in the background).
 
 Also found:
 
