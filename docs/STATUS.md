@@ -272,7 +272,13 @@ Doc's instruction on 2026-12-04: finish everything still open.
       Final pass pushed (a35c68b): the delete finds phones by folder id only, refuses on an unreadable
       state file and takes each member's lifecycle lock first; x86Sim's `clone` and the boot's copy ask
       the gate; the rest is under "Known limits" in SERVICES.md. Lab: `x86sim clone` of a stale member
-      refuses, `pool rm` refuses while a member's lock is held. Waiting for the devbox SSD number. Five clean pairs on the lab, option
+      refuses, `pool rm` refuses while a member's lock is held. Waiting for the devbox SSD number.
+      **Decided 2026-12-07: closed, not adopted.** devbox (SSD), 5 alternating pairs, skip confirmed
+      active: take from a stopped pool 110 s against 113 s (3%), first install 95 s against 99 s (4%),
+      second install 17 s against 19 s. Under the 20% bar on both. It pays on a slow disk (lab: 78
+      against 128 s) and not on an SSD, and it would carry a gate, a marker, a new command and limits
+      that stayed open after six review rounds. Branch parked at a35c68b; the write-up goes into
+      `docs/BENCHMARKS.md` as a docs PR. The test pool is removed, no marker is left on devbox. Five clean pairs on the lab, option
       on against off, medians: take from a stopped pool 78 s against 128 s (shorter in 4 of 5), first
       install 56 s against 102 s, second install 10 s against 47 s.
     - First install after a boot, what is left with #35: 21 to 52 s. installd reads the Info.plist of every
@@ -383,6 +389,10 @@ Doc's instruction on 2026-12-04: finish everything still open.
       black card too (72 frames) with the same resource error, so that part is not a difference and is
       closed. Apple's Settings shows its white launch image. Left: Settings' first launch on ours, 5
       recorded fresh boots on devbox (queued).
+      New, found on devbox 2026-12-07: the first recording after a fresh boot shows only the boot logo
+      for its whole length (simyard's `record` and x86Sim's own recorder), while screenshots are live;
+      a second recording is right. With the fidelity agent: cause and fix at the cause, 5 fresh boots
+      as proof. Until then, record twice after a fresh boot.
       Item 2 (clock): Apple's clock spans x 170 to 265 px, ours 173 to 268. The display mask is not the
       cause: no phone process ever asks simfb for it. Capabilities match Apple's except always-on-time,
       which changes nothing. The island's position and the clock's width match; only the status bar's
