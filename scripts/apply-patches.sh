@@ -138,6 +138,13 @@ build_shim() {
             -framework QuartzCore -framework UIKit -framework WebKit -o "$out" simax.m simax_engines.m simax_unity.m \
             simax_pixels.m simax_actions.m simax_controls.m simax_lists.m) >&2 || return 1
         echo host/simax/arm64/libsimax.dylib ;;
+    openurl)
+        # compiled and linked apart: with -g, clang's one-step link runs dsymutil, which the toolchain lacks
+        (cd "$src" && "${shim_cc[@]}" -c -O1 -g -Wall -Wno-deprecated-declarations -Wno-unused-command-line-argument -fobjc-arc \
+            -o "$out.o" openurl.m &&
+            "${shim_cc[@]}" -fobjc-arc -framework Foundation -Wl,-sectcreate,__TEXT,__entitlements,openurl.entitlements \
+            -o "$out" "$out.o") >&2 || return 1
+        echo host/openurl/arm64/openurl ;;
     *)
         echo "No Linux build of host/$name: add its flags from x86Sim's build/mac-build-arm64-shims.sh" >&2
         return 1 ;;
