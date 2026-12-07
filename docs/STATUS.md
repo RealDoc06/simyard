@@ -157,7 +157,7 @@ Doc's instruction on 2026-12-04: finish everything still open.
       in use at once is devbox's RAM limit either way, so parking buys warm phones, not phones in use.
       Open: takes 3 and 4 were handed out but could not serve a screen read (must be refused or wait),
       the new memory cost may change `pool up` with parking off, crash cases, fidelity after a parked
-      thaw, e2e. Ordered: draft PR, those proofs in that order, then GPT Sol.
+      thaw, e2e. Ordered: draft PR (#51, open), those proofs in that order, then GPT Sol.
     - **Held phone at rest is not cheap (found 2026-12-07, devbox, not yet clean).** One held phone
       used 10 to 127 s of CPU per minute with nobody reading frames. Drawing is small (mtlvk 0 to 3.8 s,
       backboardd 0.3 s, SpringBoard 1.2 to 2.6 s). The rest is background services: homed up to 42 s,
@@ -165,8 +165,13 @@ Doc's instruction on 2026-12-04: finish everything still open.
       Photos migration. Frozen phones are at 0. Ordered from the speed agent on the lab: a clean
       per-process measurement, cause per service (our platform's bug, real work, or wrong
       memory-pressure signal), proposals. Bar: a fix is ordered at 30% of the held phone's CPU at rest,
-      or for any crash loop. Apple's side: `rest-cpu` scenario for the macOS reference runner (branch
-      `ci/rest-cpu-reference`), first run started 2026-12-07.
+      or for any crash loop.
+      **Apple's side (reference run 2026-12-07, `rest-cpu` scenario, #52, M1 runner, native):** a stock
+      phone at rest is not near 0 either: 69 s of CPU per minute at Home, 93 s with Settings in front.
+      diagnosticd 26 to 28 s and apsd 16 s, steady, so those are real work on Apple's side and stay
+      unless the services rule is met. homed 0.4 s and assetsd 0.2 s with no restarts, so homed's load
+      and assetsd's crash loop on ours are ours to fix. intelligencetasksd crashes in a loop on stock
+      too. Seconds are not comparable (native against translated), the pattern is.
     - **On-demand drawing: measured, not adopted (2026-12-07).** A still screen already costs nothing
       (2 presents in 120 s at Home). Pausing the compositor when nobody reads would save about 11 of
       13.7 s of renderer CPU on a launch, but apps that draw with Metal would step differently when
