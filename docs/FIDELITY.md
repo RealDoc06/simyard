@@ -188,6 +188,10 @@ The recording still fails on length: the zoom runs at this CPU's speed. The capt
    app draws its first frame inside the 13-frame zoom; here that takes over a second of CPU. Faster first frames
    (translation and drawing speed) would close it, not a service change. A phone's very first cold launch can
    still miss the wait while splashboardd starts; Apple's job is on demand too, so it is not started at boot.
+   Contacts' first cold launch is not a difference: Apple's own shows a black card too, 72 frames at 30 fps, and its
+   SpringBoard logs the same `errSecCSBadResource` on a nib in Contacts' launch storyboard, then "bad launch image"
+   (`fidelity-reference` with `scenario: first-launch`, run 47724085283). Apple's Settings shows its white launch
+   image on its first cold launch, with no black frame.
    Separately, an accessibility query while Settings was suspended or in the background could kill Settings with
    SIGPIPE: x86Sim's `host/simax/simax.m` answered on a socket the host had already closed. Fixed by patch 0060
    (`SO_NOSIGPIPE` on the reader's connection, written to go upstream). Lab, 2026-12-06: a request left in Settings'
