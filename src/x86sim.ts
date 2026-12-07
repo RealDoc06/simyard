@@ -38,10 +38,15 @@ export const patchScript = fileURLToPath(
 	new URL("../scripts/apply-patches.sh", import.meta.url),
 );
 
-export function overlayPatchesInstalled() {
+// The patch set `apply-patches.sh status` reports: "ok" (installed), "shims-skipped" (the shim patches skipped for
+// want of the iOS toolchain; see that script) or "stale" (absent or out of date).
+export function patchState() {
 	return promisify(execFile)(patchScript, ["status"]).then(
-		() => true,
-		() => false,
+		() => "ok" as const,
+		(error: { stdout?: string }) =>
+			/^shims \(.*\): skipped$/m.test(error.stdout ?? "")
+				? ("shims-skipped" as const)
+				: ("stale" as const),
 	);
 }
 

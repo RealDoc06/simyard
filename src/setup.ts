@@ -38,8 +38,8 @@ import {
 	data,
 	home,
 	installedRuntimes,
-	overlayPatchesInstalled,
 	patchScript,
+	patchState,
 	payloadReady,
 } from "./x86sim.ts";
 
@@ -456,14 +456,21 @@ export async function checks(): Promise<Check[]> {
 	);
 	if (!appImage) return list;
 
-	const patches = await overlayPatchesInstalled();
+	const patches = await patchState();
 	list.push({
 		step: "patches",
-		state: patches ? "ok" : "warn",
-		detail: patches
-			? "launcher patches match this checkout"
-			: "optional launcher patches absent or out of date",
-		fix: patches ? "" : "simyard setup patches",
+		state: patches === "ok" ? "ok" : "warn",
+		detail: {
+			ok: "launcher patches match this checkout",
+			"shims-skipped":
+				"patches to x86Sim's in-phone libraries skipped: they need the iOS toolchain",
+			stale: "optional launcher patches absent or out of date",
+		}[patches],
+		fix: {
+			ok: "",
+			"shims-skipped": "simyard setup xcode, then simyard setup patches",
+			stale: "simyard setup patches",
+		}[patches],
 	});
 
 	const shared = await phonesShareBlocks();

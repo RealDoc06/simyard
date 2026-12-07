@@ -1,0 +1,24 @@
+Subject: [PATCH] simax: a reader answering after the host closed its end gets EPIPE, not SIGPIPE
+
+---
+ host/simax/simax.m | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/host/simax/simax.m b/host/simax/simax.m
+index 560311c..de9e01e 100644
+--- a/host/simax/simax.m
++++ b/host/simax/simax.m
+@@ -1937,6 +1937,11 @@ static void* listen_thread(void* arg) {
+ 		// connection crashed apps when it exited (arm64jit's pthread_exit thunk, Preferences under the translator)
+ 		struct timeval tv = { 30, 0 };
+ 		setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
++		// a process RunningBoard suspended answers when it runs again, after the host gave up and closed its end
++		// (ax.rs ask_fg leaves such requests to finish on their own): the answer's write must fail with EPIPE, not end
++		// the app with SIGPIPE (Settings did, under a screen read while it was suspended)
++		int one = 1;
++		setsockopt(c, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
+ 		@autoreleasepool { serve(c); }
+ 	}
+ 	return NULL;
+-- 
+2.47.3

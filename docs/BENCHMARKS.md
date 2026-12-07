@@ -658,6 +658,29 @@ Where the rest of a boot goes on this VM (0.5 s samples of every process of the 
   the two daemons sampled, or a boot on an extracted runtime on the same VM. devbox measured 52 to 190 s for the
   same take with an extracted runtime on an SSD.
 
+### Launch: dyld's image lookup in the translator (measured, not adopted)
+
+PR #30 made the translator run dyld_sim's image lookup (`findImageMappedAt`, the loop over every loaded image)
+as one native walk for iOS 27.3 beta 2 (24C5049d) only, under a new code key. Rule set before the rerun: keep it
+only if the median from the launch command to the first app frame is at least 10% shorter over all 12 pairs and
+over the warm pairs. A pair is cold when it is the first after the boot or after x86Sim's cache upkeep.
+
+2026-12-06, lab VM, `~/sy/b`, one quiet window (16:20 to 16:28), load 3.3 to 8.3, disk pressure 0.2 to 32%. 12
+pairs of cold launches of Counter, the side going first alternating, both translation images pinned and checked
+per run (the translator log loaded the pinned header's block count in all 24 runs: stock 5,239,948, fixed
+5,337,300).
+
+| | Stock (s) | Fixed (s) | Shorter |
+| --- | ---: | ---: | ---: |
+| Median over the 11 warm pairs | 6.17 | 5.65 | 8.4% |
+| Median over all 12 pairs | 6.18 | 5.66 | 8.5% |
+
+Pair 1 (cold) caught only two frames on the stock side, so its first app frame is not known; its launch command
+took 25.75 s, and any value above 6.21 s leaves the median as shown. Below 10% on both, so it was not adopted. Its
+cost would have been: `simyard setup patches` 861 s with the translator build against 341 s for the launcher
+alone, and a retranslation of the runtime under the new key (351 s at load 9 to 11, a second 1.57 GB image beside
+the old one until x86Sim's upkeep removes it), for one runtime build.
+
 ### First install after a boot
 
 Same VM and home. installd logs "Reboot detected" when it starts and its own timing for every install
@@ -777,6 +800,40 @@ The cause is not established. Bytes added on ext4 are the host file system's, wh
 first ext4 run also overlapped the write-back of a 2.1 GB copy, hence the second. A phone already booted once is
 not covered here.
 
+### A template that holds Apple's assets (measured, not adopted)
+
+2026-12-06, lab VM, home `~/sy/c` on XFS, iPhone 17 Pro, iOS 27.3 beta 2. The idea: if the pool's template held the
+assets iOS downloads by itself, every reflink clone would share them instead of downloading its own 0.7 to 0.9 GB.
+Most of that is one asset, `UAF_Siri_Understanding`, 717 MB in six folders.
+
+| Try | Template's assets | Its clone, at its home screen |
+|---|---:|---|
+| Template waits at its home screen, up to 45 min, until the downloads stop changing (patch 0051 v1) | 262 MB | downloaded the 717 MB itself |
+| Template stopped, booted a second time, waits up to 20 min for the Siri asset (patch 0051 v2) | 126 MB, Siri 1 MB | no download in 20 min: 129 MB, Siri 2 MB |
+| Pool made from a phone that already held the asset (`pool up --from`, by hand) | 957 MB, Siri 717 MB | no download in 20 min, same 957 MB |
+
+When the download comes, as seen in the asset folders' times (job logs never name the asset):
+
+- MobileAsset fetches the asset's catalog early in a phone's first boot, before the home screen (18:18 in the second
+  try's template). A clone gets the template's catalogs renamed `.xml.purged` and fetches them again about 3 min after
+  its home screen.
+- A 41-byte placeholder folder for the asset comes next.
+- The other five folders came 34 to 69 min after that placeholder, in the one run that went long enough (placeholder
+  14:38, one folder 15:12, four at 15:46 to 15:47).
+
+So the download looks deferred by a timer, half an hour to an hour after the placeholder, not tied to a boot or a home
+screen. That is a reading of file times, not proven: the os_log store would name the daemon (likely `dasd` running a
+MobileAsset activity) but was not read.
+
+Release keeps the assets: `release` resets apps, not `private/var/MobileAsset`; only an erase or a fresh clone starts
+without them.
+
+Proven but not built: a pool made from a phone that holds the asset (last row). Not built because the asset comes
+half an hour to an hour after a phone first runs, and a free phone is paused while idle, so most phones in agent use never
+download it. A template that holds it would cost every new pool an hour of waiting, or a pool rebuild, to save what
+only long-held phones pay. Parked branches: `perf/template-holds-assets` (571af59, first try) and
+`perf/template-second-boot-assets` (1b178e1, second try).
+
 ### Why not fuse-overlayfs
 
 Patch 0003's copy-on-write phone was booted for the first time here. Inside the phone, Darwin's `statfs` says:
@@ -803,6 +860,29 @@ Not tested to the end: a full host disk under a sparse XFS image. With the host 
 freed, with no kernel error and the phone still at its home screen. The lab's disk was saturated by other work
 (I/O pressure above 90%), so this shows no clean failure and no clean success. Reserve the image with
 `fallocate` to stay clear of the question.
+
+### Why not the kernel's overlayfs (measured, not adopted)
+
+2026-12-07, lab VM, Linux 6.12 (Debian 13), ext4. The kernel's own overlayfs is not FUSE, and Debian's kernel lets a
+user mount it without sudo inside a user and mount namespace, such as the one x86Sim's Darling holder
+(`darling-userns.sh`) already makes. A test mount there works. x86Sim has no overlay pools of its own: the overlay pool
+was simyard's patch 0003, on fuse-overlayfs.
+
+`scripts/cow-check.py compare` (on the parked branch `perf/pool-cow-by-default`), with its mount changed to
+`mount -t overlay` and run under `unshare -Urm`, does not match a full copy:
+
+| Check | Full copy | Kernel overlay, no privileges |
+|---|---|---|
+| rename of a directory that came from the template (5 checks; 2 more fail because they follow one) | works | `EXDEV` |
+| exchange of two template directories (`RENAME_EXCHANGE`) | works | fails |
+| a hard link from the template, after one name is written | one file | two files |
+| a reader that opened or mapped a file before its first write | sees the write | keeps the template's bytes |
+| `rmdir` of a template directory, then mkdir (without `userxattr`) | works | `EIO` |
+
+The first three need overlayfs's `redirect_dir=on` and `index=on`. The kernel refuses both in a mount without
+privileges (`permission denied`; with `userxattr`, "bad option"), because they rely on `trusted.*` xattrs. A phone
+on it could get errors APFS never gives, whenever iOS or an app moves a directory that came with the template. Darwin's
+`statfs` and a boot were not tried, as the rule stopped at the first failed step.
 
 ## A tap returns 1 s sooner (2026-12-05)
 
@@ -844,3 +924,8 @@ Again on `main` with #21 merged (2026-12-06, patch set `d6746074`, load 1.5 to 5
 tap, x86Sim's status 0.28 to 0.35 s and its tap with the settled screen 1.25 to 1.49 s. On a fresh boot (106 s)
 the tap on Settings' search field returned after 10.4 s with the keyboard up, and `type` wrote "wifi" into the
 focused field in 2.8 s. The cold live suite passed: 61 tests, 349 s.
+
+After the review fixes (the tap waits for its own field, a busy answer counts as none; patch set `43c671e1`): two
+fields in a new contact, tap on the second returned in 2.8 s with it focused and only it took the typed text; on a
+fresh boot (105 s) the tap on Settings' search field returned after 17.2 s with the keyboard up and `type` took
+2.7 s; 5 CLI taps on Counter's button 2.06 to 2.32 s.
