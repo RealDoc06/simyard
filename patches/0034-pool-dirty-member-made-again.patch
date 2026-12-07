@@ -17,7 +17,7 @@ stops one that runs. The pool's state is written only when it changed.
  2 files changed, 260 insertions(+), 44 deletions(-)
 
 diff --git a/tools/launcher/core/src/idle.rs b/tools/launcher/core/src/idle.rs
-index 20469d3..a00bb1f 100644
+index 0b35cbd..7fc1bcb 100644
 --- a/tools/launcher/core/src/idle.rs
 +++ b/tools/launcher/core/src/idle.rs
 @@ -82,6 +82,8 @@ const BUSY_MAX: f64 = 5.0;
@@ -29,7 +29,7 @@ index 20469d3..a00bb1f 100644
  /// The kernel has this long to confirm a freeze or a thaw (a process deep in a system call on a busy host is frozen
  /// only when it comes back)
  const CONFIRM: Duration = Duration::from_secs(5);
-@@ -727,6 +729,8 @@ pub fn watch() -> anyhow::Result<i32> {
+@@ -733,6 +735,8 @@ pub fn watch() -> anyhow::Result<i32> {
      let mut mon = instance::Monitor::default();
      let mut seen: HashMap<String, Seen> = HashMap::new();
      let (mut insts, mut listed, mut empty) = (instance::list(), Instant::now(), 0u32);
@@ -38,7 +38,7 @@ index 20469d3..a00bb1f 100644
      loop {
          if listed.elapsed() > Duration::from_secs(10) {
              (insts, listed) = (instance::list(), Instant::now());
-@@ -747,6 +751,11 @@ pub fn watch() -> anyhow::Result<i32> {
+@@ -753,6 +757,11 @@ pub fn watch() -> anyhow::Result<i32> {
              };
              tick(&mut mon, inst, &scope, seen.entry(inst.id.clone()).or_default(), &after, &say);
          }
@@ -51,7 +51,7 @@ index 20469d3..a00bb1f 100644
          if empty > 60 {
              say("no phone runs: done");
 diff --git a/tools/launcher/core/src/pool.rs b/tools/launcher/core/src/pool.rs
-index ab1eacb..3ef68b8 100644
+index 3d352ba..6adb410 100644
 --- a/tools/launcher/core/src/pool.rs
 +++ b/tools/launcher/core/src/pool.rs
 @@ -97,6 +97,13 @@ pub struct Member {
@@ -82,7 +82,7 @@ index ab1eacb..3ef68b8 100644
      // a free member is the pool's own in the queue, parked: a boot that waits may have its room
      let free: Vec<String> = st.members.values().filter(|m| m.state == "free").map(|m| hold_key(&m.id)).collect();
      let _ = queue::with(|q| {
-@@ -346,9 +357,15 @@ fn ready(s: Option<&instance::Summary>) -> bool {
+@@ -349,9 +360,15 @@ fn ready(s: Option<&instance::Summary>) -> bool {
      s.is_some_and(|s| s.state == "running" && s.home && !s.hung && s.input.as_deref().is_none_or(|i| i == "ready" || i.starts_with("none:")))
  }
  
@@ -100,7 +100,7 @@ index ab1eacb..3ef68b8 100644
      for id in hung {
          let why = format!("SpringBoard does not answer ({})", lv[&id].hung_reason);
          if let Err(e) = spawn_reset(st, &id, "restart", &why) {
-@@ -392,6 +409,8 @@ fn spawn_reset(st: &mut State, id: &str, mode: &str, why: &str) -> Result<()> {
+@@ -395,6 +412,8 @@ fn spawn_reset(st: &mut State, id: &str, mode: &str, why: &str) -> Result<()> {
      }
      let mut child = cmd.spawn().context("starting the reset worker")?;
      m.state = "resetting".into();
@@ -109,7 +109,7 @@ index ab1eacb..3ef68b8 100644
      m.worker = Some(child.id());
      m.worker_start = proc_start(child.id());
      // a long-lived caller (the MCP server, the hub) waits for it, so it leaves no zombie
-@@ -450,17 +469,22 @@ fn reap(st: &mut State) {
+@@ -453,17 +472,22 @@ fn reap(st: &mut State) {
                      end_lease(st, &id, &format!("lease of {} expired", l.holder), None);
                  }
              }
@@ -138,7 +138,7 @@ index ab1eacb..3ef68b8 100644
  /// Keeps the measured cost when there is one now
  fn remeasure(st: &mut State, lv: &BTreeMap<String, instance::Summary>) {
      let m = measure(st, lv);
-@@ -671,6 +695,30 @@ fn wait_gone(dev: &Path, secs: u64) -> Result<()> {
+@@ -674,6 +698,30 @@ fn wait_gone(dev: &Path, secs: u64) -> Result<()> {
      bail!("{}: {} process(es) still run after its stop", dev.display(), crate::devlife::data_procs(dev))
  }
  
@@ -169,7 +169,7 @@ index ab1eacb..3ef68b8 100644
  /// Boots the pool's template once to its home screen and stops it: clones start from a phone that booted
  pub fn prepare_template(tpl: &Instance, log: &mut dyn FnMut(&str)) -> Result<()> {
      if instance::home_marker(&tpl.dir).exists() {
-@@ -780,7 +828,15 @@ pub fn up(pool: &str, n: usize, o: &UpOpts, log: &mut dyn FnMut(&str)) -> Result
+@@ -783,7 +831,15 @@ pub fn up(pool: &str, n: usize, o: &UpOpts, log: &mut dyn FnMut(&str)) -> Result
              log(&format!("{name}: cloned from {} in {:.1} s ({})", tpl.name, t0.elapsed().as_secs_f64(), if reflink { "reflink" } else { "full copy: this file system has no reflinks" }));
          }
          with_state(pool, |st| {
@@ -186,7 +186,7 @@ index ab1eacb..3ef68b8 100644
              Ok(())
          })?;
          if with_watches {
-@@ -1005,7 +1061,7 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
+@@ -1008,7 +1064,7 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
                  cancelled = true;
                  return Ok(None);
              };
@@ -195,7 +195,7 @@ index ab1eacb..3ef68b8 100644
              let watch_ready = |m: &Member| m.watch.as_ref().is_some_and(|w| ready(lv.get(w)));
              let nfree = st.members.values().filter(free).count();
              let id = if nfree <= ahead {
-@@ -1098,6 +1154,12 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
+@@ -1101,6 +1157,12 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
          if let (Some(mut t), Some(id)) = (got.clone(), setup) {
              let left = (until - t0.elapsed().as_secs_f64()).max(0.0) as u64;
              let r = (|| -> Result<Option<String>> {
@@ -208,7 +208,7 @@ index ab1eacb..3ef68b8 100644
                  let w = if o.paired_watch { Some(ensure_watch(pool, &id, &mut |s| tracing::info!(component = "pool", device = %id, "{s}"))?) } else { None };
                  bring_up_as(&id, w.as_deref(), &who, left)?;
                  Ok(w)
-@@ -1117,6 +1179,7 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
+@@ -1120,6 +1182,7 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
                          }
                          if let Some(m) = st.members.get_mut(&id) {
                              m.note.clear();
@@ -216,7 +216,7 @@ index ab1eacb..3ef68b8 100644
                          }
                          Ok(())
                      })?;
-@@ -1225,8 +1288,12 @@ pub fn renew(pool: &str, phone: &str, ttl_s: u64) -> Result<u64> {
+@@ -1228,8 +1291,12 @@ pub fn renew(pool: &str, phone: &str, ttl_s: u64) -> Result<u64> {
  }
  
  /// The reset worker (`x86sim pool _reset`): runs detached, then the member is free again (reap sees the worker gone).
@@ -230,7 +230,7 @@ index ab1eacb..3ef68b8 100644
      opt_in_ksm();
      let inst = instance::find(id).context("device vanished")?;
      let watch = with_state(pool, |st| Ok(st.members.get(id).and_then(|m| m.watch.clone())))?.and_then(|w| instance::find(&w));
-@@ -1257,13 +1324,18 @@ pub fn reset_worker(pool: &str, id: &str, mode: &str, apps_at_take: &[String], w
+@@ -1260,13 +1327,18 @@ pub fn reset_worker(pool: &str, id: &str, mode: &str, apps_at_take: &[String], w
          std::fs::remove_dir_all(&d.dir)?;
          clone_phone(&t, d.id.strip_prefix("device-a64-").unwrap_or(&d.id)).map(|_| ())
      };
@@ -250,7 +250,7 @@ index ab1eacb..3ef68b8 100644
              }
          }
          crate::hid::Hid::new(&d.sock).press_for("home", 100);
-@@ -1331,7 +1403,26 @@ pub fn reset_worker(pool: &str, id: &str, mode: &str, apps_at_take: &[String], w
+@@ -1334,7 +1406,26 @@ pub fn reset_worker(pool: &str, id: &str, mode: &str, apps_at_take: &[String], w
          }
          _ => {}
      }
@@ -278,7 +278,7 @@ index ab1eacb..3ef68b8 100644
  }
  
  // ---- status / down ----
-@@ -1416,7 +1507,8 @@ pub fn status(pool: &str) -> Result<PoolStatus> {
+@@ -1419,7 +1510,8 @@ pub fn status(pool: &str) -> Result<PoolStatus> {
                  phone: s.map(|s| s.name.clone()).unwrap_or_else(|| m.id.clone()),
                  id: m.id.clone(),
                  state: m.state.clone(),
@@ -288,7 +288,7 @@ index ab1eacb..3ef68b8 100644
                  hung: s.is_some_and(|s| s.hung),
                  phase: s.map(|s| s.state.clone()).unwrap_or_else(|| "missing".into()),
                  memory_mb: s.map(|s| s.memory_mb).unwrap_or(0.0),
-@@ -1477,31 +1569,50 @@ pub fn pools() -> Vec<String> {
+@@ -1480,31 +1572,50 @@ pub fn pools() -> Vec<String> {
      v
  }
  
@@ -359,7 +359,7 @@ index ab1eacb..3ef68b8 100644
      if delete {
          let mut ids: Vec<String> = st.members.keys().cloned().collect();
          ids.extend(st.members.values().filter_map(|m| m.watch.clone()));
-@@ -1542,18 +1653,45 @@ pub fn down(pool: &str, delete: bool, force: bool, log: &mut dyn FnMut(&str)) ->
+@@ -1545,18 +1656,45 @@ pub fn down(pool: &str, delete: bool, force: bool, log: &mut dyn FnMut(&str)) ->
                  let _ = std::fs::remove_file(e.path());
              }
          }
@@ -414,7 +414,7 @@ index ab1eacb..3ef68b8 100644
  }
  
  #[cfg(test)]
-@@ -1608,6 +1746,75 @@ mod tests {
+@@ -1611,6 +1749,75 @@ mod tests {
          let _ = std::fs::remove_file(&p);
      }
  
