@@ -1,0 +1,27 @@
+start 04:58:33, load 12.58 io 10.09%
+waiting for:  (04:58:33)
+no other window 05:17:34
+no other window 05:34:04
+no other window 05:53:19
+gap done 06:08:19 (a window was seen: 1), load 0.03 io 1.79%
+simax now 209acbe76c55 (/home/doc/wt/shim/libsimax-0060.dylib)
+take rc=0 179 s, load 23.07 io 47.51%
+phone se841c81-1
+install rc=0
+window start 06:13:48, load 8.88 io 60.84%
+A done 06:19:56, load 1.62 io 0.28%
+
+pool down 06:20:02
+simax now fbde11ec1b10 (/home/doc/wt/shim/libsimax-0062.dylib)
+take rc=0 98 s, load 16.45 io 23.10%
+phone se841c81-1
+install rc=0
+B launches done 06:26:38, load 3.42 io 0.88%
+TAP14DONE 10/10
+B taps done 06:31:28, load 1.66 io 2.18%
+
+pool down 06:31:34
+simax now 59cfbc08b39b (/home/doc/wt/shim/libsimax-shipped.dylib)
+window end 06:31:34
+/dev/sda1       118G   60G   54G  53% /
+M14DONE
