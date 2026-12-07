@@ -218,9 +218,19 @@ Doc's instruction on 2026-12-04: finish everything still open.
       with that stated. Standing fidelity
       comparison on main plus 0023: Settings 0.9999, General 1.0000, recording settled 0.999 with 31
       frames of motion against Apple's 13 (known). Home pending a clean boot.
-    - **Boots that never reach Home (open).** 2 of 7 erased first boots on the lab, one on devbox
-      today, each a 15 minute wait for a failure. Not the mount bug. Ordered from the speed agent:
-      where a hung boot stops, what take does today, then a fix or an early retry.
+    - **Boots that never reach Home: three different things (2026-12-07).**
+      (A) A real stall at the very start, seen once (a devbox clone): launchd_sim hands out its first
+      services and nothing ever runs; below iOS (launchd_sim, xpcproxy_sim or darlingserver). No cause
+      yet, no evidence kept. (B) x86Sim's own restart of a first boot on one 3 s CPU sample, without
+      resetting its 900 s deadline: fired on a healthy lab boot, explains one lab failure. Only on
+      first boots, which for simyard are templates. (C) Slow, not stalled: `pool up` gives up at 900 s
+      but the phone keeps booting and reaches Home; `take` fails although a ready phone follows.
+      Healthy erased first boots on the lab take 390 to 839 s (17 boots).
+      Ordered: `take` keeps waiting for such a phone until its own deadline, and its error names the
+      launcher log (TypeScript only). Not ordered: a patch to x86Sim's restart check (upstream list),
+      and an early retry for (A) until a second stall brings evidence.
+    - **Found: our idle watcher keeps a stopped phone "running" for erase, clone and delete** (it
+      inherits `A64_DEVICE`), for over 10 minutes after `pool down`. One-line fix, goes into #58.
     - **Parking (#51): seven proofs pass on e0d92ce, not yet sent to review.** Two bugs found and fixed
       by the proofs (take admission, shared memory read back: first screen after a parked thaw 22 to
       13.5 s). Open by decision: three parked phones leave room for one held phone where park off gives
