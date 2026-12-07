@@ -10,6 +10,10 @@
 #     (X86SIM_A64_PROFILE=1 in the device's translator.conf) of the app, SpringBoard, backboardd and runningboardd.
 # With PROF=DIR: x86Sim's sampler (prof.cpp, as `x86sim profile`) also runs in SpringBoard, backboardd and
 # runningboardd from just before the launch and in the app from when it is first seen, until the end; raw files in DIR.
+# The app's sampler starts only once its translator log says dyld_sim is done (its SIGUSR1 handler is in place
+# by then; a SIGUSR1 before it ends the process).
+# READER=0: nobody reads frames (no deadline stamped, the ring is not read). LAUNCHER=x86sim: `x86sim launch`
+# (no screen read by the command) instead of `simyard launch`. WINDOW=S: every launch is watched for S seconds.
 # One JSON line per launch to stdout, then LAUNCH6DONE. Reads only; the phone stays as it was apart from the launches.
 import ctypes, glob, json, mmap, os, re, struct, subprocess, sys, time
 runs, phone, bundles = int(sys.argv[1]), sys.argv[2], sys.argv[3].split(",")
@@ -86,6 +90,23 @@ def profile_ticks(name):
 
 boot = lambda: time.clock_gettime(time.CLOCK_BOOTTIME)
 PROF = os.environ.get("PROF")
+READER = os.environ.get("READER", "1") != "0"
+LAUNCHER = os.environ.get("LAUNCHER", "simyard")
+WINDOW = float(os.environ.get("WINDOW", "0"))
+def ready_log(exe, since):
+    """the app's translator log once it says dyld_sim is done: (path, Darwin pid) or None"""
+    for f in sorted(glob.glob(f"{LOGS}/{exe}.*.log"), key=os.path.getmtime, reverse=True)[:2]:
+        try:
+            if os.path.getmtime(f) >= since and "dyld_sim prepare done" in open(f, errors="replace").read():
+                return f, f.rsplit(".", 2)[-2]
+        except OSError: pass
+def by_gpid(exe, gpid):
+    """the host pid of the phone's process named exe whose Darwin pid is gpid"""
+    for d in os.listdir("/proc"):
+        if d.isdigit() and (stat(int(d)) or ("",))[0] == exe:
+            st = (rd(f"/proc/{d}/status") or b"").decode()
+            ns = next((l.split()[1:] for l in st.splitlines() if l.startswith("NSpid:")), [])
+            if len(ns) >= 2 and ns[-1] == gpid and b"/sy/b/" in (rd(f"/proc/{d}/environ") or b""): return int(d)
 diag = []  # (host pid, udid, NSpid, debug dir) of each sampler request
 libc = ctypes.CDLL(None, use_errno=True)
 def envvar(pid, k):
@@ -116,21 +137,22 @@ for r in range(runs):
         load = open("/proc/loadavg").read().split()[0]
         sched0 = {n: sched(p) for n, p in keyp.items()}
         cpu = [(0.0, cpu_all(pids))]
-        frames, last_seq, stamped, app, seen, mt, cand, pend, want_prof = [], 0, 0.0, None, None, [], set(), None, False
+        frames, last_seq, stamped, app, seen, mt, cand, pend, want_prof, prof_pid = [], 0, 0.0, None, None, [], set(), None, False, None
         raws = {}
         if PROF:
             for n, p in keyp.items():
                 raws[n] = f"{PROF}/raw-{n}-{bundle}-{r + 1}.txt"
                 prof_req(p, f"start 1000 60 {raws[n]}\n")
             time.sleep(0.5)
-        t0 = time.monotonic(); b0 = boot()
-        pr = subprocess.Popen([sy, "launch", "--phone", phone, "--bundle", bundle], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        t0 = time.monotonic(); b0 = boot(); w0 = time.time() - 1
+        cmd = [sy, "launch", "--phone", phone, "--bundle", bundle] if LAUNCHER == "simyard" else ["node", H("~/wt/xb.mjs"), "x86sim", "--phone", phone, "launch", bundle]
+        pr = subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         ret = None; nxt_cpu = 0.25; nxt_new = 0.0; nxt_mt = 0.0; sched_ff = None
         while True:
             now = time.monotonic(); t = now - t0
-            if now - stamped > 0.5:  # a reader wants frames for 3 s: simfb publishes every change
+            if READER and now - stamped > 0.5:  # a reader wants frames for 3 s: simfb publishes every change
                 mm[48:56] = struct.pack("<Q", time.time_ns() + 3_000_000_000); stamped = now
-            if u64(mm, 32) != last_seq:
+            if READER and u64(mm, 32) != last_seq:
                 f = thumb(mm)
                 if f and f[0] != last_seq: last_seq = f[0]; frames.append((time.monotonic() - t0, f[1]))
             if app is None and t >= nxt_new:
@@ -152,22 +174,25 @@ for r in range(runs):
                 nxt_mt = t + 0.01
                 s = rd(f"/proc/{app}/task/{app}/stat"); w = rd(f"/proc/{app}/task/{app}/wchan")
                 if s: mt.append((round(t, 3), s[s.rindex(b")") + 2:s.rindex(b")") + 3].decode(), (w or b"").decode()))
-            if want_prof and t >= nxt_sig:  # its status (NSpid) can be unreadable while it execs: until it reads
-                nxt_sig = t + 0.02; pend = prof_req(app, f"start 1000 60 {raws[exe]}\n")
-                if pend: want_prof = False; raws[exe + "_req"] = round(t, 3)
-            elif pend and t >= nxt_sig:  # the app takes the request once its translator's request thread runs
+            if want_prof and t >= nxt_sig:  # only after dyld_sim: its translator's SIGUSR1 handler is in place
+                nxt_sig = t + 0.01
+                rl = ready_log(exe, w0)
+                if rl and (hp := by_gpid(exe, rl[1])):
+                    pend = prof_req(hp, f"start 1000 60 {raws[exe]}\n"); want_prof = False; prof_pid = hp
+                    raws[exe + "_req"] = (round(t, 3), hp, app, rl[1]); nxt_sig = t + 0.05
+            elif pend and t >= nxt_sig:  # taken when its request thread runs; asked again once a second
                 nxt_sig = t + 0.05
                 if not os.path.exists(pend): raws[exe + "_taken"] = round(t, 3); pend = None
-                else: libc.sigqueue(app, 10, ctypes.c_void_p(0x78367331))
+                elif t - raws[exe + "_req"][0] > 1 and int(t * 20) % 20 == 0: libc.sigqueue(prof_pid, 10, ctypes.c_void_p(0x78367331))
             if t >= nxt_cpu:
                 nxt_cpu = t + 0.25; cpu.append((t, cpu_all(pids)))
             if ret is None and pr.poll() is not None: ret = t
-            if t > 120 or (ret is not None and t > ret + 4 and frames and t > frames[-1][0] + 4): break
+            if t > 120 or (WINDOW and t > WINDOW and ret is not None) or (not WINDOW and ret is not None and t > ret + 4 and frames and t > frames[-1][0] + 4): break
             time.sleep(0.002)
         out = pr.communicate()[0].decode("utf-8", "replace")
         if pend and os.path.exists(pend): os.unlink(pend)
         if PROF:
-            for n, p in list(keyp.items()) + ([(exe, app)] if app else []): prof_req(p, "stop\n")
+            for n, p in list(keyp.items()) + ([(exe, prof_pid)] if prof_pid else []): prof_req(p, "stop\n")
             time.sleep(3)
         sched1 = {n: sched(p) for n, p in keyp.items()}
         if app: sched1[exe] = sched(app)
@@ -201,7 +226,8 @@ for r in range(runs):
         print(json.dumps({"run": r + 1, "bundle": bundle, "t0_mono": t0, "t0_boot": b0, "load": load, "launch_return": ret, "first_change": change,
                           "first_app_frame": first_app, "frames": len(frames), "frame_times": [(round(f[0], 3), round(diff(f[1], final), 1), round(diff(f[1], frames[i - 1][1]), 1) if i else None) for i, f in enumerate(frames)], "app_pid": app, "app_seen": seen,
                           "app_start": round(s[3] - b0, 3) if s else None, "out_ok": "error" not in out.lower(),
-                          "cpu_to_first_frame": delta(first_app), "cpu_to_end": delta(None),
+                          "cpu_to_first_frame": delta(first_app), "cpu_to_end": delta(None), "cpu_to_return": delta(ret),
+                          "mode": {"reader": READER, "launcher": LAUNCHER, "window": WINDOW},
                           "sched": {n: [round(b - a, 2) for a, b in zip(sched0.get(n) or (0, 0), v)] for n, v in sched1.items() if v},
                           "main_thread": mt, "timeline": timeline, "logs": logs, "prof": raws, "prof_diag": diag[-4:], "out": out[-300:]}), flush=True)
 print("LAUNCH6DONE", flush=True)
