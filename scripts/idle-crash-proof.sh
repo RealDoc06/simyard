@@ -36,6 +36,9 @@
 #   lease-record  A recording of the proof page runs past the end of a 10 s lease (its hold keeps the phone): the
 #            pool must not reset the phone under it, and the video must be whole (frames for its length at 30 fps, no
 #            gap, no stretch of identical frames).
+#   slow-boot  The pool stopped, a watcher of the script's own whose busy floor is 10 s (X86SIM_IDLE_TEST_BUSY_MIN;
+#            300 s by default), so a free member's boot outlasts its limit (5 x 20 s): the booting phone must not be
+#            frozen before its first Home, and once free at Home it must be frozen after its limit.
 #   no-reset Given back without a reset (x86Sim's `pool release --reset none`): free and not dirty, so frozen as any
 #            free phone under the default setting. Taken and released through simyard (a reset): frozen too.
 #
@@ -45,7 +48,7 @@
 # accessibility (a screen read) and input (a tap), the frozen time x86Sim counted is the time the kernel held the
 # phone frozen, and no lease is left behind. Exits 1 when a check failed.
 set -uo pipefail
-case=${1:?Usage: idle-crash-proof.sh watcher|taker|frames|paused-thaw|stop-take|restart-take|stale-take|expired-hold|host-crash|no-lock|no-scope|reset-fallback|lease-record|no-reset OUTPUT_DIR [take arguments]}
+case=${1:?Usage: idle-crash-proof.sh watcher|taker|frames|paused-thaw|stop-take|restart-take|stale-take|expired-hold|host-crash|no-lock|no-scope|reset-fallback|lease-record|slow-boot|no-reset OUTPUT_DIR [take arguments]}
 out=$(realpath -m "${2:?}")
 shift 2
 cd "$(dirname "$0")/.."
@@ -511,6 +514,47 @@ lease-record)
     awk -v s="$same" 'BEGIN { exit !(s <= 0.5) }' && ok "no frozen stretch (longest identical run $same s)" || bad "a frozen stretch of $same s"
     x86 x86sim pool status --pool "$pool" --json > /dev/null 2>&1
     released
+    ;;
+slow-boot)
+    give "$phone" > /dev/null
+    released
+    x86 x86sim pool down --force --pool "$pool" > /dev/null 2>&1
+    start=$(date +%s)
+    take "$@" --json > "$out/take.json" &
+    taker=$!
+    # once a member boots (its scope noted), the watcher the boot started gives way to one of this script's (a
+    # watcher with no phone running would end)
+    for _ in {1..300}; do compgen -G "$var/run-a64-$pool-*/scope" > /dev/null && break; sleep 1; done
+    stop_watcher
+    X86SIM_IDLE_TEST_BUSY_MIN=10 x86 ctl idle watch > "$out/watcher.log" 2>&1 &
+    sleep 2
+    [[ -n $(mine 'x86sim ctl idle watch') ]] && ok "a watcher of this script's runs, busy floor 10 s, $(($(date +%s) - start)) s into the take" || { echo "FAIL no watcher"; exit 1; }
+    # every second, each member that has a scope: frozen 0|1
+    (
+        while :; do
+            for f in "$var"/run-a64-"$pool"-*/scope; do
+                e=/sys/fs/cgroup$(cat "$f" 2> /dev/null)/cgroup.events
+                [[ -r $e ]] && echo "$(date +%s) ${f%/scope} $(grep frozen "$e")"
+            done
+            sleep 1
+        done
+    ) > "$out/frozen.log" 2> /dev/null &
+    sampler=$!
+    wait $taker
+    phone2=$(jq -er .phone "$out/take.json") || { kill $sampler; bad "the take that boots failed"; exit 1; }
+    home=$(date +%s)
+    ok "booted from off and taken in $((home - start)) s: $phone2 (unheld, a free member is frozen about 100 s into a boot)"
+    phone=$phone2
+    cg=/sys/fs/cgroup$(cat "$var/run-a64-$phone/scope")
+    awk -v h="$home" -v d="run-a64-$phone" '$1 < h && index($2, d) && $NF == 1 { n++ } END { exit n > 0 }' "$out/frozen.log" &&
+        ok "not frozen before its first Home ($(grep -c "run-a64-$phone " "$out/frozen.log") looks)" || bad "frozen during its boot: $(grep "run-a64-$phone .* 1$" "$out/frozen.log" | head -n 1)"
+    kill $sampler
+    give "$phone" > /dev/null
+    released
+    free_at=$(date +%s)
+    for _ in {1..120}; do kernel 1 && break; sleep 2; done
+    kernel 1 && ok "free at Home: frozen $(($(date +%s) - free_at)) s after it was free" || bad "free at Home and not frozen after 240 s: $(x86 ctl idle status "$phone" | tail -n 1)"
+    stop_watcher
     ;;
 no-reset)
     x86 x86sim pool release "$phone" --reset none --pool "$pool" > /dev/null 2>&1
