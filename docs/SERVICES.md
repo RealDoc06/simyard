@@ -165,8 +165,14 @@ lab), so SpringBoard's 2 s wait ran out ("Request to splashboardd has timed out"
 launch of an app opened behind a black card. Already running it answered in about 0.95 s. Started at load it
 aborted in its warm-up in 4 of 5 boots ("Unable to query displays from server"), because the display server did
 not answer yet; started on demand after Home it never did (0 of 5). `KeepAlive` started it again 8 to 17 s later and
-that start stayed up. A clean exit is not restarted. launchd's job keys cannot say "after backboardd's
-display is up"; that would need a start from the launcher's own boot steps.
+that start stayed up, 2 to 10 minutes before Home. A clean exit is not restarted.
+
+What the abort leaves: no crash report (nothing new in the phone's `Library/Logs/CrashReporter` or anywhere else
+in its data). The only trace is about 50 lines of x86Sim's translator backtrace in the job's own log,
+`data/var/log/com.apple.splashboardd.log`, one of the job logs `simyard logs` lists. Apple's simulator writes no
+such lines, so a developer reading that log would see them. Not taken: a start from the
+launcher's own boot steps once backboardd's display answers, which would remove the abort; launchd's job keys
+cannot express that order.
 
 Cost: the daemon now runs from boot on every phone instead of from the first app launch. Lab, iOS 27.3: PSS 24 to
 26 MiB, 0 to 1 tick of CPU in 60 s at rest (under 0.02% of a core). It stays up: launchd may stop it under memory
