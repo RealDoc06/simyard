@@ -208,6 +208,18 @@ Doc's instruction on 2026-12-04: finish everything still open.
       A mount going bad can also change what a phone draws without failing the boot: on the lab the
       status bar clock lost its narrow space (1 pt off) and a first boot wrote a purple wallpaper
       instead of amber. Both on a 26 h old mount, both gone after a remount.
+    - **Decision 2026-12-07: bump to x86Sim v0.12.0 now, before the final table.** Survey by the speed
+      agent (pins are v0.10.2). Why now: v0.12.0 boots rapportd on iOS, without which homed climbs to
+      about a core and 680 MB after 30 minutes (devbox's homed at 42 s per minute); it fixes a
+      darlingserver deadlock that may be the boot stall (A); and upstream rewrote the pool (holders, a
+      queue, free members stopped when room is needed), the code #58's rework and parking's admission
+      sit in. So #58 and #51 are paused (draft) and redone once on the new base instead of twice.
+      Cost: 13 patches need nothing or a path move, 0003 is dropped (dead code), 0033 about 2 h, 0030
+      a day or more; our TypeScript must follow the one-binary CLI and two wrapped JSON outputs. About
+      2 to 3 days. Speed agent owns branch `chore/x86sim-0.12` (everything except 0030 and 0034), lab
+      first; devbox agent ports 0030 with #58's simpler rule built in, after a design note. devbox
+      stays on v0.10.2 until the lab run is green and the data-folder cost of a switch is known.
+      Until then main keeps the cut-off reset bug (known, rare trigger).
     - **Splashboardd at boot: merged (#59, patch 0023).** Settings' first launch on a fresh phone timed
       out in 5 of 5 boots on main and 0 of 5 with the patch (lab). The daemon starts at boot with
       restart on crash; it aborts once in warm-up in 4 of 5 boots (no crash report, about 50 log lines)
