@@ -220,6 +220,16 @@ Doc's instruction on 2026-12-04: finish everything still open.
       first; devbox agent ports 0030 with #58's simpler rule built in, after a design note. devbox
       stays on v0.10.2 until the lab run is green and the data-folder cost of a switch is known.
       Until then main keeps the cut-off reset bug (known, rare trigger).
+      What a switch does to a data folder (read from the source, lab check follows): phones, pools and
+      mounts carry over and a home can go back; the translated runtime is rebuilt once per runtime
+      (first boot untranslated, then about 4 minutes on the lab); disk peaks at about 1.6 GB plus about
+      3 GB per runtime. devbox switches one runtime at a time with the old images deleted first.
+      Design for the idle work on v0.12.0 (devbox agent's note, accepted): the freeze keys off
+      upstream's queue holds, which removes a third to half of patch 0030; "a reset that did not
+      finish means the phone is thrown away" becomes its own pool patch, written to be sent upstream
+      (upstream hands out a member that was not reset, with the last holder's apps).
+      **Parking in swap (#51) dropped:** it adds warm spares, not phones in use (2 either way), needs
+      swap devbox shares, and upstream now stops free members for room itself. Write-up ordered.
     - **Splashboardd at boot: merged (#59, patch 0023).** Settings' first launch on a fresh phone timed
       out in 5 of 5 boots on main and 0 of 5 with the patch (lab). The daemon starts at boot with
       restart on crash; it aborts once in warm-up in 4 of 5 boots (no crash report, about 50 log lines)
