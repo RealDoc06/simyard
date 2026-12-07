@@ -8,14 +8,12 @@ against 0.02 to 0.04 s over five installs that found it running
 (MobileInstallation's own "Preflight/Patch" figure).
 
 ---
- tools/launcher/core/src/services/jetsam.rs | 4 ++++
- 1 file changed, 4 insertions(+)
 
 diff --git a/tools/launcher/core/src/services/jetsam.rs b/tools/launcher/core/src/services/jetsam.rs
-index d415053..c87591c 100644
+index 5dda19c..15749b4 100644
 --- a/tools/launcher/core/src/services/jetsam.rs
 +++ b/tools/launcher/core/src/services/jetsam.rs
-@@ -165,6 +165,10 @@ impl Config {
+@@ -170,6 +170,10 @@ impl Config {
              // pointeruid
              let rt = env("X86SIM_RUNTIME").unwrap_or_default();
              resident.insert("gamecontrollerd".into());
@@ -26,6 +24,3 @@ index d415053..c87591c 100644
              resident.extend(["chronod", "healthd"].into_iter().filter(|_| rt.contains("/watchos-")).map(String::from));
              resident.extend(rt.contains("/xros-").then(|| "pointeruid".to_string()));
          }
--- 
-2.47.3
-

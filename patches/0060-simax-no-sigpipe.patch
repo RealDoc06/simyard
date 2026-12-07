@@ -1,8 +1,6 @@
 Subject: [PATCH] simax: a reader answering after the host closed its end gets EPIPE, not SIGPIPE
 
 ---
- host/simax/simax.m | 5 +++++
- 1 file changed, 5 insertions(+)
 
 diff --git a/host/simax/simax.m b/host/simax/simax.m
 index 560311c..de9e01e 100644
@@ -20,5 +18,3 @@ index 560311c..de9e01e 100644
  		@autoreleasepool { serve(c); }
  	}
  	return NULL;
--- 
-2.47.3

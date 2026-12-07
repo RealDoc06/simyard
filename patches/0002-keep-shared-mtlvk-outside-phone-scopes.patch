@@ -1,7 +1,7 @@
 Subject: [PATCH] boot: keep the GPU helper out of per-phone resource scopes
 
 diff --git a/tools/launcher/core/src/boot/container.rs b/tools/launcher/core/src/boot/container.rs
-index 05ea1ce..8b01668 100644
+index 0525f41..d2bbfc9 100644
 --- a/tools/launcher/core/src/boot/container.rs
 +++ b/tools/launcher/core/src/boot/container.rs
 @@ -169,7 +169,12 @@ pub fn join_scope(prefix: &Path, udid: &str) {

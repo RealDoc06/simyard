@@ -4,14 +4,12 @@ Subject: [PATCH] aot: sim status --sample MS (0: state and memory at once, no
 sim status always slept one second to measure CPU. A caller that only wants a phone's state or its input
 (simyard before every tap) now asks with --sample 0 and gets the answer at once.
 ---
- tools/launcher/core/src/bin/aot.rs | 7 ++++++-
- 1 file changed, 6 insertions(+), 1 deletion(-)
 
-diff --git a/tools/launcher/core/src/bin/aot.rs b/tools/launcher/core/src/bin/aot.rs
-index 73e01f5..cff1a29 100644
---- a/tools/launcher/core/src/bin/aot.rs
-+++ b/tools/launcher/core/src/bin/aot.rs
-@@ -368,7 +368,12 @@ fn run() -> Result<()> {
+diff --git a/tools/launcher/core/src/bin/x86sim_parts/aot.rs b/tools/launcher/core/src/bin/x86sim_parts/aot.rs
+index c9e2876..a809faf 100644
+--- a/tools/launcher/core/src/bin/x86sim_parts/aot.rs
++++ b/tools/launcher/core/src/bin/x86sim_parts/aot.rs
+@@ -362,7 +362,12 @@ fn run(mut args: Vec<String>) -> Result<()> {
              }
              match sub.as_str() {
                  "status" => {
@@ -23,5 +21,5 @@ index 73e01f5..cff1a29 100644
 +                    };
 +                    let all = instance::summaries(sample);
                      if json {
-                         println!("{}", serde_json::to_string_pretty(&all)?);
+                         x86sim_core::json::print(&instance::Phones { phones: all, limits: x86sim_core::limits::status_now().ok(), ..Default::default() })?;
                      } else {

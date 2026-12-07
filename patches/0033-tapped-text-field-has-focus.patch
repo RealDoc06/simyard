@@ -14,16 +14,16 @@ focused text field". An app's own first keyboard keeps its main thread busy for 
   answered (or answered busy) or the last snapshot shows a focused field (a tap by coordinates, a tap from another
   command). No process is asked past that limit. When every process answers and none has the focus it fails at
   once, as before.
+
+On x86Sim v0.12.0, whose axact.rs has its own private takes_focus(e, f) (#222: is f the focus of e, for
+fill and type --into), the check for a field a tap focuses is named tap_focuses.
 ---
- tools/launcher/core/src/ax.rs    | 10 ++--
- tools/launcher/core/src/axact.rs | 91 ++++++++++++++++++++++++++++++--
- 2 files changed, 93 insertions(+), 8 deletions(-)
 
 diff --git a/tools/launcher/core/src/ax.rs b/tools/launcher/core/src/ax.rs
-index f6f0d74..8867f52 100644
+index ef7556d..783471c 100644
 --- a/tools/launcher/core/src/ax.rs
 +++ b/tools/launcher/core/src/ax.rs
-@@ -1705,8 +1705,8 @@ pub fn tap(inst: &Instance, target: &str, hold_ms: u64, after: After) -> Result<
+@@ -1732,8 +1732,8 @@ pub fn tap(inst: &Instance, target: &str, hold_ms: u64, after: After) -> Result<
      if inst.platform == "xros" {
          return xr_activate(inst, target, hold_ms, after);
      }
@@ -34,16 +34,16 @@ index f6f0d74..8867f52 100644
          _ => {
              let (mut e, mut snap) = resolve(inst, target)?;
              if e.offscreen {
-@@ -1722,7 +1722,7 @@ pub fn tap(inst: &Instance, target: &str, hold_ms: u64, after: After) -> Result<
+@@ -1749,7 +1749,7 @@ pub fn tap(inst: &Instance, target: &str, hold_ms: u64, after: After) -> Result<
              }
              let sp = snap.space_of(&e);
              let (x, y) = e.center(sp.size);
--            (x, y, format!("@{} {} {}", e.r, e.role, e.label.as_deref().map(quote).unwrap_or_default()), Some(snap), sp)
-+            (x, y, format!("@{} {} {}", e.r, e.role, e.label.as_deref().map(quote).unwrap_or_default()), Some(snap), sp, crate::axact::takes_focus(&e).then(|| e.clone()))
+-            (x, y, e.brief(), Some(snap), sp)
++            (x, y, e.brief(), Some(snap), sp, crate::axact::tap_focuses(&e).then(|| e.clone()))
          }
      };
      anyhow::ensure!(simhid_up(inst), "{}: its touch input (host/indigohid) does not answer (is the device still starting?)", inst.name);
-@@ -1752,6 +1752,10 @@ pub fn tap(inst: &Instance, target: &str, hold_ms: u64, after: After) -> Result<
+@@ -1779,6 +1779,10 @@ pub fn tap(inst: &Instance, target: &str, hold_ms: u64, after: After) -> Result<
                  }
              }
          }
@@ -55,7 +55,7 @@ index f6f0d74..8867f52 100644
      Ok(outcome(inst, did, before, after))
  }
 diff --git a/tools/launcher/core/src/axact.rs b/tools/launcher/core/src/axact.rs
-index 9ca8ef3..1186cca 100644
+index 06527f0..bcb45ec 100644
 --- a/tools/launcher/core/src/axact.rs
 +++ b/tools/launcher/core/src/axact.rs
 @@ -35,18 +35,99 @@ fn with_pid(mut v: Value, pid: u32) -> Value {
@@ -101,15 +101,15 @@ index 9ca8ef3..1186cca 100644
 +}
 +
 +/// A native text field: a tap on it gives it the focus (not a web page's field, where the content view has it, nor
-+/// an engine's own, which has no first responder)
-+pub fn takes_focus(e: &El) -> bool {
++/// an engine's own, which has no first responder). Not [`takes_focus`], which checks a focus already given.
++pub fn tap_focuses(e: &El) -> bool {
 +    e.enabled && !e.web && !engine_field(e) && matches!(e.role.as_str(), "textfield" | "securefield" | "searchfield" | "textview")
 +}
 +
 +/// One question to a process, at most
 +const ASK: Duration = Duration::from_millis(1500);
 +
-+/// After a tap on text field `e` ([`takes_focus`]): waits until `e` has the focus (asked of its own process,
++/// After a tap on text field `e` ([`tap_focuses`]): waits until `e` has the focus (asked of its own process,
 +/// matched as `type` matches it, so another field that had the focus does not end the wait). Measured on a phone
 +/// just booted (Settings' search field, 8-core Ryzen 1700): the app did not answer for 10 s after the touch (the
 +/// first keyboard of the boot loading), then answered without a focus for another 3 to 4 s before the field had it;
@@ -162,7 +162,7 @@ index 9ca8ef3..1186cca 100644
  }
  
  /// One line naming a focused field: `UITextField "Email" (now "a@b.c")`
-@@ -178,7 +259,7 @@ pub fn type_into(inst: &Instance, target: Option<&str>, text: &str, clear: bool,
+@@ -194,7 +275,7 @@ pub fn type_into(inst: &Instance, target: Option<&str>, text: &str, clear: bool,
              let (e, f) = tap_focus(inst, t)?;
              (Some(e), f)
          }
