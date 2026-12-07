@@ -998,6 +998,24 @@ Causes, by kind:
 
 None of these clears the bar for a fix (30% of the held phone's CPU at rest, or a crash loop).
 
+### Idle daemons kept alive (measured, not adopted)
+
+One boot each, same method, `X86SIM_JETSAM_DAEMONS=0` (extensions and apps are still reclaimed) against the default:
+
+| | Kills off | Kills on (and m17's two boots) |
+| --- | --- | --- |
+| CPU, Home (s/min) | 19.9 | 31.8 (23.4, 24.7) |
+| CPU, Counter in front (s/min) | 23.4 | 23.1 (25.7, 21.6) |
+| Scope memory at Home, start (`memory.current`) | 6.06 GB | 4.16 GB |
+| of it anonymous, start / end of Counter | 2.03 / 2.10 GB | 1.23 / 1.43 GB |
+
+- Kills off saves 15 to 38% at Home and nothing with an app in front (daemons already get 600 s then).
+- It costs 0.7 to 0.8 GB of anonymous memory per phone (+47 to 65%) and 1.9 GB of scope memory.
+- The bar was at least 30% less CPU for under 10% more memory, so not adopted. RAM per phone matters more on devbox.
+- Apps can notice the kills: a killed daemon takes 0.3 to 0.5 s to reach its `main` again (tccd, containermanagerd,
+  trustd, securityd, geod), so the first request after a pause answers that much slower than on Apple's simulator.
+  The answer is the same.
+
 ### On-demand drawing (measured, not adopted)
 
 Lab, same phone, Home with widgets and wallpaper. x86Sim already skips copying frames nobody reads (simfb "Load 1":
