@@ -196,7 +196,8 @@ export async function run(
 		? {
 				...command,
 				command: "flock",
-				args: [options.lock, command.command, ...command.args],
+				// --close: helpers the command leaves running must not keep the lock
+				args: ["--close", options.lock, command.command, ...command.args],
 			}
 		: command;
 	const resolved =
