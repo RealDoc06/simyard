@@ -1,0 +1,11 @@
+{"run": 1, "launch_s": 7.41, "tap_s": 2.12, "ref": "@e11", "launch_line": "@e11 button \"Count: 0\" id=counter (201,194)", "pass": true, "tap_counter": "@e11 button \"Count: 1\" id=counter (201,194)"}
+{"run": 2, "launch_s": 7.74, "tap_s": 2.16, "ref": "@e11", "launch_line": "@e11 button \"Count: 0\" id=counter (201,194)", "pass": true, "tap_counter": "@e11 button \"Count: 1\" id=counter (201,194)"}
+{"run": 3, "launch_s": 6.94, "tap_s": 2.01, "ref": "@e11", "launch_line": "@e11 button \"Count: 0\" id=counter (201,194)", "pass": true, "tap_counter": "@e11 button \"Count: 1\" id=counter (201,194)"}
+{"run": 4, "launch_s": 7.91, "tap_s": 2.03, "ref": "@e11", "launch_line": "@e11 button \"Count: 0\" id=counter (201,194)", "pass": true, "tap_counter": "@e11 button \"Count: 1\" id=counter (201,194)"}
+{"run": 5, "launch_s": 7.85, "tap_s": 1.98, "ref": "@e11", "launch_line": "@e11 button \"Count: 0\" id=counter (201,194)", "pass": true, "tap_counter": "@e11 button \"Count: 1\" id=counter (201,194)"}
+{"run": 6, "launch_s": 7.88, "tap_s": 2.08, "ref": "@e11", "launch_line": "@e11 button \"Count: 0\" id=counter (201,194)", "pass": true, "tap_counter": "@e11 button \"Count: 1\" id=counter (201,194)"}
+{"run": 7, "launch_s": 8.0, "tap_s": 2.21, "ref": "@e11", "launch_line": "@e11 button \"Count: 0\" id=counter (201,194)", "pass": true, "tap_counter": "@e11 button \"Count: 1\" id=counter (201,194)"}
+{"run": 8, "launch_s": 7.98, "tap_s": 2.06, "ref": "@e11", "launch_line": "@e11 button \"Count: 0\" id=counter (201,194)", "pass": true, "tap_counter": "@e11 button \"Count: 1\" id=counter (201,194)"}
+{"run": 9, "launch_s": 7.36, "tap_s": 2.07, "ref": "@e11", "launch_line": "@e11 button \"Count: 0\" id=counter (201,194)", "pass": true, "tap_counter": "@e11 button \"Count: 1\" id=counter (201,194)"}
+{"run": 10, "launch_s": 7.27, "tap_s": 2.46, "ref": "@e11", "launch_line": "@e11 button \"Count: 0\" id=counter (201,194)", "pass": true, "tap_counter": "@e11 button \"Count: 1\" id=counter (201,194)"}
+TAP14DONE 10/10

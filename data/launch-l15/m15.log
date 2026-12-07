@@ -1,0 +1,19 @@
+start 06:34:05, load 8.36 io 42.83%
+clear 06:58:51, load 9.12 io 28.32%
+simax now 2a2b28b30010 (/home/doc/wt/shim/libsimax-0062b.dylib)
+take rc=0 139 s, load 19.95 io 45.32%
+phone se841c81-1
+install rc=0
+window start 07:02:59, load 9.49 io 7.98%
+diag launch rc=0
+diag done 07:03:42
+grep: /home/doc/logs/b/l15/counter.err: No such file or directory
+launches done 07:06:47, load 8.81 io 1.26%
+TAP14DONE 10/10
+taps done 07:11:34, load 1.75 io 1.22%
+
+pool down 07:11:41
+simax now 59cfbc08b39b (/home/doc/wt/shim/libsimax-shipped.dylib)
+window end 07:11:41
+/dev/sda1       118G   60G   54G  53% /
+M15DONE

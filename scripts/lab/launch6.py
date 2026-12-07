@@ -18,6 +18,8 @@
 # notification, as PR #31 does after a launch; even runs start with it on, as the previous launch's screen read left it.
 # Either way the app's mapped accessibility bundles are counted every 20 ms ("axb": (s, count) at each change).
 # "ring": simfb's counters over the watch (presents from backboardd, copies into the ring, superseded).
+# XARGS="...": extra `x86sim launch` options before the bundle (LAUNCHER=x86sim), e.g. --env X86SIM_AX_LOG=1 --console
+# --console-secs 20; the command's whole output is then kept ("out").
 # One JSON line per launch to stdout, then LAUNCH6DONE. Reads only; the phone stays as it was apart from the launches.
 import ctypes, glob, json, mmap, os, re, struct, subprocess, sys, time
 runs, phone, bundles = int(sys.argv[1]), sys.argv[2], sys.argv[3].split(",")
@@ -153,7 +155,7 @@ for r in range(runs):
             time.sleep(0.5)
         rs0 = struct.unpack_from("<4Q", mm, 192)
         t0 = time.monotonic(); b0 = boot(); w0 = time.time() - 1
-        cmd = [sy, "launch", "--phone", phone, "--bundle", bundle] if LAUNCHER == "simyard" else ["node", H("~/wt/xb.mjs"), "x86sim", "--phone", phone, "launch", bundle]
+        cmd = [sy, "launch", "--phone", phone, "--bundle", bundle] if LAUNCHER == "simyard" else ["node", H("~/wt/xb.mjs"), "x86sim", "--phone", phone, "launch", *os.environ.get("XARGS", "").split(), bundle]
         pr = subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         axb, nxt_ax = [], 0.0
         ret = None; nxt_cpu = 0.25; nxt_new = 0.0; nxt_mt = 0.0; sched_ff = None
@@ -243,5 +245,5 @@ for r in range(runs):
                           "cpu_to_first_frame": delta(first_app), "cpu_to_end": delta(None), "cpu_to_return": delta(ret),
                           "ring": ring_d, "ax_off": ax_off, "axb": axb, "mode": {"reader": READER, "launcher": LAUNCHER, "window": WINDOW},
                           "sched": {n: [round(b - a, 2) for a, b in zip(sched0.get(n) or (0, 0), v)] for n, v in sched1.items() if v},
-                          "main_thread": mt, "timeline": timeline, "logs": logs, "prof": raws, "prof_diag": diag[-4:], "out": out[-300:]}), flush=True)
+                          "main_thread": mt, "timeline": timeline, "logs": logs, "prof": raws, "prof_diag": diag[-4:], "out": out if os.environ.get("XARGS") else out[-300:]}), flush=True)
 print("LAUNCH6DONE", flush=True)
