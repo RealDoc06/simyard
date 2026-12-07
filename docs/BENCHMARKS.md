@@ -682,6 +682,102 @@ cost would have been: `simyard setup patches` 861 s with the translator build ag
 alone, and a retranslation of the runtime under the new key (351 s at load 9 to 11, a second 1.57 GB image beside
 the old one until x86Sim's upkeep removes it), for one runtime build.
 
+### Where a cold launch goes (2026-12-07)
+
+Lab VM (16 cores, mostly idle), home `~/sy/b`, `main`'s patch set (0060 skipped: it needs the iOS toolchain), iOS
+27.3 beta 2. Cold launches of Counter (a SwiftUI app, outside the dyld shared cache) and Settings (a system app in
+it), the app terminated 15 s before each. Timing from 3 alternating launches each at load 2 to 3. The frame ring
+was read throughout, and each launch was `simyard launch`, which returns the screen.
+
+**Timeline** (median seconds from the launch command)
+
+| Mark | Counter | Settings | Source |
+| --- | ---: | ---: | --- |
+| SpringBoard starts on the request | 0.5 to 1.0 | 0.5 to 1.0 | sampler in SpringBoard |
+| App process starts | 1.24 | 1.15 | `/proc` start time |
+| dyld done, `main` runs | 1.77 | 2.72 | translator log (`dyld_sim prepare done`) |
+| Zoom starts on screen | 2.24 | 2.08 | frame ring |
+| Zoom ends, launch screen held | about 3.0 | about 2.9 | frame ring |
+| First app frame | 6.53 | 8.49 (content), 11.16 (settled) | frame ring |
+| `simyard launch` returns | 9.06 | 10.48 | |
+
+Through `x86sim launch` (no Node start, no screen read) the app process starts at 0.6 to 0.7 s instead of 1.1 to
+1.3 s. `simyard help` alone takes 0.49 to 0.51 s; the MCP server keeps its session and does not pay it.
+
+**CPU from the launch command to the first app frame** (median seconds, all of the phone's processes)
+
+| Program | Counter | Settings (to settled) |
+| --- | ---: | ---: |
+| mtlvk (drawing) | 7.07 | 13.77 |
+| The app | 6.01 | 12.21 |
+| SpringBoard | 2.65 | 3.44 |
+| darlingserver | 1.23 | 1.87 |
+| backboardd | 0.96 | 1.41 |
+| runningboardd | 0.46 | 0.69 |
+| All | 23.3 | 39.2 |
+
+- **Translation is not the cost.** The translator's counters (`X86SIM_A64_PROFILE=1`) show 0.2 s of compiling in
+  Counter's process (8.3 s of CPU by 10 s) and 0.3 s in Settings'. SpringBoard compiles about 0.01 s per launch;
+  backboardd and runningboardd nothing.
+- **The ahead-of-time image covers almost all of it.** The translator's `.live` records (blocks run in the last
+  session, and how many were translated live): Counter 54,392 and 56; Settings 96,418 and 9,951; SpringBoard
+  179,230 and 991.
+- **Waiting is small.** The app's main thread from `main` to its first frame is running 85% of the time. It spends
+  3 to 4% in Darling's IPC socket, about 3% in FUSE requests and 1 to 4% on futexes. Runqueue wait over all its
+  threads is 0.15 to 0.6 s. The first launch after a boot adds disk waits: 3.85 s of page reads for Settings
+  (settled at 15.6 s) and 0.54 s of ext4 journal commits for Counter (8.0 s).
+
+**The app's main thread after `main`** (x86Sim's sampler in CPU-time mode, two launches of each app in one boot,
+shares of the sampled main-thread CPU). The sampler starts when the translator logs the end of dyld_sim, about
+0.45 s after `main`, and runs to the first app frame. About 75 to 80% of that window was sampled as CPU.
+
+| By the library the time is spent in | Counter | Settings |
+| --- | ---: | ---: |
+| dyld | 30 to 32% | 4% |
+| Objective-C runtime | 18 to 19% | 18 to 22% |
+| Translator (dispatch and lookups; compiling is about 0.2 s) | 12 to 14% | 11 to 14% |
+| CoreFoundation and Foundation | 10 to 11% | 9 to 10% |
+| libsystem, malloc, dispatch, xpc | 6 to 7% | 13 to 18% |
+| Swift runtime | 6% | 10 to 11% |
+| UIKit | 4 to 5% | 6 to 10% |
+| SwiftUI and AttributeGraph | 4% | 8 to 14% |
+| CoreAnimation, CoreText, Metal | about 1% each or less | about 2% together |
+
+| Inside (inclusive, overlapping) | Counter | Settings |
+| --- | ---: | ---: |
+| Accessibility bundles (`UIApplication(UIKitApplicationAccessibility)` loading them) | 40% | 4 to 4.5% |
+| dyld's image lookups (`findImageMappedAt`) | 19.5% | 2.9% |
+| CoreAnimation commit | 15 to 16% | 26 to 36% |
+| UIKit layout | 15 to 16% | 27 to 37% |
+| AttributeGraph | 7% | 20% |
+| Objective-C method lookup slow path (`lookUpImpOrForward`) | 8% | 13% |
+
+- Counter spends 1.35 to 1.42 s here on accessibility bundles, about 21% of its launch, 1.0 to 1.1 s of it inside
+  dyld. UIKit loads them at
+  launch because application accessibility is on. x86Sim turns it off at boot, and its accessibility shim turns it
+  on the first time anything reads an app's element tree; an agent does that at every launch. Apple's simulator
+  under UI automation does the same work. It is slow here because dyld walks every loaded image to place an
+  address outside the shared cache (`dyld_image_path_containing_address`, `dyld_image_header_containing_address`,
+  `objc_enumerateClasses`), and that walk runs translated. Settings lives in the shared cache and pays 0.3 s.
+- One-time work is small: Counter's second launch in the same boot used 6% less main-thread CPU, with the same
+  split. Settings' second launch used more (9.0 against 6.4 s), with the same split.
+- Settings' profile is flat: SwiftUI's update, UIKit layout and CoreAnimation commit, run as translated code.
+
+**Top costs** (Counter, 6.53 s to its first app frame)
+
+| Cost | Seconds | Share |
+| --- | ---: | ---: |
+| The app's main thread from `main` to its first frame, all told | 4.76 | 73% |
+| Accessibility bundles at launch (inside the above), mostly dyld placing addresses | 1.35 to 1.42 | about 21% |
+| Translator dispatch and lookups on the main thread (inside the above) | 0.45 | about 7% |
+| Launch command until SpringBoard acts (Node start 0.5 s, a new x86Sim MCP process) | 0.5 to 0.9 | 8 to 14% |
+| dyld before `main` (1.57 s for Settings) | 0.53 | 8% |
+| Disk waits, first launch after a boot only | 0.5 to 3.9 | once |
+
+**Drawing during a launch is not on demand.** One launch of each through `x86sim launch`, 15 s watched, with
+nobody reading frames, against the same with a frame reader: mtlvk used 12.47 against 12.37 s (Counter) and
+15.32 against 15.33 s (Settings). Nothing asked for frames in the first run, and mtlvk drew all the same.
+
 ### First install after a boot
 
 Same VM and home. installd logs "Reboot detected" when it starts and its own timing for every install
