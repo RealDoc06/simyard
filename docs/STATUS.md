@@ -322,6 +322,15 @@ Doc's instruction on 2026-12-04: finish everything still open.
       that main-thread stretch; if it is flat the item closes (the launch is as fast as the translator
       runs UIKit). Also asked: mtlvk used 7 to 14 s of CPU per launch, the largest user; is that drawn
       when nobody reads frames?
+      Profile (PR #49, merged, "Where a cold launch goes"): Counter is not flat. 1.35 to 1.42 s (21% of
+      its launch) is UIKit loading accessibility bundles before the first frame, most of it dyld walking
+      every loaded image, translated. Settings is flat (layout, commit, SwiftUI's update). Decisions: a
+      native image lookup in the translator is not ordered (the same walk made native in #30 measured
+      8.5%); the lever is draft PR #31, which moves that load to after the first frame. Its devbox runs
+      (20 launch-then-tap, recording, 5 pairs) move to the front of the devbox queue, then GPT Sol.
+      mtlvk: drawing is not on demand. With nobody reading frames it used the same CPU (12.47 against
+      12.37 s over 15 s for Counter). Ordered: a scoping of on-demand drawing that keeps a reader's
+      frames identical (where the CPU goes, the smallest design, the saving). No patch yet.
     - **Disk: #23, #32, #33 ready, in review by GPT Sol.** The disk agent checked Neon's rebase (same
       commits, plus sound edits to `scripts/runtime.sh`) and re-ran its claims with logs: installing a
       second runtime 6 min 23 s and +8.27 GB; `runtime rm` of it while a phone of the other runtime booted
