@@ -389,6 +389,11 @@ Doc's instruction on 2026-12-04: finish everything still open.
       display beyond our simfb. Decision: 2 hours, time-boxed (display values the phone logs against
       Apple's first, then Apple's client library, read only, nothing of Apple's written down beyond
       names and layouts). Found: small simfb patch. Not found: written up as an open difference.
+      Cause found 45 min in, and it is not the display: the clock's text. Apple's status bar time
+      override holds "9:41" plus a narrow no-break space (what is left of the AM marker's separator);
+      x86Sim's `host/openurl/devctl.m` trims it, so the label is 1.67 pt narrower and, being centred,
+      starts 1 pt to the right. With a 10-line fix built on Linux the clock spans x 170 to 265 px,
+      Apple's exactly. PR coming (patch 0061 plus an openurl build recipe). Verified for en_US only.
       For upstream: x86Sim's own `pool status` writes a predictable `.reflink-probe` file and follows a
       symlink there.
     - Asked Doc: phones on an XFS volume on devbox (one sudo loop mount) would save about 1.4 GB per phone.
