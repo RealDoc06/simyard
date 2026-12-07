@@ -238,10 +238,8 @@ async function waitForApp(
 // for the labels) and it stays on, so every app launched afterwards loads about 140 accessibility bundles before
 // its first frame: twice the CPU of a launch without, and a longer launch animation (docs/BENCHMARKS.md). Called
 // when a launch has settled, this turns the setting off again without the change notification: apps that are
-// running keep what they loaded, and the next app shows its first frame before loading the bundles: x86Sim's reader
-// with patch 0062 loads them right after that frame, while the app waits to turn active, so the launch's own
-// screen read does not wait for them (without 0062 it does). Not waited for: it takes a second or two and nothing
-// depends on it.
+// running keep what they loaded, and the next app starts the way the first one after a boot does, loading the
+// bundles at its first screen read. Not waited for: it takes a second or two and nothing depends on it.
 const accessibilityOffForNextLaunch = (phone: string) =>
 	runInBackground([
 		"--phone",
