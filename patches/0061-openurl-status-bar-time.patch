@@ -1,0 +1,40 @@
+Subject: [PATCH] openurl: status_bar --time shows a time of day as Apple's simulator does
+
+---
+ host/openurl/devctl.m | 19 +++++++++++++------
+ 1 file changed, 13 insertions(+), 6 deletions(-)
+
+diff --git a/host/openurl/devctl.m b/host/openurl/devctl.m
+index 4d6db1d..cf450a6 100644
+--- a/host/openurl/devctl.m
++++ b/host/openurl/devctl.m
+@@ -142,16 +142,23 @@ static long cellStatus(NSString* mode) {
+ 
+ static NSString* sbTime(NSString* t) {
+ 	// simctl takes a display string ("9:41") or an ISO 8601 date, shown as the status bar shows times
+-	NSISO8601DateFormatter* iso = [NSISO8601DateFormatter new];
+-	NSDate* d = [iso dateFromString:t];
+-	if (!d) return t;
+ 	NSDateFormatter* f = [NSDateFormatter new];
+ 	f.dateStyle = NSDateFormatterNoStyle;
+ 	f.timeStyle = NSDateFormatterShortStyle;
+-	NSString* s = [f stringFromDate:d];
+ 	// the status bar leaves out the AM/PM marker
+-	return [[[s stringByReplacingOccurrencesOfString:f.AMSymbol withString:@""] stringByReplacingOccurrencesOfString:f.PMSymbol withString:@""]
+-		stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
++	NSString* (^shortTime)(NSDate*) = ^(NSDate* d) {
++		return [[[f stringFromDate:d] stringByReplacingOccurrencesOfString:f.AMSymbol withString:@""]
++			stringByReplacingOccurrencesOfString:f.PMSymbol withString:@""];
++	};
++	NSDate* d = [[NSISO8601DateFormatter new] dateFromString:t];
++	if (d) return [shortTime(d) stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
++	// a time of day the same way, but with the space before the marker kept: Apple's simulator shows "9:41" and
++	// "21:41" as "9:41\u202F" (en_US), a label 1.67 pt wider than "9:41" that the status bar centres 1 pt further left
++	NSDateFormatter* hm = [NSDateFormatter new];
++	hm.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
++	hm.dateFormat = @"H:mm";
++	d = [hm dateFromString:t];
++	return d ? shortTime(d) : t;
+ }
+ 
+ // the keys an STStatusBarData has (+[STStatusBarData entryKeys]; the instance has none of its own)
