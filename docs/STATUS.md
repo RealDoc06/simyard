@@ -410,8 +410,14 @@ Doc's instruction on 2026-12-04: finish everything still open.
       on Apple's: scoped first. Neither in 5 of 5: closed as not reproduced.
       Reference run on a macOS runner (PR #45, merged): Apple's own first launch of Contacts shows a
       black card too (72 frames) with the same resource error, so that part is not a difference and is
-      closed. Apple's Settings shows its white launch image. Left: Settings' first launch on ours, 5
-      recorded fresh boots on devbox (queued).
+      closed. Apple's Settings shows its white launch image.
+      devbox, 5 recorded fresh boots, launch after the host had settled: 4 show the white launch image
+      with no black frame; 1 shows a black card for 258 frames, with one timed-out request to
+      splashboardd in SpringBoard's log (SpringBoard took 9 s to act). A launch right after Home, in the
+      load spike after a boot, goes black reliably. So timing shows: the small launcher patch
+      (splashboardd started at boot) is ordered, after a check that the daemon's start is what misses
+      the 2 s wait. Noted: we report Home minutes before the phone is quiet (devbox: Home after about
+      350 s, load under 3 another 300 to 400 s later); Apple's reference waits for boot status.
       New, found on devbox 2026-12-07: the first recording after a fresh boot shows only the boot logo
       for its whole length (simyard's `record` and x86Sim's own recorder), while screenshots are live;
       a second recording is right. With the fidelity agent: cause and fix at the cause, 5 fresh boots
