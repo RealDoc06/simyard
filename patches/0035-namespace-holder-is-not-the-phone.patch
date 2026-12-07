@@ -1,0 +1,27 @@
+Subject: [PATCH] devlife: Darling's namespace holder is not the phone that
+ started it
+
+Darling keeps one namespace holder (`sleep 2147483647`) per mounted runtime.
+It is started by a phone's boot, keeps that boot's A64_DEVICE, and outlives
+the phone, so erase, clone and delete refused that phone ("stop the device
+first") for as long as the runtime stayed mounted.
+---
+ tools/launcher/core/src/devlife.rs | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/tools/launcher/core/src/devlife.rs b/tools/launcher/core/src/devlife.rs
+index 6af96c3..55a9fd2 100644
+--- a/tools/launcher/core/src/devlife.rs
++++ b/tools/launcher/core/src/devlife.rs
+@@ -68,6 +68,11 @@ pub fn boot_processes(dev: &Path) -> Vec<i64> {
+                 continue;
+             }
+             let Ok(env) = std::fs::read(format!("/proc/{pid}/environ")) else { continue };
++            // Darling's namespace holder (one per mounted runtime, darling-userns.sh) keeps the environment of the boot
++            // that started it and outlives that phone: it is not the phone
++            if std::fs::read(format!("/proc/{pid}/cmdline")).is_ok_and(|c| c == b"sleep\x002147483647\x00") {
++                continue;
++            }
+             let Some(mut v) = env.split(|b| *b == 0).find_map(|e| e.strip_prefix(b"A64_DEVICE=")).map(|v| String::from_utf8_lossy(v).into_owned()) else { continue };
+             if !v.starts_with('/') {
+                 match std::fs::read_link(format!("/proc/{pid}/cwd")) {
