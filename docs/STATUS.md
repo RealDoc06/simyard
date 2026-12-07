@@ -179,12 +179,19 @@ Doc's instruction on 2026-12-04: finish everything still open.
       crash reports. So devbox's 127 s, homed at 42 s and the assetsd loop came from devbox being short
       on RAM, not from the phone. Nothing here reaches the 30% bar. x86Sim's own jetsam kills idle
       daemons after 30 to 60 s (32 kills in 11 minutes) to save RAM at the cost of restarts: kept,
-      RAM is devbox's limit. Open: managedappdistributiond's reason, then the write-up.
+      RAM is devbox's limit. managedappdistributiond's 20 s loop is stock behaviour once an app is
+      installed (it exits 0 by itself), left as is. Memory pressure is not a cause: the phone only gets
+      x86Sim's simulated warning, never the host's state; devbox's slow phone was page faults from 4 GB
+      in swap. Written up in BENCHMARKS with the on-demand drawing entry (#53, which also adds
+      `scripts/bench-rest.ts`, the method for the final table's CPU-at-rest row).
+      Still being measured: restarts after x86Sim's idle kills are up to 40% of the held phone's CPU,
+      and Apple does not kill idle daemons. One boot with the kills off. Rule: proposed only if CPU at
+      rest falls 30% and the phone's memory rises under 10%.
     - **On-demand drawing: measured, not adopted (2026-12-07).** A still screen already costs nothing
       (2 presents in 120 s at Home). Pausing the compositor when nobody reads would save about 11 of
       13.7 s of renderer CPU on a launch, but apps that draw with Metal would step differently when
       nobody watches, and every `simyard launch` reads frames from its first poll, so agents would
-      save nothing. Write-up comes with the rest-CPU docs PR.
+      save nothing. Written up in BENCHMARKS (#53).
     - **Disk floor breached once, 2026-12-07:** devbox dipped to 7.9 GB free when a mistaken
       `simyard take --phone` rebuilt the 27.3 beta 2 pool during the parking runs. That pool was
       deleted again; 8.9 GB free after. Ordered: clones removed to 13 GB free before any boot, free
