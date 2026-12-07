@@ -206,9 +206,10 @@ Doc's instruction on 2026-12-04: finish everything still open.
       new contact, only the tapped one took the text; fresh boot, the tap on Settings' search field
       returned after 17.2 s with the keyboard up and `type` took 2.7 s; 5 CLI taps on a button 2.06 to
       2.32 s. I resolved the conflict with main (BENCHMARKS, both sections kept).
-    - PR #39 (follow-up to #21, open): CodeRabbit's quick fixes and the known limits in SERVICES.md. A
+    - PR #39 (follow-up to #21): CodeRabbit's quick fixes and the known limits in SERVICES.md. A
       second batch of 13 threads goes in too: quick ones fixed, the two harder ones only if a few lines,
-      else known limits. Live proof (`no-lock`, `taker`, `unreset`) still owed.
+      else known limits. Merged 2026-12-07. Live on devbox: `no-lock` 9 of 9, `taker` 11 of 11 (the
+      next take thaws in 4.4 s), `unreset` 4 of 4. Not fixed, listed as known limits in SERVICES.md.
     - Merged: PR #36, a take that finds a phone being reset after `pool up` waits for it instead of failing
       with "No room" (found by the #21 race case; unit test; live on devbox: the take booted the stopped
       phone and handed it out after 133 s, no new clone). Known and left: when every
