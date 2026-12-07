@@ -1,0 +1,13 @@
+start 08:04:57, load 4.37 io 42.79%
+  waiting for:  (08:19:12)
+take rc=0 256 s, load 22.30 io 48.50%
+phone se841c81-1
+install rc=0
+window start 08:42:58, load 1.89 io 3.77%
+idle done 08:47:11, load 0.61 io 0.29%
+launches done 08:48:26, load 0.79 io 1.74%
+
+pool down 08:48:33
+window end 08:48:33
+/dev/sda1       118G   60G   54G  53% /
+M13DONE
