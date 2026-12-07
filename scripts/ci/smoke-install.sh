@@ -9,6 +9,7 @@ src="$RUNNER_TEMP/apfs-fuse"
 git clone https://github.com/sgan81/apfs-fuse "$src"
 git -C "$src" checkout 66b86bd525e8cb90f9012543be89b1f092b75cf3
 git -C "$src" submodule update --init --recursive
+git -C "$src" apply "$PWD"/patches/apfs-fuse/*.patch
 cmake -S "$src" -B "$src/build"
 cmake --build "$src/build" --target apfs-fuse -j4
 # scripts/runtime.sh unpacks the compressed parts of Apple's download with the lzfse tool (src/aea.ts).

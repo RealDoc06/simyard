@@ -3,7 +3,8 @@
 # from a pinned commit (reads Apple's runtime image), the lzfse tool from the same checkout (src/aea.ts unpacks
 # the compressed parts of Apple's download with it) and Debian's fuse-overlayfs unpacked from its package (the
 # writable layer on top of the runtime and of each phone). `simyard setup` runs it; it does nothing when all
-# three are there.
+# three are there and apfs-fuse was built with today's patches/apfs-fuse/ (else it rebuilds apfs-fuse; a mounted
+# runtime keeps the old one until `scripts/runtime.sh unmount BUILD` and `mount BUILD`, with no phone on it).
 # Usage: scripts/setup-tools.sh [--check]   --check: exit 0 when ready, 1 when not, change nothing.
 set -euo pipefail
 
@@ -14,6 +15,9 @@ build=$tools/apfs-build
 src=$base/src/apfs-fuse
 apfs_repo=https://github.com/sgan81/apfs-fuse
 apfs_sha=66b86bd525e8cb90f9012543be89b1f092b75cf3
+apfs_patches=("$(dirname "$(realpath "$0")")"/../patches/apfs-fuse/*.patch)
+# Which patches the built apfs-fuse has: their combined hash, kept next to it
+patched() { cat "${apfs_patches[@]}" | sha256sum | cut -d' ' -f1; }
 
 # The reference LZFSE tool, from the lzfse checkout apfs-fuse pins as a submodule.
 build_lzfse() {
@@ -21,7 +25,7 @@ build_lzfse() {
     mv -f -- "$build/lzfse.new" "$build/lzfse"
 }
 
-if [[ -x $build/apfs-fuse && -x $debs/usr/bin/fuse-overlayfs ]]; then
+if [[ -x $build/apfs-fuse && -x $debs/usr/bin/fuse-overlayfs && $(cat "$build/patched" 2>/dev/null) == "$(patched)" ]]; then
     if [[ ! -x $build/lzfse ]]; then
         if [[ ${1:-} == --check ]]; then
             echo "lzfse is missing from $tools"
@@ -33,7 +37,7 @@ if [[ -x $build/apfs-fuse && -x $debs/usr/bin/fuse-overlayfs ]]; then
     exit 0
 fi
 if [[ ${1:-} == --check ]]; then
-    echo "apfs-fuse or fuse-overlayfs is missing from $tools"
+    echo "apfs-fuse or fuse-overlayfs is missing from $tools, or apfs-fuse lacks a patch"
     exit 1
 fi
 
@@ -66,10 +70,12 @@ for deb in "$debs"/*.deb; do
     rm -- "$deb"
 done
 
-# apfs-fuse at the pinned commit, with its pinned lzfse submodule, linked against the unpacked libfuse3.
+# apfs-fuse at the pinned commit with our patches, with its pinned lzfse submodule, linked against the unpacked
+# libfuse3.
 [[ -d $src/.git ]] || git clone --quiet "$apfs_repo" "$src"
-git -C "$src" checkout --quiet "$apfs_sha"
+git -C "$src" checkout --quiet --force "$apfs_sha"
 git -C "$src" submodule update --init --quiet
+git -C "$src" apply "${apfs_patches[@]}"
 export CPATH=$debs/usr/include LIBRARY_PATH=$debs/usr/lib/x86_64-linux-gnu
 log=$build.log
 if ! { "$cmake" -S "$src" -B "$build" -DCMAKE_BUILD_TYPE=Release -DUSE_FUSE3=ON &&
@@ -78,5 +84,6 @@ if ! { "$cmake" -S "$src" -B "$build" -DCMAKE_BUILD_TYPE=Release -DUSE_FUSE3=ON 
     exit 1
 fi
 rm -- "$log"
+patched > "$build/patched"
 build_lzfse
 echo "apfs-fuse, lzfse and fuse-overlayfs are in $tools"
