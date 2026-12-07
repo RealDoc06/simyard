@@ -13,8 +13,8 @@ fresh clone of the template, and `settle`, for a watcher that runs anyway,
 stops one that runs. The pool's state is written only when it changed.
 ---
  tools/launcher/core/src/idle.rs |   9 +
- tools/launcher/core/src/pool.rs | 326 ++++++++++++++++++++++++++------
- 2 files changed, 274 insertions(+), 61 deletions(-)
+ tools/launcher/core/src/pool.rs | 295 +++++++++++++++++++++++++++-----
+ 2 files changed, 260 insertions(+), 44 deletions(-)
 
 diff --git a/tools/launcher/core/src/idle.rs b/tools/launcher/core/src/idle.rs
 index 20469d3..a00bb1f 100644
@@ -51,7 +51,7 @@ index 20469d3..a00bb1f 100644
          if empty > 60 {
              say("no phone runs: done");
 diff --git a/tools/launcher/core/src/pool.rs b/tools/launcher/core/src/pool.rs
-index 83a1af4..2f7e129 100644
+index ab1eacb..3ef68b8 100644
 --- a/tools/launcher/core/src/pool.rs
 +++ b/tools/launcher/core/src/pool.rs
 @@ -97,6 +97,13 @@ pub struct Member {
@@ -109,66 +109,36 @@ index 83a1af4..2f7e129 100644
      m.worker = Some(child.id());
      m.worker_start = proc_start(child.id());
      // a long-lived caller (the MCP server, the hub) waits for it, so it leaves no zombie
-@@ -423,30 +442,35 @@ fn reap(st: &mut State) {
-     let ids: Vec<String> = st.members.keys().cloned().collect();
-     for id in ids {
-         let m = st.members[&id].clone();
--        match m.state.as_str() {
--            "leased" => {
--                let Some(l) = &m.lease else {
--                    st.members.get_mut(&id).unwrap().state = "free".into();
--                    continue;
--                };
--                let hold = holds.get(&hold_key(&id)).filter(|h| h.who.holder == l.holder);
--                let expires = hold.map_or(l.expires as f64, |h| h.expires);
--                if !holder_alive(l) {
--                    end_lease(st, &id, &format!("holder {} (pid {}) is gone", l.holder, l.holder_pid.unwrap_or(0)), None);
--                } else if l.held && hold.is_none() {
--                    // its room went to a boot that waited (crate::limits), which stops it: cleaned while it is off
--                    end_lease(st, &id, &format!("parked by {}: its room went to a waiter", l.holder), Some(if l.reset == "none" { "none" } else { "clean" }));
--                } else if !l.parks && t as f64 >= expires {
--                    end_lease(st, &id, &format!("lease of {} expired", l.holder), None);
--                }
--            }
+@@ -450,17 +469,22 @@ fn reap(st: &mut State) {
+                     end_lease(st, &id, &format!("lease of {} expired", l.holder), None);
+                 }
+             }
 -            "resetting" if !worker_running(&m) => {
 -                let mm = st.members.get_mut(&id).unwrap();
 -                mm.state = "free".into();
 -                mm.worker = None;
 -                mm.worker_start = None;
-+        if m.state == "leased" {
-+            let Some(l) = &m.lease else {
-+                st.members.get_mut(&id).unwrap().state = "free".into();
-+                continue;
-+            };
-+            let hold = holds.get(&hold_key(&id)).filter(|h| h.who.holder == l.holder);
-+            let expires = hold.map_or(l.expires as f64, |h| h.expires);
-+            if !holder_alive(l) {
-+                end_lease(st, &id, &format!("holder {} (pid {}) is gone", l.holder, l.holder_pid.unwrap_or(0)), None);
-+            } else if l.held && hold.is_none() {
-+                // its room went to a boot that waited (crate::limits), which stops it: cleaned while it is off
-+                end_lease(st, &id, &format!("parked by {}: its room went to a waiter", l.holder), Some(if l.reset == "none" { "none" } else { "clean" }));
-+            } else if !l.parks && t as f64 >= expires {
-+                end_lease(st, &id, &format!("lease of {} expired", l.holder), None);
-             }
--            _ => {}
-+        }
-+    }
-+    ended(st);
-+}
-+
-+/// Members whose reset worker ended are free again: dirty when it did not finish. Under the lock; starts nothing.
-+fn ended(st: &mut State) {
-+    let pool = st.pool.clone();
-+    for (id, m) in st.members.iter_mut().filter(|(_, m)| m.state == "resetting" && !worker_running(m)) {
-+        m.state = "free".into();
-+        m.worker = None;
-+        m.worker_start = None;
-+        if m.dirty {
-+            m.note = format!("{}; the reset did not finish ({pool}.{id}.reset.log): to be made again", m.note);
+-            }
++            "resetting" if !worker_running(&m) => ended(&st.pool, &id, st.members.get_mut(&id).unwrap()),
+             _ => {}
          }
      }
  }
-@@ -661,6 +685,30 @@ fn wait_gone(dev: &Path, secs: u64) -> Result<()> {
+ 
++/// A member whose reset worker ended is free again: dirty when the reset did not finish. Under the lock.
++fn ended(pool: &str, id: &str, m: &mut Member) {
++    m.state = "free".into();
++    m.worker = None;
++    m.worker_start = None;
++    if m.dirty {
++        m.note = format!("{}; the reset did not finish ({pool}.{id}.reset.log): to be made again", m.note);
++    }
++}
++
+ /// Keeps the measured cost when there is one now
+ fn remeasure(st: &mut State, lv: &BTreeMap<String, instance::Summary>) {
+     let m = measure(st, lv);
+@@ -671,6 +695,30 @@ fn wait_gone(dev: &Path, secs: u64) -> Result<()> {
      bail!("{}: {} process(es) still run after its stop", dev.display(), crate::devlife::data_procs(dev))
  }
  
@@ -199,7 +169,7 @@ index 83a1af4..2f7e129 100644
  /// Boots the pool's template once to its home screen and stops it: clones start from a phone that booted
  pub fn prepare_template(tpl: &Instance, log: &mut dyn FnMut(&str)) -> Result<()> {
      if instance::home_marker(&tpl.dir).exists() {
-@@ -770,7 +818,15 @@ pub fn up(pool: &str, n: usize, o: &UpOpts, log: &mut dyn FnMut(&str)) -> Result
+@@ -780,7 +828,15 @@ pub fn up(pool: &str, n: usize, o: &UpOpts, log: &mut dyn FnMut(&str)) -> Result
              log(&format!("{name}: cloned from {} in {:.1} s ({})", tpl.name, t0.elapsed().as_secs_f64(), if reflink { "reflink" } else { "full copy: this file system has no reflinks" }));
          }
          with_state(pool, |st| {
@@ -216,7 +186,7 @@ index 83a1af4..2f7e129 100644
              Ok(())
          })?;
          if with_watches {
-@@ -995,7 +1051,7 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
+@@ -1005,7 +1061,7 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
                  cancelled = true;
                  return Ok(None);
              };
@@ -225,7 +195,7 @@ index 83a1af4..2f7e129 100644
              let watch_ready = |m: &Member| m.watch.as_ref().is_some_and(|w| ready(lv.get(w)));
              let nfree = st.members.values().filter(free).count();
              let id = if nfree <= ahead {
-@@ -1088,6 +1144,12 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
+@@ -1098,6 +1154,12 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
          if let (Some(mut t), Some(id)) = (got.clone(), setup) {
              let left = (until - t0.elapsed().as_secs_f64()).max(0.0) as u64;
              let r = (|| -> Result<Option<String>> {
@@ -238,7 +208,7 @@ index 83a1af4..2f7e129 100644
                  let w = if o.paired_watch { Some(ensure_watch(pool, &id, &mut |s| tracing::info!(component = "pool", device = %id, "{s}"))?) } else { None };
                  bring_up_as(&id, w.as_deref(), &who, left)?;
                  Ok(w)
-@@ -1107,6 +1169,7 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
+@@ -1117,6 +1179,7 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
                          }
                          if let Some(m) = st.members.get_mut(&id) {
                              m.note.clear();
@@ -246,7 +216,7 @@ index 83a1af4..2f7e129 100644
                          }
                          Ok(())
                      })?;
-@@ -1215,8 +1278,12 @@ pub fn renew(pool: &str, phone: &str, ttl_s: u64) -> Result<u64> {
+@@ -1225,8 +1288,12 @@ pub fn renew(pool: &str, phone: &str, ttl_s: u64) -> Result<u64> {
  }
  
  /// The reset worker (`x86sim pool _reset`): runs detached, then the member is free again (reap sees the worker gone).
@@ -260,7 +230,7 @@ index 83a1af4..2f7e129 100644
      opt_in_ksm();
      let inst = instance::find(id).context("device vanished")?;
      let watch = with_state(pool, |st| Ok(st.members.get(id).and_then(|m| m.watch.clone())))?.and_then(|w| instance::find(&w));
-@@ -1247,13 +1314,18 @@ pub fn reset_worker(pool: &str, id: &str, mode: &str, apps_at_take: &[String], w
+@@ -1257,13 +1324,18 @@ pub fn reset_worker(pool: &str, id: &str, mode: &str, apps_at_take: &[String], w
          std::fs::remove_dir_all(&d.dir)?;
          clone_phone(&t, d.id.strip_prefix("device-a64-").unwrap_or(&d.id)).map(|_| ())
      };
@@ -280,7 +250,7 @@ index 83a1af4..2f7e129 100644
              }
          }
          crate::hid::Hid::new(&d.sock).press_for("home", 100);
-@@ -1321,7 +1393,26 @@ pub fn reset_worker(pool: &str, id: &str, mode: &str, apps_at_take: &[String], w
+@@ -1331,7 +1403,26 @@ pub fn reset_worker(pool: &str, id: &str, mode: &str, apps_at_take: &[String], w
          }
          _ => {}
      }
@@ -308,7 +278,7 @@ index 83a1af4..2f7e129 100644
  }
  
  // ---- status / down ----
-@@ -1406,7 +1497,8 @@ pub fn status(pool: &str) -> Result<PoolStatus> {
+@@ -1416,7 +1507,8 @@ pub fn status(pool: &str) -> Result<PoolStatus> {
                  phone: s.map(|s| s.name.clone()).unwrap_or_else(|| m.id.clone()),
                  id: m.id.clone(),
                  state: m.state.clone(),
@@ -318,7 +288,7 @@ index 83a1af4..2f7e129 100644
                  hung: s.is_some_and(|s| s.hung),
                  phase: s.map(|s| s.state.clone()).unwrap_or_else(|| "missing".into()),
                  memory_mb: s.map(|s| s.memory_mb).unwrap_or(0.0),
-@@ -1467,31 +1559,50 @@ pub fn pools() -> Vec<String> {
+@@ -1477,31 +1569,50 @@ pub fn pools() -> Vec<String> {
      v
  }
  
@@ -389,7 +359,7 @@ index 83a1af4..2f7e129 100644
      if delete {
          let mut ids: Vec<String> = st.members.keys().cloned().collect();
          ids.extend(st.members.values().filter_map(|m| m.watch.clone()));
-@@ -1532,18 +1643,42 @@ pub fn down(pool: &str, delete: bool, force: bool, log: &mut dyn FnMut(&str)) ->
+@@ -1542,18 +1653,45 @@ pub fn down(pool: &str, delete: bool, force: bool, log: &mut dyn FnMut(&str)) ->
                  let _ = std::fs::remove_file(e.path());
              }
          }
@@ -417,7 +387,10 @@ index 83a1af4..2f7e129 100644
 +            continue;
 +        }
 +        let r = with_state(&pool, |st| {
-+            ended(st);
++            let name = st.pool.clone();
++            for (id, m) in st.members.iter_mut().filter(|(_, m)| m.state == "resetting" && !worker_running(m)) {
++                ended(&name, id, m);
++            }
 +            for m in st.members.values().filter(|m| m.dirty && m.state == "free" && runs(m)) {
 +                for d in std::iter::once(&m.id).chain(&m.watch).filter(|d| up.contains(*d)) {
 +                    match crate::sim::stop(&var_dir(d)) {
@@ -441,7 +414,7 @@ index 83a1af4..2f7e129 100644
  }
  
  #[cfg(test)]
-@@ -1598,6 +1733,75 @@ mod tests {
+@@ -1608,6 +1746,75 @@ mod tests {
          let _ = std::fs::remove_file(&p);
      }
  
@@ -456,7 +429,7 @@ index 83a1af4..2f7e129 100644
 +        // a reset whose worker ended unfinished: free and dirty, never taken
 +        let mut st = State { pool: "p".into(), ..Default::default() };
 +        st.members.insert("a".into(), Member { id: "a".into(), state: "resetting".into(), worker: Some(0x3fff_fff0), worker_start: Some(1), dirty: true, ..Default::default() });
-+        ended(&mut st);
++        ended("p", "a", st.members.get_mut("a").unwrap());
 +        assert!(st.members["a"].state == "free" && st.members["a"].dirty && !takeable(&st.members["a"], true));
 +    }
 +
