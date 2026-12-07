@@ -20,9 +20,9 @@ the 8 GB floor and resumed at 00:52 with 23.8 GB free; it re-measures its baseli
 while the CPUs were busy are not trustworthy, and its scripts now stop at 10 GB free. If those builds start
 again, simyard pauses again.
 
-**OK to report a crash to x86Sim?** An accessibility read while Settings is suspended can kill Settings (x86Sim's
-`host/simax/simax.m` writes to a closed socket; `SO_NOSIGPIPE` would fix it). Found by the fidelity agent, not
-filed: issues on other people's repos are your call.
+**OK to send a fix to x86Sim?** An accessibility read while Settings is suspended could kill Settings (x86Sim's
+`host/simax/simax.m` answered on a closed socket). Fixed here by patch 0060 (PR #44), written so it can go
+upstream as it is. Not sent: issues and PRs on other people's repos are your call.
 
 One switch only you can flip, and two things to know:
 
@@ -193,7 +193,7 @@ Doc's instruction on 2026-12-04: finish everything still open.
       CodeRabbit's quick ones (an absurd idle setting panics, the setting file is not written atomically,
       a deleted paired watch counts as a hold, an unconfirmed freeze is reported as frozen, a take retries
       the same phone); four narrow ones are answered and listed as known limits.
-    - PR #29 (dd900cd, main merged), reviewed by GPT Sol, fixes in progress. Measured again on devbox with its patch set
+    - PR #29: merged. Measured again on devbox with its patch set
       installed: tap through MCP 1.53 to 1.64 s (was 2.48 s), screen read 0.53 to 0.60 s (was 1.33 s);
       typing after a fresh boot works (tap on Settings' search field 10.4 s with the keyboard up, `type`
       2.8 s); cold live suite 61 of 61 in 349 s.
@@ -201,9 +201,15 @@ Doc's instruction on 2026-12-04: finish everything still open.
       still return before the keyboard; any focused field ends the wait, so a tap on field B can return
       while A has the focus and `type` writes into A; the wait limits can stretch; `--sample` has no upper
       bound. Back with the author; I read the fix and merge.
-    - PR #39 (follow-up to #21, open): CodeRabbit's quick fixes and the known limits in SERVICES.md. A
+      Merged 2026-12-07 (PR #29). Fixed as asked: the tap waits for its own field, a busy answer counts
+      as none, limits hold inside a pass, `--sample` is 0 to 10 s. Live after the fixes: two fields in a
+      new contact, only the tapped one took the text; fresh boot, the tap on Settings' search field
+      returned after 17.2 s with the keyboard up and `type` took 2.7 s; 5 CLI taps on a button 2.06 to
+      2.32 s. I resolved the conflict with main (BENCHMARKS, both sections kept).
+    - PR #39 (follow-up to #21): CodeRabbit's quick fixes and the known limits in SERVICES.md. A
       second batch of 13 threads goes in too: quick ones fixed, the two harder ones only if a few lines,
-      else known limits. Live proof (`no-lock`, `taker`, `unreset`) still owed.
+      else known limits. Merged 2026-12-07. Live on devbox: `no-lock` 9 of 9, `taker` 11 of 11 (the
+      next take thaws in 4.4 s), `unreset` 4 of 4. Not fixed, listed as known limits in SERVICES.md.
     - Merged: PR #36, a take that finds a phone being reset after `pool up` waits for it instead of failing
       with "No room" (found by the #21 race case; unit test; live on devbox: the take booted the stopped
       phone and handed it out after 133 s, no new clone). Known and left: when every
@@ -250,7 +256,29 @@ Doc's instruction on 2026-12-04: finish everything still open.
       delete that fails half way can strand a stale phone on retry; the gate lets a dangling marker link
       through and a saved and restored clone loses its marker; patch 0046 no longer applies on main (idle
       freeze). All bounded, so one fix pass on exactly these, then one last narrow re-check.
-      Fixes pushed (4a341c1), lab proofs running, then the re-check. Five clean pairs on the lab, option
+      Fixes and proofs pushed (d8e611f), last narrow re-check by GPT Sol running. Lab, plain pool: a
+      stale phone refuses at start, take and save within 1 s and names `simyard pool rm`; rm refuses
+      while a phone runs or is being reset (x86Sim's own delete refuses too); a delete that fails half
+      way keeps folder, marker and state, and the retry leaves nothing.
+      Re-check (GPT Sol, d8e611f): do not merge. Closed: the linked folder, the patch order, the docs.
+      Open, mostly in x86Sim's own surface around our code: a start by hand can overlap the delete; the
+      delete can pick a phone by display name when the template is missing; an unreadable state file is
+      treated as an empty pool; x86Sim's own `clone` copies a stale phone without asking the gate.
+      Decision: no further review round. One final small pass (six items, a few lines each, the rest
+      written up as known limits), and the option is measured on devbox's SSD. Under 20% gain there on
+      both take and first install: #35 is closed as "measured, not adopted". 20% or more on either: I
+      read the pass myself and merge it, opt-in, off by default, against the reviewer's last verdict,
+      and say so in the PR.
+      Final pass pushed (a35c68b): the delete finds phones by folder id only, refuses on an unreadable
+      state file and takes each member's lifecycle lock first; x86Sim's `clone` and the boot's copy ask
+      the gate; the rest is under "Known limits" in SERVICES.md. Lab: `x86sim clone` of a stale member
+      refuses, `pool rm` refuses while a member's lock is held. Waiting for the devbox SSD number.
+      **Decided 2026-12-07: closed, not adopted.** devbox (SSD), 5 alternating pairs, skip confirmed
+      active: take from a stopped pool 110 s against 113 s (3%), first install 95 s against 99 s (4%),
+      second install 17 s against 19 s. Under the 20% bar on both. It pays on a slow disk (lab: 78
+      against 128 s) and not on an SSD, and it would carry a gate, a marker, a new command and limits
+      that stayed open after six review rounds. Branch parked at a35c68b; written up in
+      `docs/BENCHMARKS.md` (PR #48, merged), PR #35 closed. The test pool is removed, no marker is left on devbox. Five clean pairs on the lab, option
       on against off, medians: take from a stopped pool 78 s against 128 s (shorter in 4 of 5), first
       install 56 s against 102 s, second install 10 s against 47 s.
     - First install after a boot, what is left with #35: 21 to 52 s. installd reads the Info.plist of every
@@ -276,7 +304,33 @@ Doc's instruction on 2026-12-04: finish everything still open.
       Rerun (12 pinned pairs, one quiet window): launch command to first app frame 6.18 s stock against
       5.66 s, 8.5% shorter; warm pairs 8.4%. Under 10% on both, so closed. Its cost would have been 520 s
       more setup, a retranslation of the runtime and a gain tied to one runtime build. Written up in
-      `docs/BENCHMARKS.md` (PR #40, merged). PR #31 was stacked on it and has to stand on main alone.
+      `docs/BENCHMARKS.md` (PR #40, merged). PR #31 stands on main without it (rebased, edc6ff3, draft).
+      Next for the speed agent: the first install after a boot (kept only if at least 30% shorter).
+      Both leads closed, not adopted (`docs/BENCHMARKS.md`, PR #46, merged). The runtime mount already
+      caches lookups for good; the cost is per call through Darling and the translator. Only an install
+      starts installd's scan; a refused install does too (next preflight 0.02 s) but leaves log lines
+      and state files a stock phone does not have, so it is out.
+      Next for the speed agent, a measurement, no fix: where a cold launch goes from the launch command
+      to the first app frame (5.7 to 6.2 s on the lab; the zoom lasts 53 to 70 frames against Apple's
+      13). A fix is ordered only for an estimated gain of 15% or more that is not tied to one runtime
+      build.
+      Result (lab, 3 cold launches each): Counter's first app frame at 6.5 s, Settings' content at 8.5 s.
+      73% is the app's own main thread between `main` and its first frame, CPU-bound in already
+      translated code. Translating new code is 0.2 to 0.3 s (3%): the ahead-of-time image covers 99.9%
+      of what Counter runs. dyld 0.5 to 1.6 s (fixes tied to one runtime build, out). The CLI's own
+      start 0.5 to 0.9 s (MCP callers do not pay it). Nothing reaches 15% yet. Ordered: one profile of
+      that main-thread stretch; if it is flat the item closes (the launch is as fast as the translator
+      runs UIKit). Also asked: mtlvk used 7 to 14 s of CPU per launch, the largest user; is that drawn
+      when nobody reads frames?
+      Profile (PR #49, merged, "Where a cold launch goes"): Counter is not flat. 1.35 to 1.42 s (21% of
+      its launch) is UIKit loading accessibility bundles before the first frame, most of it dyld walking
+      every loaded image, translated. Settings is flat (layout, commit, SwiftUI's update). Decisions: a
+      native image lookup in the translator is not ordered (the same walk made native in #30 measured
+      8.5%); the lever is draft PR #31, which moves that load to after the first frame. Its devbox runs
+      (20 launch-then-tap, recording, 5 pairs) move to the front of the devbox queue, then GPT Sol.
+      mtlvk: drawing is not on demand. With nobody reading frames it used the same CPU (12.47 against
+      12.37 s over 15 s for Counter). Ordered: a scoping of on-demand drawing that keeps a reader's
+      frames identical (where the CPU goes, the smallest design, the saving). No patch yet.
     - **Disk: #23, #32, #33 ready, in review by GPT Sol.** The disk agent checked Neon's rebase (same
       commits, plus sound edits to `scripts/runtime.sh`) and re-ran its claims with logs: installing a
       second runtime 6 min 23 s and +8.27 GB; `runtime rm` of it while a phone of the other runtime booted
@@ -310,8 +364,67 @@ Doc's instruction on 2026-12-04: finish everything still open.
       Merged: #38, `release` trims the phone's system log store to its newest 64 MB per book (devbox's
       long-lived phone holds 839 MB there, about 130 MB with the cap, calculated). Nothing changes during
       a lease; noted in `docs/SERVICES.md`. Live on the lab: logs kept being written, `simyard logs`
-      worked, home screen complete. Next from the disk agent: re-clone on release, a template that already
-      holds the assets.
+      worked, home screen complete.
+      Merged: #41 (patch 0050), a template that kept running after its first boot can be cloned again
+      (the clone failed on a Photos search index and on widget timelines; lab: 204 s clone after 45 min).
+      Not adopted: a template that waits for Apple's assets (45 min wait, the clone still downloaded the
+      717 MB Siri asset itself), and re-clone on release (a full boot per release, and the phone has the
+      assets back within minutes; a release keeps them anyway, only an erase or a fresh clone downloads).
+      Experiment (lab): a phone made from a phone that already holds the 717 MB asset does not download
+      it again (20 min at its home screen, sizes and change times steady).
+      Second-boot test (lab): the template's second boot did not get the asset in 20 min (126 MB), and
+      this time its clone did not download either. The download looks timed, about an hour after a
+      phone first runs (a reading, not proven). A free phone is paused, so most phones in agent use
+      never download it. Closed: not adopted (`docs/BENCHMARKS.md`, PR #42, merged).
+      Also closed (same PR): phones sharing blocks on ext4 through the kernel's own overlayfs. It mounts
+      without sudo, but does not behave like a full copy: a folder that came from the template cannot be
+      renamed, a hard link splits in two, a reader keeps the template's bytes; the options that fix it
+      need privileges. So on ext4 a reflink volume (XFS in a file, one sudo mount) stays the only way.
+      The disk work is done except that decision. The agent now does fidelity round 3 on the lab: the
+      Settings stop on an accessibility read, the clock 1 pt to the right, the first black launch card.
+      Found: the first two are in x86Sim's arm64 shim libraries (`host/simax`, `host/simfb`), which
+      x86Sim builds on a Mac and ships prebuilt; our patch installer does not build them. Linux can
+      (clang and the SDK from `setup xcode`, the bundle's own LLD). Decision: a small shim build step
+      in `apply-patches.sh` as its own PR; without the toolchain the shim patches are skipped with a
+      clear line and everything else applies as today.
+      Merged: PR #43, the shim build step (`host/simax` for now). Proved: built on devbox, installed
+      and reverted byte for byte; a phone on the lab booted on the Linux-built library; the skip path
+      without a toolchain. I fixed one bug before merging (a shim that failed to compile was not
+      noticed). CI has no toolchain, so shim patches are not compiled there.
+      Merged: PR #44 (patch 0060), fidelity item 1: a screen read no longer ends a suspended app.
+      Lab: Settings died 3 of 3 times before (SIGPIPE), kept its pid 20 of 20 times after. `setup status`
+      now says when shim patches were skipped and names `simyard setup xcode`. Not yet on devbox's
+      phones: the installed set there is the devbox agent's.
+      Item 3 (black card on the first cold launch): cause not settled. Lab, 3 fresh boots: it can only
+      happen on an app's first launch on a phone (later launches use the saved snapshot); SpringBoard
+      never logged a timed-out request; Contacts' launch image failed on a resource check
+      (`errSecCSBadResource` on an unchanged nib of Apple's), not on timing. The lab cannot record under
+      its load. Next: 5 recorded fresh boots on devbox (queued), and one macOS runner reference run of
+      the same first launches. Timing on screen: small launcher patch. Resource check on screen and not
+      on Apple's: scoped first. Neither in 5 of 5: closed as not reproduced.
+      Reference run on a macOS runner (PR #45, merged): Apple's own first launch of Contacts shows a
+      black card too (72 frames) with the same resource error, so that part is not a difference and is
+      closed. Apple's Settings shows its white launch image. Left: Settings' first launch on ours, 5
+      recorded fresh boots on devbox (queued).
+      New, found on devbox 2026-12-07: the first recording after a fresh boot shows only the boot logo
+      for its whole length (simyard's `record` and x86Sim's own recorder), while screenshots are live;
+      a second recording is right. With the fidelity agent: cause and fix at the cause, 5 fresh boots
+      as proof. Until then, record twice after a fresh boot.
+      Item 2 (clock): Apple's clock spans x 170 to 265 px, ours 173 to 268. The display mask is not the
+      cause: no phone process ever asks simfb for it. Capabilities match Apple's except always-on-time,
+      which changes nothing. The island's position and the clock's width match; only the status bar's
+      leading inset is 1 pt larger. Last lead: what Apple's framebuffer service tells iOS about the
+      display beyond our simfb. Decision: 2 hours, time-boxed (display values the phone logs against
+      Apple's first, then Apple's client library, read only, nothing of Apple's written down beyond
+      names and layouts). Found: small simfb patch. Not found: written up as an open difference.
+      Cause found 45 min in, and it is not the display: the clock's text. Apple's status bar time
+      override holds "9:41" plus a narrow no-break space (what is left of the AM marker's separator);
+      x86Sim's `host/openurl/devctl.m` trims it, so the label is 1.67 pt narrower and, being centred,
+      starts 1 pt to the right. With a 10-line fix built on Linux the clock spans x 170 to 265 px,
+      Apple's exactly. Merged: PR #47 (patch 0061 plus an openurl build recipe). Status bar scores
+      against Apple's: Home 0.989 to 0.998, Settings and General 0.985 to 1.000, no region lower.
+      Verified for en_US only; ISO dates left as before. Not on devbox's phones until main's set is
+      applied there.
       For upstream: x86Sim's own `pool status` writes a predictable `.reflink-probe` file and follows a
       symlink there.
     - Asked Doc: phones on an XFS volume on devbox (one sudo loop mount) would save about 1.4 GB per phone.
@@ -381,12 +494,12 @@ Doc's instruction on 2026-12-04: finish everything still open.
   Still different from Apple's simulator:
   - the launch zoom lasts 53 to 70 frames here against Apple's 13, because the app's first frame takes over a
     second on these CPUs. That is speed, not content, and belongs to the optimization work.
-  - the status bar clock sits 1 pt to the right. The files it may depend on are now on devbox (2026-12-05):
+  - (fixed 2026-12-07, PR #47) the status bar clock sat 1 pt to the right. The files it may depend on are now on devbox (2026-12-05):
     Xcode 27.2 was downloaded again, and the iPhone 17 Pro display mask (`4E5532ED-...pdf`, 1206 x 2622) and
     sensor bar image (`sensor_bar_class_04.pdf`) sit inside its `XcodeSystemResources.pkg`, which x86Sim never
     reads. Kept under `~/.local/share/simyard/apple/xcode-27.2` (146 MB, Apple's, never committed); the 2 GB
-    archive is deleted. Next: hand them to the phone through simfb and compare the clock. Waits for the
-    optimization agent, which has the phones.
+    archive is deleted. Next: hand them to the phone through simfb and compare the clock. In progress on the
+    lab (2026-12-07).
   - the first cold launch on a fresh phone can still show a black card while `splashboardd` starts.
   - seen once, not reproduced in five more recordings: the Home wallpaper black for 11 frames.
 - **Known small things.** `simyard ls` counts pool templates as devices and one `sleep` process is left per boot
@@ -488,4 +601,11 @@ Doc's instruction on 2026-12-04: finish everything still open.
   `sudo -n kill -9 <its own launcher pids>` (x86Sim `boot/container.rs`, meant for setuid Darling installs).
   It only ever killed simyard's own processes, but it was never logged and the earlier "no sudo beyond apt"
   statements were wrong. Blocked since PR #15 by `scripts/no-sudo/sudo`.
-- KSM is still on (`run` = 1, `pages_to_scan` = 100) until the next reboot or the undo command above.
+- KSM is off again since devbox restarted on 2026-12-06 09:09 (`run` = 0, read 18:10). The setting does not
+  survive a reboot, so the 1.5 GB it saved across four phones is not there now. Not turned back on yet: it
+  goes into the final re-measure, logged here first.
+- Lab VM (simyard-lab, not devbox), 2026-12-06: `apt-get install -y strace` and `fuse-overlayfs` (speed
+  agent, for the install and mount measurements); `mount -o loop` and `umount` of the disk agent's own XFS
+  test image `~/sy/c/phones-xfs.img`.
+- Lab VM, 2026-12-07: `sysctl kernel.perf_event_paranoid=2` around four profile runs (speed agent), set back
+  to 3 each time.

@@ -504,7 +504,8 @@ read, depending on how much was dropped (156 to 838 MB noted); 3.8, 7.0 and 9.0 
 
 Thaw checks, `scripts/thaw-proof.sh PHONE MINUTES OUT` (Safari on a page that reports the wall clock, a 1 s
 timer, the uptime clock and a CSS animation's position; the phone's file pages are pushed out with
-`memory.reclaim` while it is frozen, the worst a host short of memory does):
+`memory.reclaim` while it is frozen; file pages only, so swapped-out anonymous memory and memory pressure that
+goes on during the thaw are not covered):
 
 | Frozen | CPU while frozen | SpringBoard | Uptime and animation | Wall clock | Timer | Screenshot | Tap, launch, network |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -720,6 +721,102 @@ with the translator patches of #30 installed, which this change does not need):
   followed `launch` at once, and no echo after typing. The same steps passed from a fresh boot at load 25 to 30
   and three times on the booted phone. Whether the switch-off played a part is not known.
 
+### Where a cold launch goes (2026-12-07)
+
+Lab VM (16 cores, mostly idle), home `~/sy/b`, `main`'s patch set (0060 skipped: it needs the iOS toolchain), iOS
+27.3 beta 2. Cold launches of Counter (a SwiftUI app, outside the dyld shared cache) and Settings (a system app in
+it), the app terminated 15 s before each. Timing from 3 alternating launches each at load 2 to 3. The frame ring
+was read throughout, and each launch was `simyard launch`, which returns the screen.
+
+**Timeline** (median seconds from the launch command)
+
+| Mark | Counter | Settings | Source |
+| --- | ---: | ---: | --- |
+| SpringBoard starts on the request | 0.5 to 1.0 | 0.5 to 1.0 | sampler in SpringBoard |
+| App process starts | 1.24 | 1.15 | `/proc` start time |
+| dyld done, `main` runs | 1.77 | 2.72 | translator log (`dyld_sim prepare done`) |
+| Zoom starts on screen | 2.24 | 2.08 | frame ring |
+| Zoom ends, launch screen held | about 3.0 | about 2.9 | frame ring |
+| First app frame | 6.53 | 8.49 (content), 11.16 (settled) | frame ring |
+| `simyard launch` returns | 9.06 | 10.48 | |
+
+Through `x86sim launch` (no Node start, no screen read) the app process starts at 0.6 to 0.7 s instead of 1.1 to
+1.3 s. `simyard help` alone takes 0.49 to 0.51 s; the MCP server keeps its session and does not pay it.
+
+**CPU from the launch command to the first app frame** (median seconds, all of the phone's processes)
+
+| Program | Counter | Settings (to settled) |
+| --- | ---: | ---: |
+| mtlvk (drawing) | 7.07 | 13.77 |
+| The app | 6.01 | 12.21 |
+| SpringBoard | 2.65 | 3.44 |
+| darlingserver | 1.23 | 1.87 |
+| backboardd | 0.96 | 1.41 |
+| runningboardd | 0.46 | 0.69 |
+| All | 23.3 | 39.2 |
+
+- **Translation is not the cost.** The translator's counters (`X86SIM_A64_PROFILE=1`) show 0.2 s of compiling in
+  Counter's process (8.3 s of CPU by 10 s) and 0.3 s in Settings'. SpringBoard compiles about 0.01 s per launch;
+  backboardd and runningboardd nothing.
+- **The ahead-of-time image covers almost all of it.** The translator's `.live` records (blocks run in the last
+  session, and how many were translated live): Counter 54,392 and 56; Settings 96,418 and 9,951; SpringBoard
+  179,230 and 991.
+- **Waiting is small.** The app's main thread from `main` to its first frame is running 85% of the time. It spends
+  3 to 4% in Darling's IPC socket, about 3% in FUSE requests and 1 to 4% on futexes. Runqueue wait over all its
+  threads is 0.15 to 0.6 s. The first launch after a boot adds disk waits: 3.85 s of page reads for Settings
+  (settled at 15.6 s) and 0.54 s of ext4 journal commits for Counter (8.0 s).
+
+**The app's main thread after `main`** (x86Sim's sampler in CPU-time mode, two launches of each app in one boot,
+shares of the sampled main-thread CPU). The sampler starts when the translator logs the end of dyld_sim, about
+0.45 s after `main`, and runs to the first app frame. About 75 to 80% of that window was sampled as CPU.
+
+| By the library the time is spent in | Counter | Settings |
+| --- | ---: | ---: |
+| dyld | 30 to 32% | 4% |
+| Objective-C runtime | 18 to 19% | 18 to 22% |
+| Translator (dispatch and lookups; compiling is about 0.2 s) | 12 to 14% | 11 to 14% |
+| CoreFoundation and Foundation | 10 to 11% | 9 to 10% |
+| libsystem, malloc, dispatch, xpc | 6 to 7% | 13 to 18% |
+| Swift runtime | 6% | 10 to 11% |
+| UIKit | 4 to 5% | 6 to 10% |
+| SwiftUI and AttributeGraph | 4% | 8 to 14% |
+| CoreAnimation, CoreText, Metal | about 1% each or less | about 2% together |
+
+| Inside (inclusive, overlapping) | Counter | Settings |
+| --- | ---: | ---: |
+| Accessibility bundles (`UIApplication(UIKitApplicationAccessibility)` loading them) | 40% | 4 to 4.5% |
+| dyld's image lookups (`findImageMappedAt`) | 19.5% | 2.9% |
+| CoreAnimation commit | 15 to 16% | 26 to 36% |
+| UIKit layout | 15 to 16% | 27 to 37% |
+| AttributeGraph | 7% | 20% |
+| Objective-C method lookup slow path (`lookUpImpOrForward`) | 8% | 13% |
+
+- Counter spends 1.35 to 1.42 s here on accessibility bundles, about 21% of its launch, 1.0 to 1.1 s of it inside
+  dyld. UIKit loads them at
+  launch because application accessibility is on. x86Sim turns it off at boot, and its accessibility shim turns it
+  on the first time anything reads an app's element tree; an agent does that at every launch. Apple's simulator
+  under UI automation does the same work. It is slow here because dyld walks every loaded image to place an
+  address outside the shared cache (`dyld_image_path_containing_address`, `dyld_image_header_containing_address`,
+  `objc_enumerateClasses`), and that walk runs translated. Settings lives in the shared cache and pays 0.3 s.
+- One-time work is small: Counter's second launch in the same boot used 6% less main-thread CPU, with the same
+  split. Settings' second launch used more (9.0 against 6.4 s), with the same split.
+- Settings' profile is flat: SwiftUI's update, UIKit layout and CoreAnimation commit, run as translated code.
+
+**Top costs** (Counter, 6.53 s to its first app frame)
+
+| Cost | Seconds | Share |
+| --- | ---: | ---: |
+| The app's main thread from `main` to its first frame, all told | 4.76 | 73% |
+| Accessibility bundles at launch (inside the above), mostly dyld placing addresses | 1.35 to 1.42 | about 21% |
+| Translator dispatch and lookups on the main thread (inside the above) | 0.45 | about 7% |
+| Launch command until SpringBoard acts (Node start 0.5 s, a new x86Sim MCP process) | 0.5 to 0.9 | 8 to 14% |
+| dyld before `main` (1.57 s for Settings) | 0.53 | 8% |
+| Disk waits, first launch after a boot only | 0.5 to 3.9 | once |
+
+**Drawing during a launch is not on demand.** One launch of each through `x86sim launch`, 15 s watched, with
+nobody reading frames, against the same with a frame reader: mtlvk used 12.47 against 12.37 s (Counter) and
+15.32 against 15.33 s (Settings). Nothing asked for frames in the first run, and mtlvk drew all the same.
+
 ### First install after a boot
 
 Same VM and home. installd logs "Reboot detected" when it starts and its own timing for every install
@@ -746,6 +843,100 @@ Same VM and home. installd logs "Reboot detected" when it starts and its own tim
 - Not tested: whether the scan is slow for the same reason as the boot (the FUSE stack above). 285 lookups at
   the idle-host cost are 0.04 s, so the scan itself is not the cost; what installd waits for between them is
   not known.
+
+### First install after a boot: two leads (measured, not adopted)
+
+2026-12-07, lab VM, home `~/sy/b` with #35's set, pool `se841c81`. What is left of the first install after a
+boot with #35 is 21 to 52 s, of which installd's scan of every built-in bundle's Info.plist (237,000 file calls,
+once per installd process) is 7 to 31 s. Rule set beforehand: keep a change only if the first install is at least
+30% shorter in the median over 5 alternating pairs. Neither lead got as far as pairs.
+
+**The runtime mount's lookup cache: already as long as it gets.** fuse-overlayfs 1.13 (Debian's, the one
+`scripts/runtime.sh` mounts with no timeout option) replies with `timeout` = 1,000,000,000 s for found and
+missing entries and for attributes, and sets `keep_cache` and `cache_readdir`. apfs-fuse under it answers found
+entries with 86,400 s and missing ones uncached, but fuse-overlayfs keeps its own node tree above it. Measured on
+`extracted/` (the path phones read), 400 PrivateFrameworks Info.plist paths:
+
+| | First lookup | 3 s later | 13 s later |
+| --- | ---: | ---: | ---: |
+| New missing names | 72 us | 6.3 us | 6.5 us |
+| Existing files | 6.0 us | 6.9 us | 7.0 us |
+
+So a longer timeout cannot change anything. The scan costs 30 to 130 us per call, which is Darling's and the
+translator's path, not FUSE; if the kernel dropped the cached entries under memory pressure, its 20,000 Info.plist
+calls at 72 us would add about 1.5 s. Nothing replaces a runtime under a running phone: `runtime install` moves a
+runtime into place only when its build has no folder yet, `runtime rm` refuses while phones run, a newer runtime
+is a new folder, and x86Sim's own writes into the runtime (the Metal executable, link repair) go through the
+mount, which keeps the cache right.
+
+**Starting the scan before anyone waits: only an install does it.** installd was killed before each try (launchd
+starts a new one, which has not scanned), then one request, then a Counter install; the placeholder's
+"Preflight/Patch" in installd's log shows whether the scan was still to do:
+
+| Request before the install | Scan lines it caused | Next install's preflight (s) | Load |
+| --- | ---: | ---: | ---: |
+| none | 0 | 75.46, 42.51 | 42, 34 |
+| `listapps` (LaunchServices) | 0 | 7.94 | 29 |
+| `get_app_container` of an app that is not installed | 0 | 6.91 | 22 |
+| `get_app_container` of Settings | 0 | 6.91 | 16 |
+| `uninstall` of an app that is not installed | 104 | 6.35 | 13 |
+
+An install that installd refuses after the scan does start it: a bundle with Settings' bundle ID at version 0
+(no code, sent to CoreSimulatorBridge's `install_app`) is refused as a downgrade in preflight, and the next real
+install's preflight took 0.02 s. Nothing showed on screen (the frame ring held 0 frames that differ below the
+status bar over 150 s, same as a control window) and the app list did not change. But it leaves things a phone
+that only booted does not have: installd's log ("Rejecting downgrade of system/internal app
+com.apple.Preferences"), an "Unable to Install Settings" error in the phone's own log, and installcoordinationd's
+state files (`CoordinatorPriority.plist`, `PromiseStaging/`). Not adopted: a free pool phone must hold nothing a
+stock phone would not.
+
+### Boot without sync waits (measured, not adopted)
+
+PR #35 (patch 0046, x86Sim's launcher) let a pool's clones skip `fsync`, `fdatasync` and `sync` through a seccomp
+filter, as an opt-in (`SIMYARD_POOL_SKIP_SYNC=1`). Rule set beforehand: merge it as an opt-in only if devbox's SSD
+shows at least 20% at the median on the take and on the first install; otherwise park it.
+
+Lab VM (`~/sy/b`, one hard disk shared with other work), 5 alternating pairs, seconds off/on:
+
+| Pair | Take | 1st install | 2nd install |
+| --- | --- | --- | --- |
+| 1 | 128/78 | 102/56 | 42/10 |
+| 2 | 96/63 | 51/26 | 53/7 |
+| 3 | 107/61 | 51/25 | 73/7 |
+| 4 | 201/355 | 110/91 | 41/19 |
+| 5 | 484/143 | 395/119 | 47/14 |
+| Median | 128/78 (39%) | 102/56 (45%) | 47/10 (79%) |
+
+devbox (SSD), pool `s41120f3`, iPhone 17 Pro, 27.3 beta 2, 5 alternating pairs, load 1 to 2 at each start, the
+filter confirmed active (seccomp mode 2 in SpringBoard) on all 5 "on" boots, the pool stopped between runs:
+
+| Pair | Side | Take (s) | 1st install (s) | 2nd install (s) |
+| --- | --- | ---: | ---: | ---: |
+| 1 | off | 150 | 135 | 32 |
+| 1 | on | 115 | 114 | 16 |
+| 2 | on | 110 | 89 | 22 |
+| 2 | off | 115 | 98 | 19 |
+| 3 | off | 96 | 105 | 16 |
+| 3 | on | 108 | 90 | 18 |
+| 4 | on | 105 | 95 | 17 |
+| 4 | off | 107 | 99 | 29 |
+| 5 | off | 113 | 88 | 17 |
+| 5 | on | 121 | 101 | 16 |
+| Median, off/on | | 113/110 (3%) | 99/95 (4%) | 19/17 (11%) |
+
+It pays on a slow disk and not on an SSD, so it was not adopted. The branch (`perf/boot-elide-sync`) is parked at
+a35c68b for the day slow-disk hosts matter.
+
+What it would have cost to carry:
+
+- A gate: a clone that skipped syncs must never boot after a host restart, since its data may be torn. It needed
+  a marker per clone holding the host boot id, checked at start, boot, take, `pool up`, save and both copy paths.
+- `simyard pool rm`, the only way out after any restart while the option was on, and a hardened pool delete
+  (pool lock held throughout, devices found by folder only, lifecycle locks held, an unreadable state refused).
+- Six review rounds to get there.
+- Limits that stayed open: a phone started by hand in the instant a delete begins, a prefix or run folder left
+  by a failed removal (disk only), take saying "No room" after a restart until a lease runs out, and what apps can
+  observe while the host is up (`fsync` on a pipe or socket returns 0, write-back errors not reported).
 
 ## Disk: runtime install
 
@@ -839,6 +1030,40 @@ The cause is not established. Bytes added on ext4 are the host file system's, wh
 first ext4 run also overlapped the write-back of a 2.1 GB copy, hence the second. A phone already booted once is
 not covered here.
 
+### A template that holds Apple's assets (measured, not adopted)
+
+2026-12-06, lab VM, home `~/sy/c` on XFS, iPhone 17 Pro, iOS 27.3 beta 2. The idea: if the pool's template held the
+assets iOS downloads by itself, every reflink clone would share them instead of downloading its own 0.7 to 0.9 GB.
+Most of that is one asset, `UAF_Siri_Understanding`, 717 MB in six folders.
+
+| Try | Template's assets | Its clone, at its home screen |
+|---|---:|---|
+| Template waits at its home screen, up to 45 min, until the downloads stop changing (patch 0051 v1) | 262 MB | downloaded the 717 MB itself |
+| Template stopped, booted a second time, waits up to 20 min for the Siri asset (patch 0051 v2) | 126 MB, Siri 1 MB | no download in 20 min: 129 MB, Siri 2 MB |
+| Pool made from a phone that already held the asset (`pool up --from`, by hand) | 957 MB, Siri 717 MB | no download in 20 min, same 957 MB |
+
+When the download comes, as seen in the asset folders' times (job logs never name the asset):
+
+- MobileAsset fetches the asset's catalog early in a phone's first boot, before the home screen (18:18 in the second
+  try's template). A clone gets the template's catalogs renamed `.xml.purged` and fetches them again about 3 min after
+  its home screen.
+- A 41-byte placeholder folder for the asset comes next.
+- The other five folders came 34 to 69 min after that placeholder, in the one run that went long enough (placeholder
+  14:38, one folder 15:12, four at 15:46 to 15:47).
+
+So the download looks deferred by a timer, half an hour to an hour after the placeholder, not tied to a boot or a home
+screen. That is a reading of file times, not proven: the os_log store would name the daemon (likely `dasd` running a
+MobileAsset activity) but was not read.
+
+Release keeps the assets: `release` resets apps, not `private/var/MobileAsset`; only an erase or a fresh clone starts
+without them.
+
+Proven but not built: a pool made from a phone that holds the asset (last row). Not built because the asset comes
+half an hour to an hour after a phone first runs, and a free phone is paused while idle, so most phones in agent use never
+download it. A template that holds it would cost every new pool an hour of waiting, or a pool rebuild, to save what
+only long-held phones pay. Parked branches: `perf/template-holds-assets` (571af59, first try) and
+`perf/template-second-boot-assets` (1b178e1, second try).
+
 ### Why not fuse-overlayfs
 
 Patch 0003's copy-on-write phone was booted for the first time here. Inside the phone, Darwin's `statfs` says:
@@ -865,3 +1090,72 @@ Not tested to the end: a full host disk under a sparse XFS image. With the host 
 freed, with no kernel error and the phone still at its home screen. The lab's disk was saturated by other work
 (I/O pressure above 90%), so this shows no clean failure and no clean success. Reserve the image with
 `fallocate` to stay clear of the question.
+
+### Why not the kernel's overlayfs (measured, not adopted)
+
+2026-12-07, lab VM, Linux 6.12 (Debian 13), ext4. The kernel's own overlayfs is not FUSE, and Debian's kernel lets a
+user mount it without sudo inside a user and mount namespace, such as the one x86Sim's Darling holder
+(`darling-userns.sh`) already makes. A test mount there works. x86Sim has no overlay pools of its own: the overlay pool
+was simyard's patch 0003, on fuse-overlayfs.
+
+`scripts/cow-check.py compare` (on the parked branch `perf/pool-cow-by-default`), with its mount changed to
+`mount -t overlay` and run under `unshare -Urm`, does not match a full copy:
+
+| Check | Full copy | Kernel overlay, no privileges |
+|---|---|---|
+| rename of a directory that came from the template (5 checks; 2 more fail because they follow one) | works | `EXDEV` |
+| exchange of two template directories (`RENAME_EXCHANGE`) | works | fails |
+| a hard link from the template, after one name is written | one file | two files |
+| a reader that opened or mapped a file before its first write | sees the write | keeps the template's bytes |
+| `rmdir` of a template directory, then mkdir (without `userxattr`) | works | `EIO` |
+
+The first three need overlayfs's `redirect_dir=on` and `index=on`. The kernel refuses both in a mount without
+privileges (`permission denied`; with `userxattr`, "bad option"), because they rely on `trusted.*` xattrs. A phone
+on it could get errors APFS never gives, whenever iOS or an app moves a directory that came with the template. Darwin's
+`statfs` and a boot were not tried, as the rule stopped at the first failed step.
+
+## A tap returns 1 s sooner (2026-12-05)
+
+devbox, iPhone 17 Pro, iOS 27.3 beta 2 (24C5049d), default phone held awake, Counter in front, patches through
+`0033` installed. A tap is `simyard tap --ref` on Counter's button and returns the settled screen that follows.
+"MCP" is the command inside one agent session, as the MCP server runs it; "CLI" is a new `bin/simyard` process
+per tap.
+
+| | Round 2 baseline | Now |
+| --- | --- | --- |
+| Tap, MCP | 2.48 s | 1.53 to 1.60 s (6 taps) |
+| Tap, CLI | 3.06 s | 2.02 to 2.05 s (5 taps) |
+| Screen read, CLI | 1.33 s | 0.51 to 0.57 s (3 reads) |
+| Inside a tap: which phones run (x86Sim status) | 1.26 s | 0.27 to 0.31 s |
+| Inside a tap: x86Sim's tap and the settled screen | 1.3 s | 1.25 to 1.54 s |
+
+Where the second went: every action first asks x86Sim which phones run, and x86Sim's status measured each
+phone's CPU over one second before answering. simyard does not read that number. `sim status --sample 0` (patch
+`0032`) answers at once; a launcher without the patch ignores the flag. The screen read is an observation, not
+explained by this: `screen` reads the pool's files and goes straight to x86Sim's `snapshot`, without the status.
+What made it faster than the round 2 baseline was not measured.
+
+What is left in a tap, and why it stays: x86Sim holds the touch for 80 ms, waits for the screen to change (up
+to 600 ms), waits for 350 ms without a change, then reads it. That wait is what makes the returned screen the
+one that follows the tap, so it was not shortened. A CLI call adds about 0.45 s of Node start.
+
+Typing after a tap on a text field, on a phone just booted: the first keyboard of a boot comes late. Measured
+on Settings' search field right after a boot: the app did not answer for 10 s after the touch, then answered
+without a focus for another 3 to 4 s. The tap returned a screen without keyboard and `type` failed with "cannot
+type: no focused text field" 3 s later; the keyboard was up 1.2 s after that. The live suite failed on this. Now
+a tap on a text field returns once a field has the focus (patch `0033`, as a tap on an app icon already waits
+for the app), and `type` waits the same way after a tap by coordinates.
+On the next fresh boot the same tap returned after 15.8 s with the keyboard up and `type` worked, and the live suite
+passed from a cold start (47 tests, 349 s). A field that takes the focus at once costs the tap one more question
+to each app on screen (not timed separately).
+
+Again on `main` with #21 merged (2026-12-06, patch set `d6746074`, load 1.5 to 5.4): tap through MCP 1.53 to
+1.64 s (6 taps), through the CLI 1.60 to 2.33 s (5), screen read through the CLI 0.53 to 0.60 s (3); inside a
+tap, x86Sim's status 0.28 to 0.35 s and its tap with the settled screen 1.25 to 1.49 s. On a fresh boot (106 s)
+the tap on Settings' search field returned after 10.4 s with the keyboard up, and `type` wrote "wifi" into the
+focused field in 2.8 s. The cold live suite passed: 61 tests, 349 s.
+
+After the review fixes (the tap waits for its own field, a busy answer counts as none; patch set `43c671e1`): two
+fields in a new contact, tap on the second returned in 2.8 s with it focused and only it took the typed text; on a
+fresh boot (105 s) the tap on Settings' search field returned after 17.2 s with the keyboard up and `type` took
+2.7 s; 5 CLI taps on Counter's button 2.06 to 2.32 s.

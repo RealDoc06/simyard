@@ -5,7 +5,7 @@
 | ci | Code changes on PRs and pushes to main | pnpm store | `pnpm lint && pnpm typecheck && pnpm test` |
 | runtime-watch | Daily 04:23 and manual | pnpm store | `gh workflow run runtime-watch.yml` |
 | upstream-watch | Daily 05:23 and manual | pnpm store | `gh workflow run upstream-watch.yml` |
-| fidelity-reference | Manual | None | `gh workflow run fidelity-reference.yml` |
+| fidelity-reference | Manual | None | `gh workflow run fidelity-reference.yml` (`-f scenario=first-launch`: first cold launches) |
 | boot-smoke | Nightly 03:41 and manual | pnpm store and runtime DMG by build | `gh workflow run boot-smoke.yml` |
 | release | Tags matching `v*` and manual dry runs | pnpm store | `gh workflow run release.yml -f dry_run=true` |
 

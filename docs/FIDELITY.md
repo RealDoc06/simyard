@@ -98,10 +98,10 @@ against the same Apple reference. Values are SSIM / share of differing pixels.
 | Home widgets | 0.9773 / 10.83% | 0.9952 / 0.77% | Pass |
 | Home icons | 0.8685 / 46.07% | 0.9980 / 0.77% | Pass |
 | Home wallpaper | 0.9970 / 0.44% | 0.9970 / 0.03% | Pass |
-| Home status bar | 0.9894 / 0.72% | 0.9894 / 0.72% | Clock offset |
+| Home status bar | 0.9894 / 0.72% | 0.9894 / 0.72% | Clock offset (fixed by 0061, below) |
 | Settings rows | 0.8091 / 18.55% | 0.8091 / 18.55% | Progress row absent |
 | General whole | 0.9990 / 0.05% | 0.9990 / 0.05% | Pass |
-| General status bar | 0.9848 / 0.73% | 0.9848 / 0.73% | Clock offset |
+| General status bar | 0.9848 / 0.73% | 0.9848 / 0.73% | Clock offset (fixed by 0061, below) |
 
 The new default's URL-launch recording still shows the black card. The comparison found 219 frames of motion
 against Apple's 13, with a minimum SSIM of 0.755. The reference video ended before the candidate's settled
@@ -188,21 +188,28 @@ The recording still fails on length: the zoom runs at this CPU's speed. The capt
    app draws its first frame inside the 13-frame zoom; here that takes over a second of CPU. Faster first frames
    (translation and drawing speed) would close it, not a service change. A phone's very first cold launch can
    still miss the wait while splashboardd starts; Apple's job is on demand too, so it is not started at boot.
-   Separately, an accessibility query while Settings is suspended can kill Settings with SIGPIPE: x86Sim's
-   `host/simax/simax.m` writes to a socket the host already closed. Setting `SO_NOSIGPIPE` there would fix it
-   upstream.
+   Contacts' first cold launch is not a difference: Apple's own shows a black card too, 72 frames at 30 fps, and its
+   SpringBoard logs the same `errSecCSBadResource` on a nib in Contacts' launch storyboard, then "bad launch image"
+   (`fidelity-reference` with `scenario: first-launch`, run 47724085283). Apple's Settings shows its white launch
+   image on its first cold launch, with no black frame.
+   Separately, an accessibility query while Settings was suspended or in the background could kill Settings with
+   SIGPIPE: x86Sim's `host/simax/simax.m` answered on a socket the host had already closed. Fixed by patch 0060
+   (`SO_NOSIGPIPE` on the reader's connection, written to go upstream). Lab, 2026-12-06: a request left in Settings'
+   socket by a client that closed at once, then Settings brought back; stock killed it 3 of 3 times (last exit
+   SIGPIPE), patched it kept its pid 20 of 20 times (12 suspended, 8 in the background).
 
 Also found:
 
 - **General's icons.** The old capture took `general.png` while the row icons were still grey placeholders. The
   capture now waits until the screen stops changing; header card and rows went to 1.000.
-- **Clock 1 pt to the right. Open.** In General, the 242 × 120 px clock crop scores 0.973 SSIM at the original
-  positions and 1.000 after shifting the candidate crop by 3 px. x86Sim's `SFBDisplayGetMaskPath` returns NULL.
-  Apple's SimFramebuffer includes a display-mask query, and the iPhone 17 Pro device type has a framebuffer-mask
-  identifier and a 62 pt corner radius. The installed Xcode extraction contains the client framework. The matching
-  mask resource is absent. Extract the mask from the user's Xcode package, supply it through simfb, and compare the
-  clock again to establish whether that query controls the inset. The 3 px shift was applied only to the diagnostic
-  crop.
+- **Clock 1 pt to the right. Fixed by patch 0061.** Apple's simulator shows `status_bar --time 9:41` as "9:41"
+  followed by U+202F (the space before "AM", kept when the marker is dropped); x86Sim passed "9:41" as given. The
+  label was 1.67 pt narrower and the status bar centres it, so the clock sat 1 pt right (x 173 to 268 px against
+  Apple's 170 to 265). Not the display: corner radius, periphery insets, safe area and MobileGestalt answers match,
+  simfb's mask query is never called, and always-on-time changes nothing. Lab (iOS 27.3), shipped against patched,
+  SSIM / differing pixels: Home status bar 0.989 / 0.72% to 0.998 / 0.00%, Settings and General status bar 0.985 /
+  0.73% to 1.000 / 0.00%, no region lower. "21:41" now also shows "9:41" as Apple's does. Verified for en_US only;
+  ISO dates are left as before (Apple's simctl refused the ones tried).
 - **Icon rims.** The fresh default pool passed the icon region at 0.998 SSIM / 0.77% of pixels differing on 27.2
   and 0.998 / 0.65% on 27.3 beta 2. The archived standalone capture scored 0.998 / 1.09%.
 - **Launch speed.** Settings opened by URL takes 3 to 4 s to draw on devbox against 0.4 s on the runner; the frames

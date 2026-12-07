@@ -38,10 +38,15 @@ export const patchScript = fileURLToPath(
 	new URL("../scripts/apply-patches.sh", import.meta.url),
 );
 
-export function overlayPatchesInstalled() {
+// The patch set `apply-patches.sh status` reports: "ok" (installed), "shims-skipped" (the shim patches skipped for
+// want of the iOS toolchain; see that script) or "stale" (absent or out of date).
+export function patchState() {
 	return promisify(execFile)(patchScript, ["status"]).then(
-		() => true,
-		() => false,
+		() => "ok" as const,
+		(error: { stdout?: string }) =>
+			/^shims \(.*\): skipped$/m.test(error.stdout ?? "")
+				? ("shims-skipped" as const)
+				: ("stale" as const),
 	);
 }
 
@@ -314,10 +319,11 @@ const Status = type({
 export type Phone = Awaited<ReturnType<typeof phones>>[number];
 
 // Every phone x86Sim knows, with the runtime build it boots and, while running, its memory and process count.
-// Samples for about a second (x86Sim measures CPU over that time).
+// `--sample 0` skips x86Sim's CPU measurement, which simyard does not read and which takes a second
+// (patches/0032; a launcher without the patch ignores the flag and takes that second).
 export async function phones() {
 	const status = Status.assert(
-		JSON.parse(await run("aot", ["sim", "status", "--json"])),
+		JSON.parse(await run("aot", ["sim", "status", "--json", "--sample", "0"])),
 	);
 	return Promise.all(
 		status.map(async (s) => {
