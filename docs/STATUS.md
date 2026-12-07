@@ -337,6 +337,13 @@ Doc's instruction on 2026-12-04: finish everything still open.
       small change in the accessibility shim (patch 0062) that loads the bundles in the idle gap after
       the app's first frame. Bar: first frame at 4.6 s and the return no later than today. Then the
       devbox runs, then GPT Sol. x86Sim already skips copying unread frames, not drawing them.
+      **PR #31 parked 2026-12-07, not adopted.** Three builds of patch 0062 missed: from inside the app
+      the gap between its first frame and its turning active cannot be hit reliably (the load either
+      competes with the first frame or does not fire). As measured #31 gives the first frame 1.5 s
+      sooner and makes `simyard launch` return 0.9 to 1.2 s later; agents wait on the return, and the
+      zoom would still be about 75 frames against Apple's 13. Write-up and closing by the speed agent.
+      With that, nothing measured clears 15% on a cold launch: it is as fast as the translator runs
+      UIKit.
     - **Disk: #23, #32, #33 ready, in review by GPT Sol.** The disk agent checked Neon's rebase (same
       commits, plus sound edits to `scripts/runtime.sh`) and re-ran its claims with logs: installing a
       second runtime 6 min 23 s and +8.27 GB; `runtime rm` of it while a phone of the other runtime booted
