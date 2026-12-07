@@ -377,8 +377,13 @@ Doc's instruction on 2026-12-04: finish everything still open.
       black card too (72 frames) with the same resource error, so that part is not a difference and is
       closed. Apple's Settings shows its white launch image. Left: Settings' first launch on ours, 5
       recorded fresh boots on devbox (queued).
-      Item 2 (clock): baseline measured, Apple's clock spans x 170 to 265 px, ours 173 to 268. Lab run
-      with the display mask handed to the phone in progress.
+      Item 2 (clock): Apple's clock spans x 170 to 265 px, ours 173 to 268. The display mask is not the
+      cause: no phone process ever asks simfb for it. Capabilities match Apple's except always-on-time,
+      which changes nothing. The island's position and the clock's width match; only the status bar's
+      leading inset is 1 pt larger. Last lead: what Apple's framebuffer service tells iOS about the
+      display beyond our simfb. Decision: 2 hours, time-boxed (display values the phone logs against
+      Apple's first, then Apple's client library, read only, nothing of Apple's written down beyond
+      names and layouts). Found: small simfb patch. Not found: written up as an open difference.
       For upstream: x86Sim's own `pool status` writes a predictable `.reflink-probe` file and follows a
       symlink there.
     - Asked Doc: phones on an XFS volume on devbox (one sudo loop mount) would save about 1.4 GB per phone.
