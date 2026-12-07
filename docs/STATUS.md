@@ -228,8 +228,15 @@ Doc's instruction on 2026-12-04: finish everything still open.
       upstream's queue holds, which removes a third to half of patch 0030; "a reset that did not
       finish means the phone is thrown away" becomes its own pool patch, written to be sent upstream
       (upstream hands out a member that was not reset, with the last holder's apps).
+      **homed's runaway confirmed on v0.10.2 (lab, one held phone):** 10 minutes after the take homed
+      uses 0.09 s of CPU per minute, at 40 minutes 42.7 s and 316 to 408 MB, with diagnosticd and
+      darlingserver at about 21 s each: the whole phone at 134 s per minute. So the "22 to 26 s per
+      minute" at-rest figure in BENCHMARKS only holds for the first 20 minutes; it gets corrected with
+      the v0.12.0 numbers. Same measurement on v0.12.0 follows.
+      Ported so far (branch `chore/x86sim-0.12`, draft #61): 0030 on upstream's queue holds, 0034
+      dirty pool members, 0035 namespace holder; series applies, 16 unit tests pass, nothing live yet.
       **Parking in swap (#51) dropped:** it adds warm spares, not phones in use (2 either way), needs
-      swap devbox shares, and upstream now stops free members for room itself. Write-up ordered.
+      swap devbox shares, and upstream now stops free members for room itself. Written up in BENCHMARKS (#62), PR closed, branch kept.
     - **Splashboardd at boot: merged (#59, patch 0023).** Settings' first launch on a fresh phone timed
       out in 5 of 5 boots on main and 0 of 5 with the patch (lab). The daemon starts at boot with
       restart on crash; it aborts once in warm-up in 4 of 5 boots (no crash report, about 50 log lines)
