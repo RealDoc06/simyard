@@ -393,7 +393,10 @@ Doc's instruction on 2026-12-04: finish everything still open.
       override holds "9:41" plus a narrow no-break space (what is left of the AM marker's separator);
       x86Sim's `host/openurl/devctl.m` trims it, so the label is 1.67 pt narrower and, being centred,
       starts 1 pt to the right. With a 10-line fix built on Linux the clock spans x 170 to 265 px,
-      Apple's exactly. PR coming (patch 0061 plus an openurl build recipe). Verified for en_US only.
+      Apple's exactly. Merged: PR #47 (patch 0061 plus an openurl build recipe). Status bar scores
+      against Apple's: Home 0.989 to 0.998, Settings and General 0.985 to 1.000, no region lower.
+      Verified for en_US only; ISO dates left as before. Not on devbox's phones until main's set is
+      applied there.
       For upstream: x86Sim's own `pool status` writes a predictable `.reflink-probe` file and follows a
       symlink there.
     - Asked Doc: phones on an XFS volume on devbox (one sudo loop mount) would save about 1.4 GB per phone.
@@ -463,7 +466,7 @@ Doc's instruction on 2026-12-04: finish everything still open.
   Still different from Apple's simulator:
   - the launch zoom lasts 53 to 70 frames here against Apple's 13, because the app's first frame takes over a
     second on these CPUs. That is speed, not content, and belongs to the optimization work.
-  - the status bar clock sits 1 pt to the right. The files it may depend on are now on devbox (2026-12-05):
+  - (fixed 2026-12-07, PR #47) the status bar clock sat 1 pt to the right. The files it may depend on are now on devbox (2026-12-05):
     Xcode 27.2 was downloaded again, and the iPhone 17 Pro display mask (`4E5532ED-...pdf`, 1206 x 2622) and
     sensor bar image (`sensor_bar_class_04.pdf`) sit inside its `XcodeSystemResources.pkg`, which x86Sim never
     reads. Kept under `~/.local/share/simyard/apple/xcode-27.2` (146 MB, Apple's, never committed); the 2 GB
