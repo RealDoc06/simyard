@@ -1,0 +1,17 @@
+start 07:16:22, load 6.01 io 20.18%
+clear 07:43:23, load 8.41 io 10.22%
+simax now 78adebd70920 (/home/doc/wt/shim/libsimax-0062c.dylib)
+take rc=0 373 s, load 14.35 io 49.42%
+phone se841c81-1
+install rc=0
+window start 07:53:39, load 4.86 io 0.33%
+diag done 07:55:04
+launches done 07:58:14, load 4.86 io 2.71%
+TAP14DONE 10/10
+taps done 08:03:03, load 1.60 io 2.51%
+
+pool down 08:03:08
+simax now 59cfbc08b39b (/home/doc/wt/shim/libsimax-shipped.dylib)
+window end 08:03:08
+/dev/sda1       118G   60G   54G  53% /
+M16DONE

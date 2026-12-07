@@ -1,0 +1,86 @@
+diff --git a/host/simax/simax.m b/host/simax/simax.m
+index de9e01e..66b8388 100644
+--- a/host/simax/simax.m
++++ b/host/simax/simax.m
+@@ -51,6 +51,10 @@
+ static const char kSystemRoot[] = "/Volumes/SystemRoot";
+ static char g_path[256];
+ static atomic_bool g_ax_loaded;
++// x86Sim: set when load_ax_after_first_frame() turned accessibility on; the next tree request waits for those bundles
++static atomic_bool g_ax_early;
++// CLOCK_MONOTONIC ms, for the log (the host's clock: Darling passes it through)
++static uint64_t ms_now(void) { return clock_gettime_nsec_np(CLOCK_MONOTONIC) / 1000000; }
+ 
+ static void alog(const char* fmt, ...) {
+ 	if (!getenv("X86SIM_AX_LOG")) return;
+@@ -1334,7 +1338,9 @@ static void tree(NSDictionary* req, void (^reply)(NSDictionary*)) {
+ 		reply(d);
+ 		return;
+ 	}
+-	if (![req[@"noax"] boolValue] && load_ax()) {
++	// (or it turned on after this app's first frame, load_ax_after_first_frame, and no request has waited for it yet)
++	if (![req[@"noax"] boolValue] && (load_ax() || atomic_exchange(&g_ax_early, false))) {
++		alog("ax: [%llu ms] first tree request since accessibility turned on", ms_now());
+ 		// accessibility just turned on here: the first answer waits for the bundles (a fresh boot's SpringBoard: ~0.7 s)
+ 		// for at most half the request's time (2 s), so that it has the labels. A runtime without UIKit's loader of
+ 		// them (AXCodeLoader): answered now, and the host asks again (ax_fresh).
+@@ -1972,7 +1978,59 @@ static void cleanup(void) {
+ 	unlink(g_fg);
+ }
+ 
++// x86Sim: on a phone a host has read since its boot (automation on) whose app accessibility setting is off when this
++// app launches, the bundles load in the app's first idle moment after a window is on screen (its first frame is out
++// and it waits to turn active) instead of at the first screen read: only an active app walks its tree, so that read
++// came after the launch and then waited for the bundles. A host that turns the setting off again after each launch
++// (simyard) gets an app's first frame before its ~140 bundles and the read after the launch without that wait. The
++// load is load_ax(), as a read does it; the first read after it waits for the bundles (g_ax_early). Nothing happens
++// on a phone nobody has read, when the setting is on (UIKit loaded them at launch), or for an app that shows no
++// window or is never idle before its first read (that read loads them, as before). Idle: the main run loop went to
++// sleep and nothing woke it for 150 ms (the first sleep after the window can come before its content is committed).
++static _Atomic uint64_t g_main_wakes;   // the main run loop's sleeps and wakes, until the load
++static CFRunLoopObserverRef g_idle_obs;
++static void load_ax_when_idle(void) {   // main thread
++	alog("ax: [%llu ms] a window is on screen: the bundles load once the app is idle", ms_now());
++	g_idle_obs = CFRunLoopObserverCreateWithHandler(NULL, kCFRunLoopBeforeWaiting | kCFRunLoopAfterWaiting, true, 2000001,
++		^(CFRunLoopObserverRef ob, CFRunLoopActivity act) {
++			uint64_t g = atomic_fetch_add(&g_main_wakes, 1) + 1;
++			if (act != kCFRunLoopBeforeWaiting) return;
++			dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 150 * NSEC_PER_MSEC), dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
++				if (atomic_load(&g_main_wakes) != g) return;   // the main thread ran since: not idle
++				dispatch_async(dispatch_get_main_queue(), ^{
++					if (!g_idle_obs) return;
++					CFRunLoopObserverInvalidate(g_idle_obs);
++					CFRelease(g_idle_obs);
++					g_idle_obs = NULL;
++					bool now = load_ax();
++					alog("ax: [%llu ms] idle after the first frame (%s): %s", ms_now(), app_state().UTF8String, now ? "loading the bundles" : "already loaded");
++					if (now) atomic_store(&g_ax_early, true);
++				});
++			});
++		});
++	CFRunLoopAddObserver(CFRunLoopGetMain(), g_idle_obs, kCFRunLoopCommonModes);
++}
++static void load_ax_after_first_frame(void) {
++	void* h = dlopen("/usr/lib/libAccessibility.dylib", RTLD_LAZY);
++	Boolean (*automation)(void) = h ? dlsym(h, "_AXSAutomationEnabled") : NULL;
++	Boolean (*app_ax)(void) = h ? dlsym(h, "_AXSApplicationAccessibilityEnabled") : NULL;
++	if (!automation || !app_ax || !automation() || app_ax() || uikit_ax_loaded()) {
++		alog("ax: no load after the first frame (automation %d, app accessibility %d)", automation ? automation() : -1, app_ax ? app_ax() : -1);
++		return;
++	}
++	for (UIWindow* w in UIApplication.sharedApplication.windows)
++		if (!w.hidden) { load_ax_when_idle(); return; }   // made visible in application:didFinishLaunchingWithOptions:
++	static id obs;
++	obs = [NSNotificationCenter.defaultCenter addObserverForName:UIWindowDidBecomeVisibleNotification object:nil queue:nil
++		usingBlock:^(NSNotification* note) {
++			[NSNotificationCenter.defaultCenter removeObserver:obs];
++			obs = nil;
++			load_ax_when_idle();
++		}];
++}
++
+ static void start(void) {
++	load_ax_after_first_frame();
+ 	atexit(cleanup);
+ 	pthread_t t;
+ 	pthread_create(&t, NULL, listen_thread, NULL);
