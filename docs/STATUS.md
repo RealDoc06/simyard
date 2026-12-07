@@ -193,6 +193,22 @@ Doc's instruction on 2026-12-04: finish everything still open.
       the runtime was remounted. A host should stay up for days, so the cause and the smallest fix are
       ordered from the speed agent. Possibly related: 2 of 7 erased first boots on the lab never
       reached Home within x86Sim's 900 s.
+      **Same failure on devbox, 12:29, caused by the orchestrator:** a recursive grep over the x86Sim
+      data folder walked the mounted runtimes while two phones ran and the host had 6 GB in swap. The
+      27.2 mount then returned input/output errors, both phones died with SIGBUS, and one parking proof
+      run was void. 27.2 was remounted; the broken 27.3 mount is kept as evidence. Lead: a full walk of
+      the mount (grep, find, du, an indexer) breaks it. Until fixed: no tree walks over the data folder
+      while phones run.
+    - **Parking (#51): seven proofs pass on e0d92ce, not yet sent to review.** Two bugs found and fixed
+      by the proofs (take admission, shared memory read back: first screen after a parked thaw 22 to
+      13.5 s). Open by decision: three parked phones leave room for one held phone where park off gives
+      two. Ordered: a take that does not fit stops parked spares before it refuses, so phones in use
+      never drop below park off. Then GPT Sol.
+    - **Bug on main (from #39), fix ordered:** a phone whose reset is cut off (`pool down --force`, or
+      the releasing process exiting) is never frozen until it is taken and released again; one ran at
+      145% CPU for 30 minutes. Fix goes first, own PR, then GPT Sol.
+    - **Fixed: first-boot lock held by leftover helpers (#56).** `flock` ran without `--close`, so
+      orphaned helpers of a deleted phone stalled every later first boot.
     - **On-demand drawing: measured, not adopted (2026-12-07).** A still screen already costs nothing
       (2 presents in 120 s at Home). Pausing the compositor when nobody reads would save about 11 of
       13.7 s of renderer CPU on a launch, but apps that draw with Metal would step differently when
