@@ -361,6 +361,13 @@ Doc's instruction on 2026-12-04: finish everything still open.
       Lab: Settings died 3 of 3 times before (SIGPIPE), kept its pid 20 of 20 times after. `setup status`
       now says when shim patches were skipped and names `simyard setup xcode`. Not yet on devbox's
       phones: the installed set there is the devbox agent's.
+      Item 3 (black card on the first cold launch): cause not settled. Lab, 3 fresh boots: it can only
+      happen on an app's first launch on a phone (later launches use the saved snapshot); SpringBoard
+      never logged a timed-out request; Contacts' launch image failed on a resource check
+      (`errSecCSBadResource` on an unchanged nib of Apple's), not on timing. The lab cannot record under
+      its load. Next: 5 recorded fresh boots on devbox (queued), and one macOS runner reference run of
+      the same first launches. Timing on screen: small launcher patch. Resource check on screen and not
+      on Apple's: scoped first. Neither in 5 of 5: closed as not reproduced.
       For upstream: x86Sim's own `pool status` writes a predictable `.reflink-probe` file and follows a
       symlink there.
     - Asked Doc: phones on an XFS volume on devbox (one sudo loop mount) would save about 1.4 GB per phone.
