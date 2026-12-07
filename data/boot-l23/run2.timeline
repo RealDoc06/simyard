@@ -1,0 +1,68 @@
+10 cpu% - procs 46 sb 1350548 bb 1350560 newest com.apple.notifyd.log
+22 cpu% 281 procs 60 sb 1350548 bb 1350560 newest com.apple.mobiletimerd.log
+32 cpu% 586 procs 83 sb 1350548 bb 1350560 newest com.apple.financed.log
+42 cpu% 417 procs 91 sb 1350548 bb 1350560 newest com.apple.cloudd.log
+52 cpu% 212 procs 94 sb 1350548 bb 1350560 newest com.apple.iconservices.iconservicesagent.log
+62 cpu% 140 procs 93 sb 1350548 bb 1350560 newest com.apple.UsageTrackingAgent.log
+72 cpu% 118 procs 94 sb 1350548 bb 1350560 newest com.apple.medialibraryd.log
+82 cpu% 114 procs 91 sb 1350548 bb 1350560 newest com.apple.iconservices.iconservicesagent.log
+92 cpu% 110 procs 91 sb 1350548 bb 1350560 newest com.apple.chronod.log
+102 cpu% 183 procs 90 sb 1350548 bb 1350560 newest com.apple.assistantd.log
+112 cpu% 260 procs 94 sb 1350548 bb 1350560 newest com.apple.searchd.log
+122 cpu% 143 procs 93 sb 1350548 bb 1350560 newest com.apple.medialibraryd.log
+133 cpu% 148 procs 98 sb 1350548 bb 1350560 newest com.apple.Maps.mapssyncd.log
+143 cpu% 209 procs 102 sb 1350548 bb 1350560 newest com.apple.dmd.log
+153 cpu% 220 procs 104 sb 1350548 bb 1350560 newest com.apple.assetsubscriptiond.log
+163 cpu% 451 procs 102 sb 1350548 bb 1350560 newest com.apple.assetsd.log
+173 cpu% 176 procs 102 sb 1350548 bb 1350560 newest com.apple.assetsd.log
+183 cpu% 210 procs 103 sb 1350548 bb 1350560 newest com.apple.Maps.mapssyncd.log
+193 cpu% 349 procs 102 sb 1350548 bb 1350560 newest com.apple.chronod.log
+203 cpu% 260 procs 101 sb 1350548 bb 1350560 newest com.apple.assetsd.log
+213 cpu% 140 procs 101 sb 1350548 bb 1350560 newest com.apple.backboardd.log
+223 cpu% 118 procs 101 sb 1350548 bb 1350560 newest com.apple.backboardd.log
+234 cpu% 156 procs 100 sb 1350548 bb 1350560 newest com.apple.backboardd.log
+244 cpu% 181 procs 99 sb 1350548 bb 1350560 newest com.apple.backboardd.log
+254 cpu% 224 procs 101 sb 1350548 bb 1350560 newest com.apple.Maps.mapssyncd.log
+264 cpu% 255 procs 100 sb 1350548 bb 1350560 newest com.apple.backboardd.log
+274 cpu% 187 procs 98 sb 1350548 bb 1350560 newest com.apple.backboardd.log
+284 cpu% 172 procs 97 sb 1350548 bb 1350560 newest com.apple.Maps.mapssyncd.log
+294 cpu% 180 procs 96 sb 1350548 bb 1350560 newest com.apple.backboardd.log
+304 cpu% 186 procs 96 sb 1350548 bb 1350560 newest com.apple.backboardd.log
+314 cpu% 212 procs 96 sb 1350548 bb 1350560 newest com.apple.backboardd.log
+324 cpu% 248 procs 95 sb 1350548 bb 1350560 newest com.apple.backboardd.log
+334 cpu% 180 procs 95 sb 1350548 bb 1350560 newest com.apple.backboardd.log
+344 cpu% 190 procs 96 sb 1350548 bb 1350560 newest com.apple.backboardd.log
+355 cpu% 444 procs 107 sb 1350548 bb 1350560 newest com.apple.assetsubscriptiond.log
+365 cpu% 324 procs 110 sb 1350548 bb 1350560 newest com.apple.accessibility.axassetsd.log
+375 cpu% 477 procs 117 sb 1350548 bb 1350560 newest com.apple.mobileassetd.log
+385 cpu% 229 procs 117 sb 1350548 bb 1350560 newest com.apple.gamed.log
+395 cpu% 137 procs 114 sb 1350548 bb 1350560 newest com.apple.backboardd.log
+405 cpu% 162 procs 110 sb 1350548 bb 1350560 newest com.apple.appstored.log
+416 cpu% 267 procs 111 sb 1350548 bb 1350560 newest com.apple.backboardd.log
+426 cpu% 254 procs 112 sb 1350548 bb 1350560 newest com.apple.backboardd.log
+436 cpu% 197 procs 114 sb 1350548 bb 1350560 newest com.apple.ctkd.log
+446 cpu% 334 procs 121 sb 1350548 bb 1350560 newest com.apple.corespeechd.log
+456 cpu% 509 procs 133 sb 1350548 bb 1350560 newest com.apple.chronod.log
+466 cpu% 698 procs 141 sb 1350548 bb 1350560 newest com.apple.PosterBoard.log
+476 cpu% 303 procs 132 sb 1350548 bb 1350560 newest com.apple.corespeechd.log
+486 cpu% 149 procs 122 sb 1350548 bb 1350560 newest com.apple.SpringBoard.log
+496 cpu% 160 procs 117 sb 1350548 bb 1350560 newest com.x86sim.nisimhost.log
+506 cpu% 179 procs 114 sb 1350548 bb 1350560 newest com.apple.remindd.log
+516 cpu% 79 procs 113 sb 1350548 bb 1350560 newest com.apple.mediaremoted.log
+526 cpu% 92 procs 109 sb 1350548 bb 1350560 newest com.apple.siriknowledged.log
+537 cpu% 25 procs 87 sb 1350548 bb 1350560 newest com.apple.notifyd.log
+547 cpu% 7 procs 0 sb - bb - newest 
+557 cpu% - procs  sb 1357798 bb 1357816 newest com.x86sim.indigohid.log
+567 cpu% - procs  sb 1357798 bb 1357816 newest com.apple.usernotificationsd.log
+577 cpu% - procs  sb 1357798 bb 1357816 newest com.apple.ScreenTimeAgent.log
+587 cpu% - procs  sb 1357798 bb 1357816 newest com.x86sim.indigohid.log
+597 cpu% - procs  sb 1357798 bb 1357816 newest com.apple.usernotificationsd.log
+607 cpu% - procs  sb 1357798 bb 1357816 newest com.apple.ScreenTimeAgent.log
+617 cpu% - procs  sb 1357798 bb 1357816 newest com.apple.assistantd.log
+627 cpu% - procs  sb 1357798 bb 1357816 newest com.apple.searchd.log
+637 cpu% - procs  sb 1357798 bb 1357816 newest com.apple.SpringBoard.log
+647 cpu% - procs  sb 1357798 bb 1357816 newest com.apple.syncdefaultsd.log
+657 cpu% - procs  sb 1357798 bb 1357816 newest com.apple.devicecheckd.log
+667 cpu% - procs  sb 1357798 bb 1357816 newest com.apple.akd.log
+678 cpu% - procs  sb 1357798 bb 1357816 newest com.apple.syncdefaultsd.log
+688 cpu% - procs  sb 1357798 bb 1357816 newest com.apple.devicecheckd.log

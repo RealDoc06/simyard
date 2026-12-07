@@ -1,0 +1,15 @@
+  waiting for:  (18:43:08)
+window start 18:43:38
+run 3: erase , take at 18:43:42, load 2.66
+run 3: take rc=0 after 394 s, load 22.08
+run 4: erase , take at 18:50:36, load 18.91
+run 4: take rc=0 after 410 s, load 21.99
+run 5: erase , take at 18:57:48, load 19.22
+run 5: take rc=0 after 390 s, load 19.52
+window end 19:04:27
+  waiting for:  (19:19:27)
+window start 19:38:57
+run 6: erase , take at 19:39:03, load 1.72
+run 6: take rc=0 after 617 s, load 21.93
+window end 19:49:32
+M23DONE no hang in 6

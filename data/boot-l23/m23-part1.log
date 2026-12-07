@@ -1,0 +1,5 @@
+  waiting for:  (17:37:01)
+window start 17:57:32
+run 1: erase , take at 17:58:24, load 3.52
+run 1: take rc=0 after 610 s, load 22.66
+run 2: erase failed: Error: x86sim x86sim erase se841c81-1 failed: x86sim erase: stop the device first: it is running, starting or stopping (as simctl: Unable to erase in current state: Booted)

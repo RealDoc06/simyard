@@ -1,0 +1,19 @@
+  waiting for:  (18:09:38)
+window start 18:29:39
+run 2: erase , take at 18:30:09, load 2.91
+m23.sh: line 31: /sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/x86sim.slice/x86sim-1350352.scope/cgroup.procs: No such file or directory
+m23.sh: line 31: /sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/x86sim.slice/x86sim-1350352.scope/cgroup.procs: No such file or directory
+m23.sh: line 31: /sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/x86sim.slice/x86sim-1350352.scope/cgroup.procs: No such file or directory
+m23.sh: line 31: /sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/x86sim.slice/x86sim-1350352.scope/cgroup.procs: No such file or directory
+m23.sh: line 31: /sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/x86sim.slice/x86sim-1350352.scope/cgroup.procs: No such file or directory
+m23.sh: line 31: /sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/x86sim.slice/x86sim-1350352.scope/cgroup.procs: No such file or directory
+m23.sh: line 31: /sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/x86sim.slice/x86sim-1350352.scope/cgroup.procs: No such file or directory
+m23.sh: line 31: /sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/x86sim.slice/x86sim-1350352.scope/cgroup.procs: No such file or directory
+m23.sh: line 31: /sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/x86sim.slice/x86sim-1350352.scope/cgroup.procs: No such file or directory
+m23.sh: line 31: /sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/x86sim.slice/x86sim-1350352.scope/cgroup.procs: No such file or directory
+m23.sh: line 31: /sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/x86sim.slice/x86sim-1350352.scope/cgroup.procs: No such file or directory
+m23.sh: line 31: /sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/x86sim.slice/x86sim-1350352.scope/cgroup.procs: No such file or directory
+m23.sh: line 31: /sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/x86sim.slice/x86sim-1350352.scope/cgroup.procs: No such file or directory
+m23.sh: line 31: /sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/x86sim.slice/x86sim-1350352.scope/cgroup.procs: No such file or directory
+run 2: take rc=0 after 684 s, load 19.60
+run 3: erase failed: Error: x86sim x86sim erase se841c81-1 failed: x86sim erase: stop the device first: it is running, starting or stopping (as simctl: Unable to erase in current state: Booted)
