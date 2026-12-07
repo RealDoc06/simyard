@@ -205,6 +205,15 @@ Doc's instruction on 2026-12-04: finish everything still open.
       rounds with the one-line patch (`patches/apfs-fuse/`, applied by `setup-tools.sh`). Not a leak:
       the overlay daemon tops out at about 1 GB with the whole tree cached. devbox gets the rebuilt
       tool and a remount of both runtimes at the devbox agent's next pause. Upstreaming: Doc's call.
+      A mount going bad can also change what a phone draws without failing the boot: on the lab the
+      status bar clock lost its narrow space (1 pt off) and a first boot wrote a purple wallpaper
+      instead of amber. Both on a 26 h old mount, both gone after a remount.
+    - **Splashboardd at boot (patch 0023, branch `fix/splashboardd-at-load`):** Settings' first launch
+      timed out in 5 of 5 fresh boots on main, 0 of 5 with the patch (lab). Starts the daemon at boot
+      with restart on crash; it aborts once in warm-up in 4 of 5 boots, no crash report, about 25 MiB
+      per phone. Waits on devbox's before and after recordings, then PR and merge. Standing fidelity
+      comparison on main plus 0023: Settings 0.9999, General 1.0000, recording settled 0.999 with 31
+      frames of motion against Apple's 13 (known). Home pending a clean boot.
     - **Boots that never reach Home (open).** 2 of 7 erased first boots on the lab, one on devbox
       today, each a 15 minute wait for a failure. Not the mount bug. Ordered from the speed agent:
       where a hung boot stops, what take does today, then a fix or an early retry.
