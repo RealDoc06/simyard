@@ -1,0 +1,10 @@
+  waiting for:  (16:24:15)
+start 16:44:46 pid 1201699 rss_kb 281756 fds 9 cpu_ticks 10150 upper_entries 275
+take 1 rc=0 190 s
+booted1 16:47:57 pid 1201699 rss_kb 281756 fds 1149 cpu_ticks 11508 upper_entries 275
+
+down1 16:48:09 pid 1201699 rss_kb 281756 fds 9 cpu_ticks 11595 upper_entries 275
+take 2 rc=0 87 s
+booted2 16:49:36 pid 1201699 rss_kb 281756 fds 1220 cpu_ticks 12722 upper_entries 275
+
+down2 16:49:47 pid 1201699 rss_kb 281756 fds 9 cpu_ticks 12758 upper_entries 275

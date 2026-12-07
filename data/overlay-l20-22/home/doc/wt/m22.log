@@ -1,0 +1,23 @@
+62:constexpr double FUSE_TIMEOUT = 5.0;
+379:		fuse_entry_param e;
+bug: holding /home/doc/sy/b/scratch/apfs55/mnt-bug/root
+bug round 1: held root BROKEN (Input/output error), /home/doc/sy/b/scratch/apfs55/mnt-bug/root (deleted)
+bug round 2: held root BROKEN (Input/output error), /home/doc/sy/b/scratch/apfs55/mnt-bug/root (deleted)
+bug round 3: held root BROKEN (Input/output error), /home/doc/sy/b/scratch/apfs55/mnt-bug/root (deleted)
+bug round 4: held root BROKEN (Input/output error), /home/doc/sy/b/scratch/apfs55/mnt-bug/root (deleted)
+bug round 5: held root BROKEN (Input/output error), /home/doc/sy/b/scratch/apfs55/mnt-bug/root (deleted)
+bug round 6: held root BROKEN (Input/output error), /home/doc/sy/b/scratch/apfs55/mnt-bug/root (deleted)
+bug round 7: held root BROKEN (Input/output error), /home/doc/sy/b/scratch/apfs55/mnt-bug/root (deleted)
+bug round 8: held root BROKEN (Input/output error), /home/doc/sy/b/scratch/apfs55/mnt-bug/root (deleted)
+62:constexpr double FUSE_TIMEOUT = 5.0;
+379:		fuse_entry_param e = {};
+fixed: holding /home/doc/sy/b/scratch/apfs55/mnt-fixed/root
+fixed round 1: held root ok, /home/doc/sy/b/scratch/apfs55/mnt-fixed/root
+fixed round 2: held root ok, /home/doc/sy/b/scratch/apfs55/mnt-fixed/root
+fixed round 3: held root ok, /home/doc/sy/b/scratch/apfs55/mnt-fixed/root
+fixed round 4: held root ok, /home/doc/sy/b/scratch/apfs55/mnt-fixed/root
+fixed round 5: held root ok, /home/doc/sy/b/scratch/apfs55/mnt-fixed/root
+fixed round 6: held root ok, /home/doc/sy/b/scratch/apfs55/mnt-fixed/root
+fixed round 7: held root ok, /home/doc/sy/b/scratch/apfs55/mnt-fixed/root
+fixed round 8: held root ok, /home/doc/sy/b/scratch/apfs55/mnt-fixed/root
+M22DONE

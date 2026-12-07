@@ -1,0 +1,10 @@
+start 16:51:29 pid 1201699 fd3 ok (/home/doc/sy/b/x86sim/data/runtimes/ios-27.3-24C5049d-arm64/apfs/root) rss_kb 512656 fds 10
+apfs1: rc=0 53 s, 832713 entries, 0 errors
+after-apfs1 16:52:22 pid 1201699 fd3 ok (/home/doc/sy/b/x86sim/data/runtimes/ios-27.3-24C5049d-arm64/apfs/root) rss_kb 611912 fds 10
+ovl1: rc=1 113 s, 832720 entries, 3 errors
+after-ovl1 16:54:15 pid 1201699 fd3 ok (/home/doc/sy/b/x86sim/data/runtimes/ios-27.3-24C5049d-arm64/apfs/root) rss_kb 977644 fds 9
+apfs2: rc=0 38 s, 832713 entries, 0 errors
+after-apfs2 16:54:53 pid 1201699 fd3 ok (/home/doc/sy/b/x86sim/data/runtimes/ios-27.3-24C5049d-arm64/apfs/root) rss_kb 977644 fds 9
+ovl2: rc=1 11 s, 832720 entries, 3 errors
+after-ovl2 16:55:04 pid 1201699 fd3 ok (/home/doc/sy/b/x86sim/data/runtimes/ios-27.3-24C5049d-arm64/apfs/root) rss_kb 977644 fds 9
+M21DONE
