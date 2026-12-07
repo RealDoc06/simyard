@@ -778,6 +778,40 @@ shares of the sampled main-thread CPU). The sampler starts when the translator l
 nobody reading frames, against the same with a frame reader: mtlvk used 12.47 against 12.37 s (Counter) and
 15.32 against 15.33 s (Settings). Nothing asked for frames in the first run, and mtlvk drew all the same.
 
+After the accessibility entry below, nothing measured here clears 15% of the launch without a tie to one runtime
+build. A cold launch is as fast as the translator runs UIKit; the next lever is the speed of translated code in
+general, which is not on the list now.
+
+### Launch: accessibility bundles after the first frame (measured, not adopted)
+
+PR #31: after a launch settles, simyard writes the phone's `ApplicationAccessibilityEnabled` off again (no change
+notification), so the next app shows its first frame before it loads about 140 accessibility bundles. Rule: at least
+15% shorter from the launch command to the first app frame, and `launch` returning no later.
+
+2026-12-07, lab VM, `~/sy/b`, `main`'s set with simax 0060 built on devbox, Counter through `simyard launch` with a
+frame reader, 6 launches per row, medians. The first two rows alternate in one window (load 1.6 to 9.2); each 0062
+row is its own boot (load 1.6 to 8.6). Ten launch-then-tap runs passed on every 0062 build ("Count: 1").
+
+| Setting at launch, reader library | First app frame (s) | `launch` returns (s) |
+| --- | ---: | ---: |
+| On (today) | 6.24 | 6.99 |
+| Off (#31) | 4.78 | 7.93 |
+| Off, 0062 a: load after the first commit | 4.71 | 8.00 |
+| Off, 0062 b: the same, no app state check | 5.27 | 7.51 |
+| Off, 0062 c: load once the app sleeps 150 ms | 5.27 | 7.74 |
+
+- Why: the bundles load either before the first frame (setting on) or at the first screen read, which simax answers
+  only once the app is active, at about 6.5 s, and then waits for them. 0062 tried to load them in between, from
+  inside the app; that gap cannot be hit reliably: the load either came before the frame and held it back, or not
+  early at all.
+- A host-triggered load (the reader asks once the app's first frame is on the ring) needs a launcher patch and a way
+  to tell the app's first frame on the ring. Estimated return about 6.9 to 7.3 s: at best even with today.
+- Not adopted: simyard is agent first and an agent waits on the return, 0.9 to 1.2 s more on every launch. The
+  picture gains about half of the launch animation's frames (#31's recordings: 161 to 283 frames before, 101 to 215
+  after), still far from Apple's 13, and a phone should not behave differently when someone records.
+- Kept: branch `perf/launch-accessibility-later` (2955fec). The three 0062 attempts, the lab scripts (`m12` to
+  `m16.sh`) and the runs are on `wip/speed-part3-handover` (`patches-wip/`, `data/launch-l12`, `l14` to `l16`).
+
 ### First install after a boot
 
 Same VM and home. installd logs "Reboot detected" when it starts and its own timing for every install
