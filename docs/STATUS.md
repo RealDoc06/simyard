@@ -239,7 +239,13 @@ Doc's instruction on 2026-12-04: finish everything still open.
     - **Bug on main (from #39), fix ordered:** a phone whose reset is cut off (`pool down --force`, or
       the releasing process exiting) is never frozen until it is taken and released again; one ran at
       145% CPU for 30 minutes. Fix is PR #58 (an unfinished reset is redone, at most three times, and
-      the watcher settles pools every 30 s; two live proofs, 0 ms CPU after). In review by GPT Sol.
+      the watcher settles pools every 30 s; two live proofs, 0 ms CPU after). GPT Sol: needs rework,
+      eight findings, most from redoing a reset in place (a leftover worker can erase a newly leased
+      phone; after three failed resets the next holder gets the previous holder's apps; the app
+      baseline is lost on a redo; `down --force` races the watcher). Decision: simpler design instead
+      of eight fixes. A reset that did not finish means the phone is thrown away: never handed out,
+      stopped by the watcher, replaced by a fresh clone from the template. No retries, no watcher
+      that boots phones. Ordered ahead of parking; then a new GPT Sol review.
     - **Fixed: first-boot lock held by leftover helpers (#56).** `flock` ran without `--close`, so
       orphaned helpers of a deleted phone stalled every later first boot.
     - **On-demand drawing: measured, not adopted (2026-12-07).** A still screen already costs nothing
