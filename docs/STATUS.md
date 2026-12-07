@@ -226,7 +226,7 @@ Doc's instruction on 2026-12-04: finish everything still open.
       first boots, which for simyard are templates. (C) Slow, not stalled: `pool up` gives up at 900 s
       but the phone keeps booting and reaches Home; `take` fails although a ready phone follows.
       Healthy erased first boots on the lab take 390 to 839 s (17 boots).
-      Ordered: `take` keeps waiting for such a phone until its own deadline, and its error names the
+      Done (#60): `take` keeps waiting for such a phone until its own deadline, and its error names the
       launcher log (TypeScript only). Not ordered: a patch to x86Sim's restart check (upstream list),
       and an early retry for (A) until a second stall brings evidence.
     - **Found: our idle watcher keeps a stopped phone "running" for erase, clone and delete** (it
