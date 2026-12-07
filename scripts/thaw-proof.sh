@@ -18,7 +18,7 @@ port=${THAW_PROOF_PORT:-18765}
 x86() {
     node --input-type=module -e 'import {run} from "./src/x86sim.ts";process.stdout.write(await run(process.argv[1],process.argv.slice(2)))' -- "$@"
 }
-device=$(x86 aot sim status --json | jq -er --arg p "$phone" '.[] | select(.name == $p) | .path')
+device=$(x86 aot sim status --json | jq -er --arg p "$phone" '.phones[] | select(.name == $p) | .path')
 cg=/sys/fs/cgroup$(cat "$(dirname "$device")/run-a64-$phone/scope")
 log=$out/server.log
 mkdir -p "$out/www"
