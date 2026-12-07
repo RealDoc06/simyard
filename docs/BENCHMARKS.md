@@ -933,6 +933,91 @@ What it would have cost to carry:
   by a failed removal (disk only), take saying "No room" after a restart until a lease runs out, and what apps can
   observe while the host is up (`fsync` on a pipe or socket returns 0, write-back errors not reported).
 
+## A held phone at rest (2026-12-07)
+
+Lab VM, x86Sim v0.10.2, iPhone 17 Pro, newest runtime, Counter installed, widgets and live wallpaper on. Two
+boots. Each boot settled 10 minutes at Home, then 5 minutes at Home and 5 minutes with Counter in front, nobody
+reading frames. CPU is the phone's scope (`cpu.stat`), in s of CPU per minute (60 is one core). Per process,
+`scripts/bench-rest.ts` samples every second and counts processes that start and exit inside the window:
+
+```
+node scripts/bench-rest.ts PHONE --seconds 300
+```
+
+| | Home, boot 1 | Home, boot 2 | Counter, boot 1 | Counter, boot 2 |
+| --- | --- | --- | --- | --- |
+| Phone scope | 23.4 | 24.7 | 25.7 | 21.6 |
+| Covered by the per-process sum | 88% | 89% | 89% | 88% |
+| Shared GPU helper (mtlvk), outside the scope | 0.9 | 0.8 | 0.8 | 0.8 |
+
+There is no top cause. It is a long tail (s/min, processes seen in 5 minutes in brackets):
+
+| Program | Home 1 | Home 2 | Counter 1 | Counter 2 |
+| --- | --- | --- | --- | --- |
+| darlingserver (Darling's kernel server) | 2.2 | 2.3 | 2.6 | 2.1 |
+| MapKit SnapshotService (a widget's map) | 1.9 | 1.9 (2) | 1.9 | 1.6 |
+| SpringBoard | 1.8 | 1.9 | 1.3 | 1.2 |
+| managedappdistributiond | 1.6 (14) | 1.8 (16) | 1.6 (14) | 1.6 (13) |
+| NewsToday2 widget | 1.6 | 1.6 | 0 | 0 |
+| containermanagerd and \_system | 0.9 (4) | 1.1 (7) | 0.1 (2) | 0.1 (2) |
+| diagnosticd | 0.7 | 0.8 | 1.7 | 1.1 |
+| homed | 0.3 | 0.3 | 2.4 | 1.0 |
+| launchd_sim | 0.8 | 0.8 | 0.9 | 0.7 |
+| xpcproxy_sim | 0.3 (8) | 0.3 (9) | 0.3 (10) | 0.4 (11) |
+| mobileassetd | 0.05 | 0.04 | 0.15 | 0.13 |
+| assetsd | 0 | 0 (1) | 0 (1) | 0.4 (1) |
+
+No crash reports in either boot.
+
+Apple's simulator, same runtime, on a 3-core M1 VM (fidelity CI, `rest-cpu` scenario): 69 s/min at Home and
+93 s/min with Settings in front. Compare the pattern, not the seconds: the machines and the apps in front differ.
+Apple's total is mostly two services that do not run or barely run here (diagnosticd and apsd); every service
+in the table above is under 2.5 s/min on ours and none of them is large on both.
+
+Causes, by kind:
+
+- **managedappdistributiond: stock behaviour, left as is.** It starts about every 20 s and exits 0 by itself; it
+  is not killed and its log has no error. x86Sim documents the same loop in Apple's simulator once an app is
+  installed with simctl (`boot/jobs.rs`: an install's `applicationRegistered` wakes it, it exits at once, launchd
+  starts it again). Apple's run above had no app installed, so it does not show there. About 7% of the scope.
+- **x86Sim's jetsam of idle daemons: ours, kept.** `jetsam.log` kills clean, idle daemons and suspended
+  extensions after 30 to 60 s, and they start again on the next request (32 kills in boot 2's 11 minutes:
+  containermanagerd, tccd, trustd, geod, widget extensions and more). Programs it kills that started again inside
+  the window used at most 8.5 to 9.5 s/min at Home and 1.4 to 4.2 with Counter; that is an upper bound, since not
+  every start is a comeback. It is a RAM saving that costs restarts. How much RAM it holds back is not cheap to get:
+  the log does not record the size of what it kills.
+- **Memory pressure: not a cause.** The only memory-pressure signal a phone gets is x86Sim's simulated warning:
+  the jetsam service touches `var/run/memory_warning_simulation` when an app goes to the background (at most every
+  10 s), and the simulator's libdispatch memory-pressure source reports it as a warning, never critical. It does not
+  follow host memory. Both boots here and devbox's phones logged one warning each (homed's and assetsd's Core Data
+  drop their caches on it). devbox's host is short of memory (4 GB in swap), but the phone is not told; that costs
+  time in page faults, not a wrong signal.
+- **mobileassetd: idle at rest.** One process all boot, under 0.15 s/min after the 10-minute settle (2.3 s/min in a
+  phone measured right after its boot and an install). Its download service is one of jetsam's kills and comes back on the next asset
+  query. Its log does not say what it checks.
+
+None of these clears the bar for a fix (30% of the held phone's CPU at rest, or a crash loop).
+
+### On-demand drawing (measured, not adopted)
+
+Lab, same phone, Home with widgets and wallpaper. x86Sim already skips copying frames nobody reads (simfb "Load 1":
+at most one published frame a second); it never skips drawing.
+
+| | Presents | mtlvk CPU |
+| --- | --- | --- |
+| Held at Home, nobody reading, 120 s | 2 | 0.07 s |
+| Counter launch, 20 s, nobody reading | 46 | 13.7 s |
+| Counter launch, 20 s, with a reader | 41 | 9.4 s |
+
+Drawing costs about 0.2 to 0.3 s of mtlvk per frame. Not drawing until a reader asks was not adopted:
+
+1. Apps that draw with Metal (games, MapKit, a live wallpaper) get their next drawable only after the compositor
+   runs, so throttling it changes their per-frame state: the phone would behave differently when nobody watches.
+2. Every `simyard launch` reads frames from its first poll, so a launch with no reader does not happen in simyard.
+3. A held idle phone barely draws, so there is almost nothing to save at rest.
+
+x86Sim's copy skipping stays as is.
+
 ## Disk: runtime install
 
 Lab VM (Debian 13, 16 cores, 23 GB RAM, one hard disk shared with other work), iOS 27.3 beta 2 (24C5049d).
