@@ -373,6 +373,12 @@ Doc's instruction on 2026-12-04: finish everything still open.
       its load. Next: 5 recorded fresh boots on devbox (queued), and one macOS runner reference run of
       the same first launches. Timing on screen: small launcher patch. Resource check on screen and not
       on Apple's: scoped first. Neither in 5 of 5: closed as not reproduced.
+      Reference run on a macOS runner (PR #45, merged): Apple's own first launch of Contacts shows a
+      black card too (72 frames) with the same resource error, so that part is not a difference and is
+      closed. Apple's Settings shows its white launch image. Left: Settings' first launch on ours, 5
+      recorded fresh boots on devbox (queued).
+      Item 2 (clock): baseline measured, Apple's clock spans x 170 to 265 px, ours 173 to 268. Lab run
+      with the display mask handed to the phone in progress.
       For upstream: x86Sim's own `pool status` writes a predictable `.reflink-probe` file and follows a
       symlink there.
     - Asked Doc: phones on an XFS volume on devbox (one sudo loop mount) would save about 1.4 GB per phone.
