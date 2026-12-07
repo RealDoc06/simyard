@@ -174,6 +174,12 @@ such lines, so a developer reading that log would see them. Not taken: a start f
 launcher's own boot steps once backboardd's display answers, which would remove the abort; launchd's job keys
 cannot express that order.
 
+What it does not fix: on devbox (iOS 27.2, under memory pressure) the running daemon answered in 1.46 and 1.75 s,
+close to the 2 s limit, and one request timed out at 2.48 s with splashboardd up for minutes and SpringBoard itself
+seconds behind. So on a loaded host the wait can still run out. The logs could not say why; next time take
+splashboardd's `VmSwap` and `/proc/vmstat` `pswpin` just before and after the launch, and a timestamped `log stream`
+of splashboardd.
+
 Cost: the daemon now runs from boot on every phone instead of from the first app launch. Lab, iOS 27.3: PSS 24 to
 26 MiB, 0 to 1 tick of CPU in 60 s at rest (under 0.02% of a core). It stays up: launchd may stop it under memory
 pressure (`EnablePressuredExit`), x86Sim's idle kill leaves it (`RESIDENT`), and the same process answered
