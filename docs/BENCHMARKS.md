@@ -619,6 +619,35 @@ calendar icon, which shows today's date. No baseline was recorded again for this
 
 The cold live suite after it: 54 tests passed in 366 s.
 
+### Parking free phones in swap (measured, not adopted)
+
+PR #51 (patch 0034, on 0030's freeze) moved a free pool phone's private memory to swap once it had been frozen for
+10 minutes, or as soon as a pool needed room, and read it all back before the phone thawed, so a phone that runs
+never swaps. devbox, iPhone 17 Pro, iOS 27.2, 2026-12-06 and 07.
+
+| | Parking off | Parking on |
+| --- | ---: | ---: |
+| Phones booted at once | 2 | 5 (the 6th refused at 10.5 of 12 GB swap) |
+| Phones in use (held takes that answer) | 2 | 2 at best (1 before the admission change, which was not proven) |
+| A parked phone: in swap / still in RAM | - | 2.1 to 3.0 GB / 0.4 to 0.5 GB (parked in 7 s) |
+| Take of a parked phone, first screen | - | 10.4 to 15.4 s, 1.8 to 13.4 s |
+| First screen after a parked thaw, before / after reading shared memory back too | - | 22.2 s / 13.5 s |
+
+Seven proofs passed on e0d92ce: the thaw proof with parking, park off against `main`, no take of a phone that
+cannot be served, cuts in the middle of a park, a read-back and a stop, recordings after a parked thaw (SSIM 0.993
+or better against never parked), parked take timing, and the live e2e suite (61 of 61).
+
+Not adopted because:
+
+- It adds warm spares, not phones in use: two phones are held either way, and a take from a spare is faster than a
+  boot, but no extra phone can be used.
+- It needs swap, and devbox shares its swap with other work (5 GB of it used by others on 2026-12-07).
+- x86Sim v0.12.0 stops a pool's free members itself when a boot or a take needs room (`queue.rs`, `limits.rs`),
+  which was the last piece #51 was building.
+
+The branch (`perf/park-main`, head a9a89ce) is kept. In one of five earlier proofs a held phone with Safari in front
+came back at the Home screen after a parked thaw (cause not found), so parking a held phone was never the default.
+
 ### Take from a stopped pool
 
 2026-12-05 and 06, same lab VM, home on `main`'s patch set, a pool of two stopped phones. The VM was shared, so
