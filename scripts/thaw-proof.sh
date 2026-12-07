@@ -4,7 +4,8 @@
 # PHONE is a leased phone (simyard take). Safari shows scripts/thaw-proof.html, which reports the guest's wall
 # clock, a 1 s timer's count, its uptime clock (performance.now) and the position of a CSS animation to a local
 # server every second. The phone is frozen for MINUTES and its file pages are pushed out of memory meanwhile, as a
-# host short of memory would (EVICT=0 leaves them). Then one screen read thaws it. Checked: no CPU and no tick
+# host short of memory would (EVICT=0 leaves them; PARK=1 parks the phone instead: its memory goes to swap,
+# patches/0034). Then one screen read thaws it. Checked: no CPU and no tick
 # while frozen, status commands leave it frozen, SpringBoard is the same process afterwards, uptime and the
 # animation went on from where they stopped, the wall clock is right, the timer runs at 1/s, the screenshot shows
 # the page it was frozen on, a tap works, Settings launches and example.com loads. Exits 1 when a check failed.
@@ -66,7 +67,12 @@ kernel_frozen() { grep -qx 'frozen 1' "$cg/cgroup.events"; }
 x86 ctl idle freeze "$phone" | tail -n 1 || { echo "FAIL the freeze command failed"; exit 1; }
 kernel_frozen || { echo "FAIL the kernel did not freeze it: $(tr '\n' ' ' < "$cg/cgroup.events")"; exit 1; }
 f0=$(frozen_ns); cpu0=$(cpu); ticks0=$(ticks); t0=$(date +%s)
-if [[ ${EVICT:-1} == 1 ]]; then
+if [[ ${PARK:-0} == 1 ]]; then
+    before=$(($(cat "$cg/memory.current") / 1048576))
+    x86 ctl idle park "$phone" | tail -n 1
+    swapped=$(($(cat "$cg/memory.swap.current") / 1048576))
+    (( swapped > 0 )) && ok "parked: $swapped MB in swap, memory held $before MB -> $(($(cat "$cg/memory.current") / 1048576)) MB" || bad "nothing went to swap: the thaw below proves nothing about a parked phone"
+elif [[ ${EVICT:-1} == 1 ]]; then
     before=$(file_mb)
     echo 2G > "$cg/memory.reclaim" 2> /dev/null
     after=$(file_mb)
