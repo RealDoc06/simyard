@@ -708,6 +708,52 @@ Same VM and home. installd logs "Reboot detected" when it starts and its own tim
   the idle-host cost are 0.04 s, so the scan itself is not the cost; what installd waits for between them is
   not known.
 
+### First install after a boot: two leads (measured, not adopted)
+
+2026-12-07, lab VM, home `~/sy/b` with #35's set, pool `se841c81`. What is left of the first install after a
+boot with #35 is 21 to 52 s, of which installd's scan of every built-in bundle's Info.plist (237,000 file calls,
+once per installd process) is 7 to 31 s. Rule set beforehand: keep a change only if the first install is at least
+30% shorter in the median over 5 alternating pairs. Neither lead got as far as pairs.
+
+**The runtime mount's lookup cache: already as long as it gets.** fuse-overlayfs 1.13 (Debian's, the one
+`scripts/runtime.sh` mounts with no timeout option) replies with `timeout` = 1,000,000,000 s for found and
+missing entries and for attributes, and sets `keep_cache` and `cache_readdir`. apfs-fuse under it answers found
+entries with 86,400 s and missing ones uncached, but fuse-overlayfs keeps its own node tree above it. Measured on
+`extracted/` (the path phones read), 400 PrivateFrameworks Info.plist paths:
+
+| | First lookup | 3 s later | 13 s later |
+| --- | ---: | ---: | ---: |
+| New missing names | 72 us | 6.3 us | 6.5 us |
+| Existing files | 6.0 us | 6.9 us | 7.0 us |
+
+So a longer timeout cannot change anything. The scan costs 30 to 130 us per call, which is Darling's and the
+translator's path, not FUSE; if the kernel dropped the cached entries under memory pressure, its 20,000 Info.plist
+calls at 72 us would add about 1.5 s. Nothing replaces a runtime under a running phone: `runtime install` moves a
+runtime into place only when its build has no folder yet, `runtime rm` refuses while phones run, a newer runtime
+is a new folder, and x86Sim's own writes into the runtime (the Metal executable, link repair) go through the
+mount, which keeps the cache right.
+
+**Starting the scan before anyone waits: only an install does it.** installd was killed before each try (launchd
+starts a new one, which has not scanned), then one request, then a Counter install; the placeholder's
+"Preflight/Patch" in installd's log shows whether the scan was still to do:
+
+| Request before the install | Scan lines it caused | Next install's preflight (s) | Load |
+| --- | ---: | ---: | ---: |
+| none | 0 | 75.46, 42.51 | 42, 34 |
+| `listapps` (LaunchServices) | 0 | 7.94 | 29 |
+| `get_app_container` of an app that is not installed | 0 | 6.91 | 22 |
+| `get_app_container` of Settings | 0 | 6.91 | 16 |
+| `uninstall` of an app that is not installed | 104 | 6.35 | 13 |
+
+An install that installd refuses after the scan does start it: a bundle with Settings' bundle ID at version 0
+(no code, sent to CoreSimulatorBridge's `install_app`) is refused as a downgrade in preflight, and the next real
+install's preflight took 0.02 s. Nothing showed on screen (the frame ring held 0 frames that differ below the
+status bar over 150 s, same as a control window) and the app list did not change. But it leaves things a phone
+that only booted does not have: installd's log ("Rejecting downgrade of system/internal app
+com.apple.Preferences"), an "Unable to Install Settings" error in the phone's own log, and installcoordinationd's
+state files (`CoordinatorPriority.plist`, `PromiseStaging/`). Not adopted: a free pool phone must hold nothing a
+stock phone would not.
+
 ## Disk: runtime install
 
 Lab VM (Debian 13, 16 cores, 23 GB RAM, one hard disk shared with other work), iOS 27.3 beta 2 (24C5049d).
