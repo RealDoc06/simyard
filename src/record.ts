@@ -1,5 +1,5 @@
 // Runs under the per-phone flock in x86sim.record, inside the AppImage environment.
-// v0.10.2's start/stop recorder hardcodes 60 fps. Its underlying recorder accepts --fps.
+// x86Sim's start/stop recorder hardcodes 60 fps. Its underlying recorder accepts --fps.
 import { once } from "node:events";
 import { open, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";

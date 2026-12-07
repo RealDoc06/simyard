@@ -19,7 +19,8 @@ source_cache=$base/src/x86sim
 payload=$base/x86sim/data/app/${tag#v}
 release=$payload/tools/launcher/target/release
 stamp=$release/.simyard-patches
-bins=(x86sim x86sim-aot x86sim-ctl x86sim-mcp x86sim-serve)
+# x86Sim is one binary since v0.11 (x86sim aot|ctl|mcp|serve)
+bins=(x86sim)
 patches=("$repo"/patches/*.patch)
 launcher_patches=()
 shim_patches=()
@@ -34,7 +35,8 @@ done
 mapfile -t shims < <(grep -ho '^diff --git a/host/[^/]*' "${shim_patches[@]}" /dev/null | cut -d/ -f3 | sort -u)
 shim_stamp=$payload/host/.simyard-shims
 jit=$payload/darling/libexec/darling/usr/libexec/darling/libarm64jit.so
-sources=(build cli tools/launcher)
+# tools/dev: the launcher includes its pins.toml, swift-version and gems.lock
+sources=(build cli tools/launcher tools/dev)
 builds_jit=false
 if grep -qs '^diff --git a/linux/arm64jit/' "${patches[@]}"; then
     builds_jit=true
@@ -286,10 +288,6 @@ if [[ $action != revert ]]; then
 fi
 
 require_stopped
-if [[ $action == revert ]] && compgen -G "$base/x86sim/data/var/device-a64-*/data.lower" >/dev/null; then
-    echo "Remove copy-on-write pool members with the patched launcher before reverting." >&2
-    exit 1
-fi
 
 stage=$(mktemp -d "$(dirname "$release")/.simyard-release.XXXXXX")
 "$scripts/disk-guard.sh" "$base" cp -a --reflink=auto "$release/." "$stage/"

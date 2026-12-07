@@ -38,15 +38,17 @@ export async function sameBuild(source: string, installed: string) {
 	return true;
 }
 
-// `x86sim listapps --json`: LaunchServices' apps by bundle ID. Bundle is the app as the phone sees it, a file URL
-// under /Volumes/SystemRoot (the host's root inside the phone); Path, where present, is the same as a path.
-const Apps = z.record(
-	z.string(),
-	z.object({ Bundle: z.string().optional(), Path: z.string().optional() }),
-);
+// One app of `x86sim listapps --json`, whose `apps` are LaunchServices' apps by bundle ID. Bundle is the app as the
+// phone sees it, a file URL under /Volumes/SystemRoot (the host's root inside the phone); Path, where present, is
+// the same as a path.
+const App = z.object({
+	Bundle: z.string().optional(),
+	Path: z.string().optional(),
+});
+const Apps = z.object({ apps: z.record(z.string(), App) });
 
 // The host path of an app in that listing.
-export const hostPath = (app: z.infer<typeof Apps>[string]) =>
+export const hostPath = (app: z.infer<typeof App>) =>
 	(app.Path ?? (app.Bundle ? fileURLToPath(app.Bundle) : undefined))?.replace(
 		/^\/Volumes\/SystemRoot/,
 		"",
@@ -55,7 +57,7 @@ export const hostPath = (app: z.infer<typeof Apps>[string]) =>
 // Whether the phone's LaunchServices lists an app that is this build. False when the phone does not answer.
 async function listed(phone: string, source: string) {
 	const apps = await run("x86sim", ["--phone", phone, "listapps", "--json"])
-		.then((out) => Apps.parse(JSON.parse(out)))
+		.then((out) => Apps.parse(JSON.parse(out)).apps)
 		.catch(() => ({}));
 	for (const app of Object.values(apps)) {
 		const path = hostPath(app);

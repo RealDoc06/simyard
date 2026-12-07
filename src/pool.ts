@@ -342,12 +342,6 @@ async function waitReady(id: string, phone: string, deadline: number) {
 // `deadline` (ms since the epoch) is when the take that started this gives up waiting for others.
 async function acquire(options: Options, deadline: number) {
 	const { model, runtime, phone } = Selector.parse(options);
-	// Darling reports a FUSE volume as a network volume that is not APFS: a phone with its data on one never
-	// becomes usable (docs/BENCHMARKS.md, "Disk: phones").
-	if (process.env.X86SIM_POOL_OVERLAY === "1")
-		throw new Error(
-			"Phones on fuse-overlayfs do not boot. To share blocks between phones keep SIMYARD_HOME/x86sim/data/var on XFS or btrfs.",
-		);
 	const runtimes = (await installedRuntimes()).sort(
 		(a, b) =>
 			compareVersions(b.version, a.version) ||

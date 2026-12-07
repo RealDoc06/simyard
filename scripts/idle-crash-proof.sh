@@ -85,7 +85,7 @@ data=$(node --input-type=module -e 'import {data} from "./src/x86sim.ts"; consol
 # This install's watcher stops (its scope with it)
 stop_watcher() {
     local pid
-    for pid in $(mine 'x86sim-ctl idle watch'); do kill "$pid"; done
+    for pid in $(mine 'x86sim ctl idle watch'); do kill "$pid"; done
     sleep 1
 }
 # The phones this script holds a lease of (simyard take/release through these two), given back if it stops early
@@ -206,14 +206,14 @@ watcher)
     bin/simyard screen --phone "$phone" > /dev/null
     stop_watcher
     X86SIM_IDLE_TEST_STOP=freeze-asked x86 ctl idle watch > "$out/watcher.log" 2>&1 &
-    pid=$(stopped 'x86sim-ctl idle watch' 400) || { echo "FAIL the watcher asked for no freeze: $(tail -n 2 "$out/watcher.log")"; exit 1; }
+    pid=$(stopped 'x86sim ctl idle watch' 400) || { echo "FAIL the watcher asked for no freeze: $(tail -n 2 "$out/watcher.log")"; exit 1; }
     f0=$(clock 0); since=$(clock 8)
     kill -KILL "$pid"
     echo "watcher (pid $pid) killed right after its freeze request"
     sleep 2
     kernel 1 && ok "the kernel froze the phone all the same" || bad "the phone is not frozen: $(cat "$cg/cgroup.events" | tr '\n' ' ')"
     (( since > 0 )) && ok "the freeze is open in the clock's record" || bad "the clock's record does not know of the freeze"
-    [[ -n $(mine 'x86sim-ctl idle watch') ]] && bad "a watcher runs" || ok "no watcher runs"
+    [[ -n $(mine 'x86sim ctl idle watch') ]] && bad "a watcher runs" || ok "no watcher runs"
     cpu0=$(cpu); ticks0=$(ticks)
     sleep 45
     (( $(cpu) == cpu0 && $(ticks) == ticks0 )) && ok "0 usec of CPU and no timer tick in 45 s" || bad "CPU while frozen: $(($(cpu) - cpu0)) usec, $(($(ticks) - ticks0)) ticks"
@@ -297,7 +297,7 @@ paused-thaw)
     f0=$(clock 0); since=$(clock 8)
     sleep 3
     X86SIM_IDLE_TEST_STOP=thaw-counted x86 ctl idle thaw "$phone" > "$out/thaw.log" 2>&1 &
-    pid=$(stopped 'x86sim-ctl idle thaw' 30) || { echo "FAIL the thaw did not reach its count"; exit 1; }
+    pid=$(stopped 'x86sim ctl idle thaw' 30) || { echo "FAIL the thaw did not reach its count"; exit 1; }
     before=$(awk -v a="$(clock 0)" -v b="$f0" 'BEGIN { print (a - b) / 1e9 }')
     sleep 6
     kernel 1 && ok "the phone stayed frozen while the thaw stood still ($before s counted so far)" || bad "the phone runs"
@@ -364,7 +364,7 @@ expired-hold)
     exec 9> "$out/hold.in"
     for _ in {1..50}; do grep -qx ready "$out/hold.txt" && break; sleep 0.2; done
     grep -qx ready "$out/hold.txt" && ok "a hold of the phone is live" || bad "hold: $(cat "$out/hold.txt")"
-    [[ -n $(mine 'x86sim-ctl idle watch') ]] && ok "a watcher runs" || bad "no watcher runs"
+    [[ -n $(mine 'x86sim ctl idle watch') ]] && ok "a watcher runs" || bad "no watcher runs"
     for _ in {1..8}; do
         sleep 3
         x86 x86sim pool status --pool "$pool" --json > /dev/null 2>&1
