@@ -152,7 +152,24 @@ Doc's instruction on 2026-12-04: finish everything still open.
       phones (branch `perf/park`, no PR): four phones ran at once where the baseline stopped at one.
       Rerun on devbox 2026-12-07 (interim, report pending): five phones booted with parking on, one
       with it off. A parked phone holds 0.35 to 0.6 GB RAM and 1.4 to 2.1 GB swap; a frozen phone that
-      is not parked holds 4.0 to 4.6 GB RAM. The branch still needs a port onto #39's patch 0030.
+      is not parked holds 4.0 to 4.6 GB RAM. Ported onto #39's 0030 (`perf/park-main`, c284d95, local).
+      Parked take 21 s plus 22 s to the first screen (one sample) against 2.5 to 3.5 s frozen. Two phones
+      in use at once is devbox's RAM limit either way, so parking buys warm phones, not phones in use.
+      Open: takes 3 and 4 were handed out but could not serve a screen read (must be refused or wait),
+      the new memory cost may change `pool up` with parking off, crash cases, fidelity after a parked
+      thaw, e2e. Ordered: draft PR, those proofs in that order, then GPT Sol.
+    - **Held phone at rest is not cheap (found 2026-12-07, devbox, not yet clean).** One held phone
+      used 10 to 127 s of CPU per minute with nobody reading frames. Drawing is small (mtlvk 0 to 3.8 s,
+      backboardd 0.3 s, SpringBoard 1.2 to 2.6 s). The rest is background services: homed up to 42 s,
+      darlingserver 19 s, diagnosticd 17 s, several daemons restarting, assetsd in a crash loop on a
+      Photos migration. Frozen phones are at 0. Ordered from the speed agent on the lab: a clean
+      per-process measurement, cause per service (our platform's bug, real work, or wrong
+      memory-pressure signal), proposals. Bar: a fix is ordered at 30% of the held phone's CPU at rest,
+      or for any crash loop. On-demand drawing is now judged on the launch case only.
+    - **Disk floor breached once, 2026-12-07:** devbox dipped to 7.9 GB free when a mistaken
+      `simyard take --phone` rebuilt the 27.3 beta 2 pool during the parking runs. That pool was
+      deleted again; 8.9 GB free after. Ordered: clones removed to 13 GB free before any boot, free
+      disk checked before every `up`, stop at 10 GB.
     - Disk, all drafts: #23 runtime install unpacks while it downloads (peak extra disk 8.9 GB against about
       17.9 GB, image byte-identical), #32 `runtime rm` frees the runtime's pools and translated code (14.05
       to 2.00 GB) and no longer fails with "busy", #33 `setup status` shows whether phones are cheap clones.
