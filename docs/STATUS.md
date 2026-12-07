@@ -331,6 +331,12 @@ Doc's instruction on 2026-12-04: finish everything still open.
       mtlvk: drawing is not on demand. With nobody reading frames it used the same CPU (12.47 against
       12.37 s over 15 s for Counter). Ordered: a scoping of on-demand drawing that keeps a reader's
       frames identical (where the CPU goes, the smallest design, the saving). No patch yet.
+      PR #31 checked against the profile (lab, 6 launches): with app accessibility off before the
+      launch the first app frame comes at 4.6 s instead of 6.2 s (26%), but `simyard launch` returns
+      1.2 s later (8.1 against 6.9 s), because its screen read then waits for the bundles. Ordered: a
+      small change in the accessibility shim (patch 0062) that loads the bundles in the idle gap after
+      the app's first frame. Bar: first frame at 4.6 s and the return no later than today. Then the
+      devbox runs, then GPT Sol. x86Sim already skips copying unread frames, not drawing them.
     - **Disk: #23, #32, #33 ready, in review by GPT Sol.** The disk agent checked Neon's rebase (same
       commits, plus sound edits to `scripts/runtime.sh`) and re-ran its claims with logs: installing a
       second runtime 6 min 23 s and +8.27 GB; `runtime rm` of it while a phone of the other runtime booted
@@ -404,12 +410,22 @@ Doc's instruction on 2026-12-04: finish everything still open.
       on Apple's: scoped first. Neither in 5 of 5: closed as not reproduced.
       Reference run on a macOS runner (PR #45, merged): Apple's own first launch of Contacts shows a
       black card too (72 frames) with the same resource error, so that part is not a difference and is
-      closed. Apple's Settings shows its white launch image. Left: Settings' first launch on ours, 5
-      recorded fresh boots on devbox (queued).
+      closed. Apple's Settings shows its white launch image.
+      devbox, 5 recorded fresh boots, launch after the host had settled: 4 show the white launch image
+      with no black frame; 1 shows a black card for 258 frames, with one timed-out request to
+      splashboardd in SpringBoard's log (SpringBoard took 9 s to act). A launch right after Home, in the
+      load spike after a boot, goes black reliably. So timing shows: the small launcher patch
+      (splashboardd started at boot) is ordered, after a check that the daemon's start is what misses
+      the 2 s wait. Noted: we report Home minutes before the phone is quiet (devbox: Home after about
+      350 s, load under 3 another 300 to 400 s later); Apple's reference waits for boot status.
       New, found on devbox 2026-12-07: the first recording after a fresh boot shows only the boot logo
       for its whole length (simyard's `record` and x86Sim's own recorder), while screenshots are live;
       a second recording is right. With the fidelity agent: cause and fix at the cause, 5 fresh boots
       as proof. Until then, record twice after a fresh boot.
+      First read of devbox's recordings: late, not stuck. The video follows the screen but seconds
+      behind (logo for 7 to 31 s after Home was reported). One ring, one backboardd, one SpringBoard
+      per boot. Two causes left: simfb hands out a frame whose drawing had not finished (its 1 s
+      watchdog), or Home is reported from an early frame. Lab run with both logged is under way.
       Item 2 (clock): Apple's clock spans x 170 to 265 px, ours 173 to 268. The display mask is not the
       cause: no phone process ever asks simfb for it. Capabilities match Apple's except always-on-time,
       which changes nothing. The island's position and the clock's width match; only the status bar's
