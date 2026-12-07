@@ -184,9 +184,15 @@ Doc's instruction on 2026-12-04: finish everything still open.
       x86Sim's simulated warning, never the host's state; devbox's slow phone was page faults from 4 GB
       in swap. Written up in BENCHMARKS with the on-demand drawing entry (#53, which also adds
       `scripts/bench-rest.ts`, the method for the final table's CPU-at-rest row).
-      Still being measured: restarts after x86Sim's idle kills are up to 40% of the held phone's CPU,
-      and Apple does not kill idle daemons. One boot with the kills off. Rule: proposed only if CPU at
-      rest falls 30% and the phone's memory rises under 10%.
+      **x86Sim's idle kills stay on (measured, not adopted, #54).** With `X86SIM_JETSAM_DAEMONS=0` a
+      held phone at Home uses 15 to 38% less CPU but holds 0.7 to 0.8 GB more anonymous memory (47 to
+      65% more); the rule was 30% less CPU for under 10% more memory. Known difference from Apple: a
+      killed daemon's first answer after a pause is 0.3 to 0.5 s slower.
+    - **Runtime overlay went bad after 30 h up (lab, 2026-12-07, issue #55).** fuse-overlayfs at about
+      1 GB resident answered directory reads with I/O and out-of-memory errors; every take failed until
+      the runtime was remounted. A host should stay up for days, so the cause and the smallest fix are
+      ordered from the speed agent. Possibly related: 2 of 7 erased first boots on the lab never
+      reached Home within x86Sim's 900 s.
     - **On-demand drawing: measured, not adopted (2026-12-07).** A still screen already costs nothing
       (2 presents in 120 s at Home). Pausing the compositor when nobody reads would save about 11 of
       13.7 s of renderer CPU on a launch, but apps that draw with Metal would step differently when
