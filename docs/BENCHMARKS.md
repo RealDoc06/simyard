@@ -755,6 +755,54 @@ com.apple.Preferences"), an "Unable to Install Settings" error in the phone's ow
 state files (`CoordinatorPriority.plist`, `PromiseStaging/`). Not adopted: a free pool phone must hold nothing a
 stock phone would not.
 
+### Boot without sync waits (measured, not adopted)
+
+PR #35 (patch 0046, x86Sim's launcher) let a pool's clones skip `fsync`, `fdatasync` and `sync` through a seccomp
+filter, as an opt-in (`SIMYARD_POOL_SKIP_SYNC=1`). Rule set beforehand: merge it as an opt-in only if devbox's SSD
+shows at least 20% at the median on the take and on the first install; otherwise park it.
+
+Lab VM (`~/sy/b`, one hard disk shared with other work), 5 alternating pairs, seconds off/on:
+
+| Pair | Take | 1st install | 2nd install |
+| --- | --- | --- | --- |
+| 1 | 128/78 | 102/56 | 42/10 |
+| 2 | 96/63 | 51/26 | 53/7 |
+| 3 | 107/61 | 51/25 | 73/7 |
+| 4 | 201/355 | 110/91 | 41/19 |
+| 5 | 484/143 | 395/119 | 47/14 |
+| Median | 128/78 (39%) | 102/56 (45%) | 47/10 (79%) |
+
+devbox (SSD), pool `s41120f3`, iPhone 17 Pro, 27.3 beta 2, 5 alternating pairs, load 1 to 2 at each start, the
+filter confirmed active (seccomp mode 2 in SpringBoard) on all 5 "on" boots, the pool stopped between runs:
+
+| Pair | Side | Take (s) | 1st install (s) | 2nd install (s) |
+| --- | --- | ---: | ---: | ---: |
+| 1 | off | 150 | 135 | 32 |
+| 1 | on | 115 | 114 | 16 |
+| 2 | on | 110 | 89 | 22 |
+| 2 | off | 115 | 98 | 19 |
+| 3 | off | 96 | 105 | 16 |
+| 3 | on | 108 | 90 | 18 |
+| 4 | on | 105 | 95 | 17 |
+| 4 | off | 107 | 99 | 29 |
+| 5 | off | 113 | 88 | 17 |
+| 5 | on | 121 | 101 | 16 |
+| Median, off/on | | 113/110 (3%) | 99/95 (4%) | 19/17 (11%) |
+
+It pays on a slow disk and not on an SSD, so it was not adopted. The branch (`perf/boot-elide-sync`) is parked at
+a35c68b for the day slow-disk hosts matter.
+
+What it would have cost to carry:
+
+- A gate: a clone that skipped syncs must never boot after a host restart, since its data may be torn. It needed
+  a marker per clone holding the host boot id, checked at start, boot, take, `pool up`, save and both copy paths.
+- `simyard pool rm`, the only way out after any restart while the option was on, and a hardened pool delete
+  (pool lock held throughout, devices found by folder only, lifecycle locks held, an unreadable state refused).
+- Six review rounds to get there.
+- Limits that stayed open: a phone started by hand in the instant a delete begins, a prefix or run folder left
+  by a failed removal (disk only), take saying "No room" after a restart until a lease runs out, and what apps can
+  observe while the host is up (`fsync` on a pipe or socket returns 0, write-back errors not reported).
+
 ## Disk: runtime install
 
 Lab VM (Debian 13, 16 cores, 23 GB RAM, one hard disk shared with other work), iOS 27.3 beta 2 (24C5049d).
