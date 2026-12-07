@@ -193,7 +193,7 @@ Doc's instruction on 2026-12-04: finish everything still open.
       CodeRabbit's quick ones (an absurd idle setting panics, the setting file is not written atomically,
       a deleted paired watch counts as a hold, an unconfirmed freeze is reported as frozen, a take retries
       the same phone); four narrow ones are answered and listed as known limits.
-    - PR #29 (dd900cd, main merged), reviewed by GPT Sol, fixes in progress. Measured again on devbox with its patch set
+    - PR #29: merged. Measured again on devbox with its patch set
       installed: tap through MCP 1.53 to 1.64 s (was 2.48 s), screen read 0.53 to 0.60 s (was 1.33 s);
       typing after a fresh boot works (tap on Settings' search field 10.4 s with the keyboard up, `type`
       2.8 s); cold live suite 61 of 61 in 349 s.
@@ -201,6 +201,11 @@ Doc's instruction on 2026-12-04: finish everything still open.
       still return before the keyboard; any focused field ends the wait, so a tap on field B can return
       while A has the focus and `type` writes into A; the wait limits can stretch; `--sample` has no upper
       bound. Back with the author; I read the fix and merge.
+      Merged 2026-12-07 (PR #29). Fixed as asked: the tap waits for its own field, a busy answer counts
+      as none, limits hold inside a pass, `--sample` is 0 to 10 s. Live after the fixes: two fields in a
+      new contact, only the tapped one took the text; fresh boot, the tap on Settings' search field
+      returned after 17.2 s with the keyboard up and `type` took 2.7 s; 5 CLI taps on a button 2.06 to
+      2.32 s. I resolved the conflict with main (BENCHMARKS, both sections kept).
     - PR #39 (follow-up to #21, open): CodeRabbit's quick fixes and the known limits in SERVICES.md. A
       second batch of 13 threads goes in too: quick ones fixed, the two harder ones only if a few lines,
       else known limits. Live proof (`no-lock`, `taker`, `unreset`) still owed.
