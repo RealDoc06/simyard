@@ -14,7 +14,7 @@
 # by then; a SIGUSR1 before it ends the process).
 # READER=0: nobody reads frames (no deadline stamped, the ring is not read). LAUNCHER=x86sim: `x86sim launch`
 # (no screen read by the command) instead of `simyard launch`. WINDOW=S: every launch is watched for S seconds.
-# AXOFF=alt: before odd runs (1, 3, ...) the phone's ApplicationAccessibilityEnabled is written off without the change
+# AXOFF=all: before every run. AXOFF=alt: before odd runs (1, 3, ...) the phone's ApplicationAccessibilityEnabled is written off without the change
 # notification, as PR #31 does after a launch; even runs start with it on, as the previous launch's screen read left it.
 # Either way the app's mapped accessibility bundles are counted every 20 ms ("axb": (s, count) at each change).
 # "ring": simfb's counters over the watch (presents from backboardd, copies into the ring, superseded).
@@ -131,7 +131,7 @@ for r in range(runs):
     for bundle in bundles:
         exe = EXE[bundle]
         subprocess.run([sy, "terminate", "--phone", phone, "--bundle", bundle], env=env, capture_output=True)
-        ax_off = os.environ.get("AXOFF") == "alt" and r % 2 == 0
+        ax_off = os.environ.get("AXOFF") == "all" or (os.environ.get("AXOFF") == "alt" and r % 2 == 0)
         if ax_off:
             subprocess.run(["node", H("~/wt/xb.mjs"), "x86sim", "--phone", phone, "spawn", "defaults", "write", "com.apple.Accessibility", "ApplicationAccessibilityEnabled", "-bool", "false"], env=env, capture_output=True)
         time.sleep(15)
