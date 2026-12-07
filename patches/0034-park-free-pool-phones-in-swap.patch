@@ -14,16 +14,20 @@ at the home screen (cause not found), and a free phone has no app of anyone's to
 A pool prices a phone by what it needs and the host cannot drop (private and kernel memory, in memory or in swap)
 instead of its PSS, which counted the runtime's file pages every phone shares and swung from 2.3 to 4.1 GB for the
 same phone. X86SIM_IDLE_PARK=0 turns parking off.
+
+A take wakes a parked phone only when its memory fits back in with 2 GB to spare. When it does not, the other free
+frozen phones are parked, then the other parked ones stopped (what could not go to swap comes back only with a stop),
+so parking never costs a phone in use: a take is refused only where it would be without parking.
 ---
- tools/launcher/core/src/idle.rs | 123 +++++++++++++++--
+ tools/launcher/core/src/idle.rs | 151 ++++++++++++++++++--
  tools/launcher/core/src/lib.rs  |   2 +
  tools/launcher/core/src/park.rs | 238 ++++++++++++++++++++++++++++++++
  tools/launcher/core/src/pool.rs |  49 ++++---
- 4 files changed, 383 insertions(+), 29 deletions(-)
+ 4 files changed, 411 insertions(+), 29 deletions(-)
  create mode 100644 tools/launcher/core/src/park.rs
 
 diff --git a/tools/launcher/core/src/idle.rs b/tools/launcher/core/src/idle.rs
-index 92c80af..edf4d90 100644
+index 92c80af..5603980 100644
 --- a/tools/launcher/core/src/idle.rs
 +++ b/tools/launcher/core/src/idle.rs
 @@ -42,7 +42,10 @@
@@ -53,7 +57,7 @@ index 92c80af..edf4d90 100644
  /// How long a phone can answer late after a thaw (measured: SpringBoard busy and helpers silent for 12 s and more
  /// when the host had dropped its pages)
  const SLOW_AFTER_THAW: Duration = Duration::from_secs(30);
-@@ -289,6 +300,67 @@ fn frozen_scope(scope: &Path) -> bool {
+@@ -289,6 +300,95 @@ fn frozen_scope(scope: &Path) -> bool {
      std::fs::read_to_string(scope.join("cgroup.freeze")).is_ok_and(|s| s.trim() == "1")
  }
  
@@ -63,22 +67,22 @@ index 92c80af..edf4d90 100644
 +    if began == 0 { Duration::ZERO } else { Duration::from_nanos(mono_ns().saturating_sub(began)) }
 +}
 +
-+/// The scopes of the frozen pool phones nobody holds, the longest frozen first, each with its lock held (so none
-+/// that a command is about to use). These are the phones that are parked without being asked (park.rs).
-+fn frozen_phones() -> Vec<(PathBuf, File)> {
++/// The frozen pool phones nobody holds (device folder and scope), the longest frozen first, each with its lock held
++/// (so none that a command is about to use). These are the phones that are parked without being asked (park.rs).
++fn frozen_phones() -> Vec<(PathBuf, PathBuf, File)> {
 +    let free = crate::pool::free_and_reset();
-+    let mut v: Vec<(Duration, PathBuf, File)> = instance::list()
++    let mut v: Vec<(Duration, PathBuf, PathBuf, File)> = instance::list()
 +        .into_iter()
 +        .filter(|i| free.contains(&i.id))
 +        .filter_map(|i| {
 +            // (the lock first: a stop holds it, and takes the scope's note away)
 +            let f = lock_now(&i.dir)?;
 +            let s = scope(&i.state_dir).filter(|s| frozen_scope(s))?;
-+            Some((frozen_for(&i.dir), s, f))
++            Some((frozen_for(&i.dir), i.dir, s, f))
 +        })
 +        .collect();
 +    v.sort_by(|a, b| b.0.cmp(&a.0));
-+    v.into_iter().map(|(_, s, f)| (s, f)).collect()
++    v.into_iter().map(|(_, d, s, f)| (d, s, f)).collect()
 +}
 +
 +/// [`crate::park::needs`] of a running phone in MB (None: not running)
@@ -88,13 +92,13 @@ index 92c80af..edf4d90 100644
 +
 +/// The memory (MB) that parking the frozen phones would give back to the host (park.rs)
 +pub fn parkable_mb() -> f64 {
-+    frozen_phones().iter().map(|(s, _)| crate::park::parkable(s)).sum::<u64>().min(crate::park::spare()) as f64 / 1048576.0
++    frozen_phones().iter().map(|(_, s, _)| crate::park::parkable(s)).sum::<u64>().min(crate::park::spare()) as f64 / 1048576.0
 +}
 +
 +/// Parks frozen phones, the longest frozen first, until the host has `want_mb` of memory available (a pool about
 +/// to boot another phone). True when it has.
 +pub fn park_for(want_mb: f64) -> bool {
-+    for (s, _lock) in frozen_phones() {
++    for (_, s, _lock) in frozen_phones() {
 +        if crate::pool::mem_available_mb() >= want_mb {
 +            break;
 +        }
@@ -103,12 +107,40 @@ index 92c80af..edf4d90 100644
 +    crate::pool::mem_available_mb() >= want_mb
 +}
 +
-+/// A take wakes a parked phone only when its memory fits back in with WAKE_ROOM_MB to spare, the other free frozen
-+/// phones parked first; otherwise the memory reason. A phone that is not parked always fits (its memory is in).
++/// Stops parked free phones other than `keep` (a scope), the longest frozen first, until the host has `want_mb` of
++/// memory available. A parked phone still holds what could not go to swap; only a stop gives that back. True when
++/// the host has it.
++fn stop_parked_for(want_mb: f64, keep: &Path) -> bool {
++    for (dev, s, lock) in frozen_phones() {
++        if crate::pool::mem_available_mb() >= want_mb {
++            break;
++        }
++        if s == keep || crate::park::parked(&s) == 0 {
++            continue;
++        }
++        // (the stop takes the phone's lock itself)
++        drop(lock);
++        if let Err(e) = crate::sim::stop(&dev) {
++            eprintln!("x86sim: stopping parked {} for a take: {e:#}", dev.display());
++            continue;
++        }
++        for _ in 0..30 {
++            if crate::devlife::data_procs(&dev) == 0 {
++                break;
++            }
++            std::thread::sleep(Duration::from_secs(1));
++        }
++    }
++    crate::pool::mem_available_mb() >= want_mb
++}
++
++/// A take wakes a parked phone only when its memory fits back in with WAKE_ROOM_MB to spare: the other free frozen
++/// phones are parked first, then the other parked ones stopped (parking never costs a phone in use); otherwise the
++/// memory reason. A phone that is not parked always fits (its memory is in).
 +pub fn room_to_wake(inst: &Instance) -> anyhow::Result<()> {
 +    let Some(s) = scope(&inst.state_dir).filter(|s| frozen_scope(s)) else { return Ok(()) };
 +    let back = crate::park::parked(&s) as f64 / 1048576.0;
-+    if back == 0.0 || park_for(back + WAKE_ROOM_MB) {
++    if back == 0.0 || park_for(back + WAKE_ROOM_MB) || stop_parked_for(back + WAKE_ROOM_MB, &s) {
 +        return Ok(());
 +    }
 +    anyhow::bail!(
@@ -121,7 +153,7 @@ index 92c80af..edf4d90 100644
  /// Is the phone frozen now?
  pub fn frozen(state_dir: &Path) -> bool {
      scope(state_dir).is_some_and(|s| frozen_scope(&s))
-@@ -442,10 +514,18 @@ fn restore(state_dir: &Path) -> u64 {
+@@ -442,10 +542,18 @@ fn restore(state_dir: &Path) -> u64 {
      crate::services::prefetch::read_missing(&hot_file(state_dir).to_string_lossy(), RESTORE_MAX).unwrap_or(0) >> 20
  }
  
@@ -141,7 +173,7 @@ index 92c80af..edf4d90 100644
              restore(state_dir);
              anyhow::ensure!(unfreeze(&dev, &s), "the kernel did not thaw it within {} s (cgroup.events of its scope)", CONFIRM.as_secs());
              // (for just_thawed, in whichever process asks)
-@@ -494,7 +574,7 @@ fn touch(f: &File) {
+@@ -494,7 +602,7 @@ fn touch(f: &File) {
  pub fn hold(inst: &Instance) -> anyhow::Result<Hold> {
      // (no lock, no hold: without it the watcher could freeze the phone under the command)
      let f = File::options().create(true).append(true).open(lock_file(&inst.dir)).with_context(|| format!("{}: its lock file", inst.name))?;
@@ -150,7 +182,7 @@ index 92c80af..edf4d90 100644
      anyhow::ensure!(unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_SH) } == 0, "{}: its lock: {}", inst.name, std::io::Error::last_os_error());
      touch(&f);
      if let (Ok(value), true) = (std::env::var("X86SIM_IDLE_FREEZE"), scope(&inst.state_dir).is_some()) {
-@@ -606,6 +686,8 @@ struct Seen {
+@@ -606,6 +714,8 @@ struct Seen {
      failed: u32,
      /// when it came out of its last freeze or boot, as far as the watcher saw (unix seconds)
      awake_since: f64,
@@ -159,7 +191,7 @@ index 92c80af..edf4d90 100644
  }
  
  impl Seen {
-@@ -631,8 +713,8 @@ fn healthy(mon: &mut instance::Monitor, inst: &Instance) -> bool {
+@@ -631,8 +741,8 @@ fn healthy(mon: &mut instance::Monitor, inst: &Instance) -> bool {
  }
  
  /// One look at one phone: frozen now? `after`: the time without use after which it is (its setting and its place in
@@ -170,7 +202,7 @@ index 92c80af..edf4d90 100644
      if seen.scope != scope {
          // a new boot. The freezes that failed before it still count: a host too slow to freeze this phone is not
          // asked again right after every restart of it
-@@ -650,9 +732,19 @@ fn tick(mon: &mut instance::Monitor, inst: &Instance, scope: &Path, seen: &mut S
+@@ -650,9 +760,19 @@ fn tick(mon: &mut instance::Monitor, inst: &Instance, scope: &Path, seen: &mut S
                  // (asked again on the next look)
                  Err(e) => say(&format!("{}: not thawed for a frame reader: {e:#}", inst.id)),
              }
@@ -190,7 +222,7 @@ index 92c80af..edf4d90 100644
      let rule = after;
      let Some(after) = rule() else {
          seen.cpu.clear();
-@@ -738,13 +830,11 @@ pub fn watch() -> anyhow::Result<i32> {
+@@ -738,13 +858,11 @@ pub fn watch() -> anyhow::Result<i32> {
              // (a stopped phone's entry stays: `tick` starts it over at the next boot, but for its failed freezes)
              let Some(scope) = scope(&inst.state_dir) else { continue };
              running += 1;
@@ -208,7 +240,7 @@ index 92c80af..edf4d90 100644
          }
          empty = if running == 0 { empty + 1 } else { 0 };
          if empty > 60 {
-@@ -802,7 +892,8 @@ pub fn cli(what: &str, inst: &Instance) -> anyhow::Result<i32> {
+@@ -802,7 +920,8 @@ pub fn cli(what: &str, inst: &Instance) -> anyhow::Result<i32> {
                  Policy::Free => "frozen while free in its pool".to_string(),
                  Policy::After(d) => format!("frozen after {:.0} s without use", d.as_secs_f64()),
              };
@@ -218,7 +250,7 @@ index 92c80af..edf4d90 100644
          }
          "thaw" => println!("{}", if thaw(&inst.state_dir)? { "thawed" } else { "was not frozen" }),
          // at once, whatever the phone's setting, unless a command holds it (tests; a script that wants it asleep)
-@@ -815,6 +906,12 @@ pub fn cli(what: &str, inst: &Instance) -> anyhow::Result<i32> {
+@@ -815,6 +934,12 @@ pub fn cli(what: &str, inst: &Instance) -> anyhow::Result<i32> {
              drop(f);
              println!("frozen, {} MB of file pages noted", note_pages(&inst.state_dir, &s).unwrap_or(0));
          }
@@ -231,7 +263,7 @@ index 92c80af..edf4d90 100644
          // for other programs (a viewer, a script driving the phone's sockets itself): the phone stays awake until
          // this command's stdin closes; "ready" once it is
          "hold" => {
-@@ -826,7 +923,7 @@ pub fn cli(what: &str, inst: &Instance) -> anyhow::Result<i32> {
+@@ -826,7 +951,7 @@ pub fn cli(what: &str, inst: &Instance) -> anyhow::Result<i32> {
              std::io::stdout().flush()?;
              let _ = std::io::stdin().read_to_end(&mut Vec::new());
          }
