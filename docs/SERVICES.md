@@ -137,14 +137,14 @@ other than SpringBoard's. A free pool phone runs no app and has been reset, so n
 ## Added to x86Sim's set
 
 Patches `0020` and `0021` add four Apple daemons that x86Sim's iOS job set leaves out. Each one fixes something
-visible, so none is trimmed. All four are on demand as Apple ships them. The patches also keep them out of
-x86Sim's idle kill (jetsam `RESIDENT`), because a restart took longer than the client's wait. Cost was measured
-on one idle iOS 27.2 phone on devbox as PSS and the share of one core over 60 to 120 s
-(`~/.local/share/simyard/fidelity/gapB/cost-27.2-resident.jsonl`).
+visible, so none is trimmed. Three are on demand as Apple ships them; splashboardd starts at boot (patch `0023`,
+below). The patches also keep them out of x86Sim's idle kill (jetsam `RESIDENT`), because a restart took longer than
+the client's wait. Cost was measured on one idle iOS 27.2 phone on devbox as PSS and the share of one core over 60
+to 120 s (`~/.local/share/simyard/fidelity/gapB/cost-27.2-resident.jsonl`).
 
 | Service | Why | PSS | CPU at rest |
 | --- | --- | ---: | ---: |
-| splashboardd | SpringBoard waits 2 s for a generated launch image on every cold launch and every launch by URL. Missing, or restarted after an idle kill (2.2 to 2.3 s here), the wait ran out and the app opened behind a black card | 9.4 MiB | 0.02% |
+| splashboardd | SpringBoard waits 2 s for a generated launch image on every cold launch and every launch by URL. Missing, started by that request, or restarted after an idle kill (2.2 to 2.3 s here), the wait ran out and the app opened behind a black card | 9.4 MiB | 0.02% |
 | spotlightknowledged.updater | Answers Settings' pipeline-completeness query: the "Optimizing Search and Siri" row. Restarted on demand, it answered after Settings had gone, so the row came late or not at all | 16.0 MiB | 0.02% |
 | spotlightknowledged | The knowledge daemon the updater's pipelines report on. Started on demand; not running at rest | 0 | 0 |
 | dasd | Runs the updater's post-install and 8 h completeness tasks. x86Sim started it only with its Mac model relay | 13.0 MiB | 0.23% |
@@ -154,6 +154,37 @@ Total is about 38 MiB per phone, under 3% of the 1,405 MiB median phone PSS in
 which dasd runs (the first `calculatedAt` follows that run). With the default idle kill, the updater was started
 again for each Settings launch 35 s apart, and one query reached it after Settings had exited ("missing sender
 entitlement"); splashboardd missed SpringBoard's wait. A dasd-free setup was not tried.
+
+### splashboardd at boot
+
+Apple's job for it carries `MachServices` (`com.apple.splashboard.launchimage`), `EnablePressuredExit` true,
+`ExitTimeOut` 1, `POSIXSpawnType` Adaptive and `UserName` mobile, and no `RunAtLoad` or `KeepAlive`: launchd starts it
+at the first request. Patch `0023` adds `RunAtLoad` true and `KeepAlive` `{SuccessfulExit: false}`; the rest is as
+Apple ships it. Reason: the first request after a boot started the daemon, which took 2.3 s under the JIT (load 25,
+lab), so SpringBoard's 2 s wait ran out ("Request to splashboardd has timed out", snapshot error 8) and the first
+launch of an app opened behind a black card. Already running it answered in about 0.95 s. Started at load it
+aborted in its warm-up in 4 of 5 boots ("Unable to query displays from server"), because the display server did
+not answer yet; started on demand after Home it never did (0 of 5). `KeepAlive` started it again 8 to 17 s later and
+that start stayed up, 2 to 10 minutes before Home. A clean exit is not restarted.
+
+What the abort leaves: no crash report (nothing new in the phone's `Library/Logs/CrashReporter` or anywhere else
+in its data). The only trace is about 50 lines of x86Sim's translator backtrace in the job's own log,
+`data/var/log/com.apple.splashboardd.log`, one of the job logs `simyard logs` lists. Apple's simulator writes no
+such lines, so a developer reading that log would see them. Not taken: a start from the
+launcher's own boot steps once backboardd's display answers, which would remove the abort; launchd's job keys
+cannot express that order.
+
+What it does not fix: on devbox (iOS 27.2, under memory pressure) the running daemon answered in 1.46 and 1.75 s,
+close to the 2 s limit, and one request timed out at 2.48 s with splashboardd up for minutes and SpringBoard itself
+seconds behind. So on a loaded host the wait can still run out. The logs could not say why; next time take
+splashboardd's `VmSwap` and `/proc/vmstat` `pswpin` just before and after the launch, and a timestamped `log stream`
+of splashboardd.
+
+Cost: the daemon now runs from boot on every phone instead of from the first app launch. Lab, iOS 27.3: PSS 24 to
+26 MiB, 0 to 1 tick of CPU in 60 s at rest (under 0.02% of a core). It stays up: launchd may stop it under memory
+pressure (`EnablePressuredExit`), x86Sim's idle kill leaves it (`RESIDENT`), and the same process answered
+Calendar's first launch 20 minutes after boot. If launchd ever stops it cleanly, the next request starts it on
+demand as before.
 
 ## Kept between installs
 

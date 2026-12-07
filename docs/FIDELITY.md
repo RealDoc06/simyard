@@ -139,6 +139,31 @@ Patches 0020 (splashboardd) and 0021 (knowledge services and dasd), pool phones,
 The recording still fails on length: the zoom runs at this CPU's speed. The captures and reports are in
 `~/.local/share/simyard/fidelity/after-27.2/` and `~/.local/share/simyard/fidelity/after-27.3/`.
 
+## Main plus 0023 (2026-12-07, lab, iOS 27.3 beta 2, CPU drawing)
+
+Main (58b4a47) plus patch 0023, shims 0060 and 0061, a pool phone erased, booted once, then booted warm and
+captured with host load under 3. Same Apple reference (iOS 27.2). SSIM / share of differing pixels.
+
+| Screen | Whole | Lowest region | Under 0.99 |
+|---|---|---|---|
+| Home | 0.9969 / 0.30% | widgets 0.9952 / 0.77% | none |
+| Settings | 0.9999 / 0.00% | search bar 0.9991 / 0% | none |
+| General | 1.0000 / 0.00% | back button 0.9997 / 0% | none |
+
+Masked on Home, as before: the Calendar icon and widget (today's date) and the Maps widget (the host's region).
+"Optimizing Search and Siri" was still there after 632 s, as on Apple's (632 s).
+
+Recording (`open-settings.mp4`, Settings warm, opened by `App-prefs:`): 52 frames of motion against Apple's 13,
+lowest SSIM during the zoom 0.874, 0.999 once settled, blur on both sides. The card shows Settings' content, as on
+Apple's. It fails on length only: the zoom runs at this CPU's speed (item 5). The captures are in
+`~/logs/c/fid-6/` on the lab.
+
+A runtime mount that has gone bad shows up first as wrong drawing, not as a failed boot: on a mount over a day old
+the clock came out without its narrow space (1 pt right) and a phone first booted on it kept a purple wallpaper
+instead of Apple's amber (Home 0.973). The cause was apfs-fuse's inode generation, fixed by #57; a phone erased and
+booted on a fresh mount drew Apple's wallpaper again. So a fidelity difference that appears on a mount older than a
+day is checked against the mount first (`scripts/runtime.sh unmount` and `mount`, then capture again).
+
 ## The differences and their causes
 
 1. **Dynamic Island in screenshots. Capture method. Fixed.** Apple's `simctl io screenshot` leaves the island out,
@@ -186,8 +211,10 @@ The recording still fails on length: the zoom runs at this CPU's speed. The capt
    `~/.local/share/simyard/fidelity/gapA/`. The card now shows Settings' generated launch screen (white), then
    Settings fades in about 1.2 s later. Apple's card shows Settings' content because its
    app draws its first frame inside the 13-frame zoom; here that takes over a second of CPU. Faster first frames
-   (translation and drawing speed) would close it, not a service change. A phone's very first cold launch can
-   still miss the wait while splashboardd starts; Apple's job is on demand too, so it is not started at boot.
+   (translation and drawing speed) would close it, not a service change. A phone's first cold launch after a boot
+   still missed the wait while splashboardd started (2.3 s under the JIT); patch 0023 starts it at boot instead of on
+   demand as Apple ships it (lab, 5 fresh boots each way: Settings' first launch timed out 5 of 5 before, 0 of 5
+   after; [SERVICES.md](SERVICES.md#splashboardd-at-boot)).
    Contacts' first cold launch is not a difference: Apple's own shows a black card too, 72 frames at 30 fps, and its
    SpringBoard logs the same `errSecCSBadResource` on a nib in Contacts' launch storyboard, then "bad launch image"
    (`fidelity-reference` with `scenario: first-launch`, run 47724085283). Apple's Settings shows its white launch
