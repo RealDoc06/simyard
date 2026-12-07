@@ -314,6 +314,14 @@ Doc's instruction on 2026-12-04: finish everything still open.
       to the first app frame (5.7 to 6.2 s on the lab; the zoom lasts 53 to 70 frames against Apple's
       13). A fix is ordered only for an estimated gain of 15% or more that is not tied to one runtime
       build.
+      Result (lab, 3 cold launches each): Counter's first app frame at 6.5 s, Settings' content at 8.5 s.
+      73% is the app's own main thread between `main` and its first frame, CPU-bound in already
+      translated code. Translating new code is 0.2 to 0.3 s (3%): the ahead-of-time image covers 99.9%
+      of what Counter runs. dyld 0.5 to 1.6 s (fixes tied to one runtime build, out). The CLI's own
+      start 0.5 to 0.9 s (MCP callers do not pay it). Nothing reaches 15% yet. Ordered: one profile of
+      that main-thread stretch; if it is flat the item closes (the launch is as fast as the translator
+      runs UIKit). Also asked: mtlvk used 7 to 14 s of CPU per launch, the largest user; is that drawn
+      when nobody reads frames?
     - **Disk: #23, #32, #33 ready, in review by GPT Sol.** The disk agent checked Neon's rebase (same
       commits, plus sound edits to `scripts/runtime.sh`) and re-ran its claims with logs: installing a
       second runtime 6 min 23 s and +8.27 GB; `runtime rm` of it while a phone of the other runtime booted
@@ -590,3 +598,5 @@ Doc's instruction on 2026-12-04: finish everything still open.
 - Lab VM (simyard-lab, not devbox), 2026-12-06: `apt-get install -y strace` and `fuse-overlayfs` (speed
   agent, for the install and mount measurements); `mount -o loop` and `umount` of the disk agent's own XFS
   test image `~/sy/c/phones-xfs.img`.
+- Lab VM, 2026-12-07: `sysctl kernel.perf_event_paranoid=2` around four profile runs (speed agent), set back
+  to 3 each time.
