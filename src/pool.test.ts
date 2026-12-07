@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import {
+	bootingAfterUp,
 	poolName,
 	readPoolLeases,
 	refused,
@@ -170,4 +171,36 @@ test("a take after `pool up` waits for a phone being reset instead of refusing",
 			members: [{ phone: "s41120f3-1", state: "leased", ready: true }],
 		})?.message,
 	).toMatch(/^No room to boot another iPhone 17 Pro/);
+});
+
+test("a take waits on a phone `pool up` gave up on at its Home deadline, and on nothing else", () => {
+	const failed = (stderr: string) =>
+		new Error(`x86sim pool up 1 --pool s48af7e9 --json failed: ${stderr}`);
+	expect(
+		bootingAfterUp(
+			"s48af7e9",
+			failed(
+				"pool: booting s48af7e9-1\nx86sim pool: device-a64-s48af7e9-1: no home screen after 900 s",
+			),
+		),
+	).toBe("s48af7e9-1");
+	// The template's first boot: no member to wait on.
+	expect(
+		bootingAfterUp(
+			"s48af7e9",
+			failed(
+				"x86sim pool: device-a64-s48af7e9-template: no home screen after 1200 s",
+			),
+		),
+	).toBeUndefined();
+	// Another pool's phone, or any other failure, throws at once.
+	expect(
+		bootingAfterUp(
+			"s48af7e9",
+			failed("x86sim pool: device-a64-s1111111-1: no home screen after 900 s"),
+		),
+	).toBeUndefined();
+	expect(
+		bootingAfterUp("s48af7e9", failed("x86sim pool: not enough memory")),
+	).toBeUndefined();
 });

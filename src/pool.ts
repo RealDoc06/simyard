@@ -4,12 +4,14 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { z } from "zod";
 import { compareVersions } from "./catalogue.ts";
 import { trimPhoneLogs } from "./logstore.ts";
 import {
+	cache,
 	checkPoolPath,
 	data,
 	defaultHome,
@@ -315,6 +317,28 @@ export function refusedAfterUp(model: string, after: z.infer<typeof Status>) {
 	return undefined;
 }
 
+// `pool up` gives a member 900 s to reach its Home screen, then fails but leaves it booting. Erased first boots have
+// taken 390 to 839 s on a loaded host, so one that runs a little over is still worth waiting for. Returns that
+// phone when `error` is this failure for a member of pool `id`, else undefined (any other failure is final).
+export function bootingAfterUp(id: string, error: unknown) {
+	const message = error instanceof Error ? error.message : String(error);
+	return new RegExp(
+		`device-a64-(${id}-\\d+): no home screen after \\d+ s`,
+	).exec(message)?.[1];
+}
+
+// Waits until `phone` of pool `id` is ready (at its Home screen, the readiness `pool up` waits for) or `deadline`.
+async function waitReady(id: string, phone: string, deadline: number) {
+	while (Date.now() < deadline) {
+		if ((await status(id)).members.some((m) => m.phone === phone && m.ready))
+			return;
+		await delay(5000);
+	}
+	throw new Error(
+		`Phone ${phone} is still booting: it has not reached its Home screen before the take's deadline. Its boot log: ${join(cache, `launcher-boot-device-a64-${phone}.log`)}`,
+	);
+}
+
 // `deadline` (ms since the epoch) is when the take that started this gives up waiting for others.
 async function acquire(options: Options, deadline: number) {
 	const { model, runtime, phone } = Selector.parse(options);
@@ -360,7 +384,11 @@ async function acquire(options: Options, deadline: number) {
 			model,
 			"--os",
 			rt.build,
-		);
+		).catch(async (error: unknown) => {
+			const booting = bootingAfterUp(id, error);
+			if (!booting) throw error;
+			await waitReady(id, booting, deadline);
+		});
 		state = await status(id);
 		const no = refusedAfterUp(model, state);
 		if (no) throw no;
