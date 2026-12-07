@@ -3,9 +3,9 @@ on:
   workflow_dispatch:
     inputs:
       scenario:
-        description: settings (the fidelity reference) or first-launch (Contacts' and Settings' first cold launch)
+        description: settings (the fidelity reference), first-launch (Contacts' and Settings' first cold launch) or rest-cpu (per-process CPU of a phone at rest)
         type: choice
-        options: [settings, first-launch]
+        options: [settings, first-launch, rest-cpu]
         default: settings
 permissions:
   contents: read
@@ -40,4 +40,12 @@ jobs:
         with:
           name: first-launch
           path: first-launch/
+          if-no-files-found: error
+      - run: bash scripts/ci/rest-cpu.sh
+        if: inputs.scenario == 'rest-cpu'
+      - uses: actions/upload-artifact@v7
+        if: inputs.scenario == 'rest-cpu'
+        with:
+          name: rest-cpu
+          path: rest-cpu/
           if-no-files-found: error
