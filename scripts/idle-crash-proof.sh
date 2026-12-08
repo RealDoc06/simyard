@@ -385,9 +385,12 @@ stale-boot)
     om_name=${om_id#device-a64-}
     om() { jq -c --arg id "$om_id" '.members[$id] | {state, holder: .lease.holder, dirty}' "$var/pool/$pool.json"; }
     x86 x86sim stop "$om_name" > /dev/null 2>&1
+    # (one left dirty by an earlier case is made again first, by this take: minutes without reflinks, not counted in
+    # its wait)
+    echo "the other member before the take: $(om)"
     X86SIM_IDLE_TEST_STOP=take-boot x86 x86sim pool take --holder simyard:crash-proof --wait 60 --pool "$pool" --json > "$out/taker.log" 2>&1 &
     taker=$!
-    pid=$(stopped 'x86sim pool take' 90) || { echo "FAIL the take did not stop before its boot: $(tail -n 2 "$out/taker.log")"; exit 1; }
+    pid=$(stopped 'x86sim pool take' 900) || { echo "FAIL the take did not stop before its boot: $(tail -n 2 "$out/taker.log")"; exit 1; }
     ok "the take leased $om_name (off) and stopped before booting it: $(om)"
     x86 x86sim pool release "$om_name" --pool "$pool" > /dev/null 2>&1
     for _ in {1..60}; do x86 x86sim pool status --pool "$pool" --json > /dev/null 2>&1; [[ $(om | jq -r .state) == free ]] && break; sleep 2; done
