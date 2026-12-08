@@ -32,7 +32,7 @@ included.
  tools/launcher/core/src/boot/container.rs     |   3 +
  tools/launcher/core/src/boot/mod.rs           |   6 +-
  tools/launcher/core/src/idle.rs               | 947 ++++++++++++++++++
- tools/launcher/core/src/instance.rs           |  36 +-
+ tools/launcher/core/src/instance.rs           |  38 +-
  tools/launcher/core/src/key.rs                |   7 +
  tools/launcher/core/src/lib.rs                |   2 +
  tools/launcher/core/src/liveness.rs           |   6 +-
@@ -40,7 +40,7 @@ included.
  tools/launcher/core/src/ring.rs               |  16 +-
  tools/launcher/core/src/services/jetsam.rs    |  33 +-
  tools/launcher/core/src/services/prefetch.rs  |  82 +-
- 16 files changed, 1283 insertions(+), 32 deletions(-)
+ 16 files changed, 1285 insertions(+), 32 deletions(-)
  create mode 100644 tools/launcher/core/src/bin/ctl_parts/idle.rs
  create mode 100644 tools/launcher/core/src/idle.rs
 
@@ -1186,20 +1186,22 @@ index 0000000..0b35cbd
 +    }
 +}
 diff --git a/tools/launcher/core/src/instance.rs b/tools/launcher/core/src/instance.rs
-index f75a55e..768e78f 100644
+index f75a55e..879e0f3 100644
 --- a/tools/launcher/core/src/instance.rs
 +++ b/tools/launcher/core/src/instance.rs
-@@ -372,6 +372,9 @@ pub struct Summary {
+@@ -372,6 +372,11 @@ pub struct Summary {
      /// at home: its backboardd runs (Apple's launchd_sim restarts it at once when it dies); None: not checked
      #[serde(skip_serializing_if = "Option::is_none")]
      pub backboardd: Option<bool>,
-+    /// unused and frozen (crate::idle): it takes no CPU, and the next command that names it thaws it
++    /// unused and frozen (crate::idle): it takes no CPU, and the next command that names it thaws it. Left out of
++    /// the documented schema (docs/JSON.md): a patch's field, and the patch set does not carry docs/
 +    #[serde(skip_serializing_if = "std::ops::Not::not")]
++    #[schemars(skip)]
 +    pub frozen: bool,
  }
  
  /// Every phone's state; samples CPU over `sample_ms` (0: memory and state only). Probes each phone's SpringBoard
-@@ -402,22 +405,38 @@ fn summaries_with(sample_ms: u64, probe: bool) -> Vec<Summary> {
+@@ -402,22 +407,38 @@ fn summaries_with(sample_ms: u64, probe: bool) -> Vec<Summary> {
      // SpringBoard liveness of the phones at their home screen, in parallel (a stuck one costs one probe timeout)
      // and their input (health.rs), probed beside it
      type Probe = (crate::liveness::Liveness, crate::health::InputState);
@@ -1242,7 +1244,7 @@ index f75a55e..768e78f 100644
              let (l, input) = match p {
                  Some((l, inp)) => (Some(l), Some(inp)),
                  None => (None, None),
-@@ -449,8 +468,10 @@ fn summaries_with(sample_ms: u64, probe: bool) -> Vec<Summary> {
+@@ -449,8 +470,10 @@ fn summaries_with(sample_ms: u64, probe: bool) -> Vec<Summary> {
                  os: i.ios.clone(),
                  installed: i.runtime_present,
                  // processes running, SpringBoard stuck (liveness): not "running", whatever the processes say
@@ -1255,7 +1257,7 @@ index f75a55e..768e78f 100644
                  memory_mb: (s.pss_mb * 10.0).round() / 10.0,
                  gpu_memory_mb: s.gpu.as_ref().map(|g| (g.pss_mb * 10.0).round() / 10.0),
                  gpu_shared_by: s.gpu.as_ref().map(|g| g.users),
-@@ -468,6 +489,7 @@ fn summaries_with(sample_ms: u64, probe: bool) -> Vec<Summary> {
+@@ -468,6 +491,7 @@ fn summaries_with(sample_ms: u64, probe: bool) -> Vec<Summary> {
                  unavailable: i.unavailable.clone(),
                  input: input.map(|st| st.describe()),
                  backboardd: bbd,
@@ -1263,7 +1265,7 @@ index f75a55e..768e78f 100644
              }
          })
          .collect()
-@@ -785,7 +807,7 @@ impl Monitor {
+@@ -785,7 +809,7 @@ impl Monitor {
                      // goes dark), so a launcher started then would never see a home frame on the outer ring
                      let after = boot_time.unwrap_or(0.0) - 2.0;
                      let tvos = inst.platform == "tvos";
