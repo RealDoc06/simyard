@@ -183,8 +183,11 @@ answers() {
 # free phone (patches/0030: a take goes on with another), which is given back here
 took_other() {
     local other
+    # (the test stop fires at each commit: a take that goes on with another phone stops again there)
+    while kill -0 "$taker" 2> /dev/null; do pkill -CONT -f 'x86sim pool take --holder simyard:crash-proof'; sleep 1; done
     if wait "$taker"; then
-        other=$(jq -r .phone "$out/taker.log" 2> /dev/null)
+        # (the log has the take's warnings ahead of its JSON)
+        other=$(sed -n '/^{/,$p' "$out/taker.log" | jq -r .phone 2> /dev/null)
         [[ -n $other && $other != "$phone" ]] || { bad "the take handed on $1: $(head -c 200 "$out/taker.log")"; return 1; }
         ok "the take gave $1 back and went on with another free phone: $other"
         x86 x86sim pool release "$other" --pool "$pool" > /dev/null 2>&1
