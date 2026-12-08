@@ -245,8 +245,15 @@ Doc's instruction on 2026-12-04: finish everything still open.
       after the tap used a plain 8 s. Fix in patch 0033 on the branch: one shared budget, cap 60 s.
       Known and open on both versions: in 1 of 5 and 1 of 4 boots the field never takes focus. No
       blind second tap; first find out whether the keyboard is up and we ask wrongly, or the touch was
-      lost. devbox switches at merge time (main's TypeScript speaks v0.10.2); the idle patches' live
-      proofs run on lab home c.
+      lost. The idle patches' live proofs run on lab home c.
+      **The lab cannot be the gate for the e2e suite (2026-12-08).** With three agents on its one hard
+      disk the suite passes on neither version: v0.12.0 0 of 4 (twice the field never focused, once a
+      launch without answer at load 12, once the cold recorder), v0.10.2 0 of 2 (scroll and swipe, the
+      rows did not move). First text entries overall: never focused 3 of 12 on v0.12.0, 1 of 6 on
+      v0.10.2, too few to tell apart. The same suite passed 61 of 61 on devbox's SSD on v0.10.2.
+      Decision: the gate is devbox. After the idle proofs, devbox is switched to the branch in one
+      maintenance window (this breaks the registered simyard MCP server for other threads until #61
+      merges or the switch is rolled back) and the suite runs there twice.
       Ported so far (branch `chore/x86sim-0.12`, draft #61): 0030 on upstream's queue holds, 0034
       dirty pool members, 0035 namespace holder; series applies, 16 unit tests pass, nothing live yet.
       **Parking in swap (#51) dropped:** it adds warm spares, not phones in use (2 either way), needs
