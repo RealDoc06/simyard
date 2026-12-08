@@ -263,7 +263,8 @@ taker)
     for _ in {1..16}; do a=$(cpu); sleep 30; (( ($(cpu) - a) / 300000 < 25 )) && break; done
     sb0=$(springboard)
     give "$phone" > /dev/null
-    for _ in {1..150}; do sleep 2; kernel 1 && break; done
+    # (up to 360 s: a busy phone is frozen once 300 s pass without use, whatever its CPU)
+    for _ in {1..180}; do sleep 2; kernel 1 && break; done
     kernel 1 || { echo "FAIL the free phone was not frozen: $(member)"; exit 1; }
     sleep 3
     # No watcher from here on: this is about what the next command finds by itself
@@ -398,7 +399,8 @@ expired-hold)
     ;;
 host-crash)
     give "$phone" > /dev/null
-    for _ in {1..150}; do sleep 2; kernel 1 && break; done
+    # (up to 360 s: a busy phone is frozen once 300 s pass without use, whatever its CPU)
+    for _ in {1..180}; do sleep 2; kernel 1 && break; done
     kernel 1 || { echo "FAIL the free phone was not frozen: $(member)"; exit 1; }
     sleep 3
     (( $(clock 8) > 0 )) && ok "frozen, its freeze open in the clock's record ($(x86 ctl idle status "$phone" | tail -n 1 | cut -d , -f 1))" || bad "no open freeze in the record"
@@ -406,6 +408,9 @@ host-crash)
     echo 1 > "$cg/cgroup.kill"
     for _ in {1..60}; do grep -qx 'populated 0' "$cg/cgroup.events" 2> /dev/null && break; [[ -d $cg ]] || break; sleep 1; done
     echo "every process of the phone killed while frozen, its watcher too"
+    # (what is left of it, for a failure below: the scope, x86Sim's view, processes naming its dir anywhere)
+    { cat "$cg/cgroup.events" 2> /dev/null; x86 aot sim status --json | jq -c --arg p "$phone" '.phones[] | select(.name == $p)'
+      ps -eo pid,stat,lstart,cgroup:110,args:200 | grep -F "device-a64-$phone" | grep -v grep; } > "$out/after-kill.txt" 2>&1
     st=$(x86 ctl idle status "$phone" | tail -n 1)
     [[ $st == off* ]] && ok "idle status: $st" || bad "idle status after the crash: $st"
     state=$(x86 aot sim status --json | jq -r --arg p "$phone" '.phones[] | select(.name == $p) | .state')
@@ -419,7 +424,11 @@ host-crash)
         # The pool's room rule counts the cost it measured while the phone ran (it grows in use) plus a 3 GB
         # reserve; on a small host that refuses the boot. That is memory, not state the crash left: boot it with
         # the 2 GB reserve the cost re-measure uses, then take.
-        grep -q 'No room to boot' "$out/take.err" || { bad "the next take failed: $(grep -v '^ *at ' "$out/take.err" | tail -n 2)"; exit 1; }
+        grep -q 'No room to boot' "$out/take.err" || {
+            cp "$(grep -o '(see [^)]*)' "$out/take.err" | head -n 1 | cut -c 6- | tr -d ')')" "$out/" 2> /dev/null
+            bad "the next take failed: $(grep -v '^ *at ' "$out/take.err" | tail -n 2)"
+            exit 1
+        }
         echo "the room rule refused the boot: $(grep -o 'x86Sim estimates.*available' "$out/take.err"); booting with a 2 GB reserve"
         x86 x86sim pool up 1 --pool "$pool" --reserve-mb 2048 > /dev/null 2>&1
         phone2=$(take "$@" --json | jq -er .phone) || { bad "the next take failed"; exit 1; }
@@ -489,7 +498,7 @@ reset-fallback)
     released
     log=$(tail -n +$((resets + 1)) "$var/pool/$pool.device-a64-$phone.reset.log")
     echo "$log" | sed 's/^/    reset: /'
-    grep -q ': restarted$' <<< "$log" && ok "the apps reset fell back to a restart" || bad "no restart in the reset"
+    grep -qE ': restarted( |$)' <<< "$log" && ok "the apps reset fell back to a restart" || bad "no restart in the reset"
     cg=/sys/fs/cgroup$(cat "$var/run-a64-$phone/scope")
     grep -q "uninstalled $app" <<< "$log" && ok "after the restart the reset removed $app" || bad "$app was not removed"
     ! x86 x86sim --phone "$phone" listapps 2>/dev/null | grep -q "$app" && ok "$app is not installed (listapps)" || bad "$app is still installed"
@@ -498,7 +507,7 @@ reset-fallback)
     ;;
 lease-record)
     open_page ""
-    bin/simyard record_start --phone "$phone" --path "$out/lease.mp4" > /dev/null 2>&1 || { echo "FAIL record_start"; exit 1; }
+    bin/simyard record_start --phone "$phone" --path "$out/lease.mp4" > "$out/record_start.log" 2>&1 || { echo "FAIL record_start: $(tail -n 2 "$out/record_start.log")"; exit 1; }
     rec0=$(date +%s.%N)
     resets=$(wc -l < "$var/pool/$pool.device-a64-$phone.reset.log")
     sb0=$(springboard)
@@ -507,8 +516,9 @@ lease-record)
     for _ in {1..8}; do sleep 5; x86 x86sim pool status --pool "$pool" --json > /dev/null 2>&1; done
     note=$(jq -r --arg id "device-a64-$phone" '.members[] | select(.id == $id) | .note' "$var/pool/$pool.json")
     [[ $(member | jq -r .state) == leased ]] && (( $(wc -l < "$var/pool/$pool.device-a64-$phone.reset.log") == resets )) && [[ -n $sb0 && $(springboard) == "$sb0" ]] && ok "30 s past the lease's end, 8 pool commands later, recording on: not reset ($note)" || bad "the phone was reset under the recording: $(member)"
-    bin/simyard record_stop --phone "$phone" > /dev/null 2>&1 && ok "recording stopped" || bad "record_stop failed"
+    # (recorded until the stop is asked for: the stop's own time, writing the file, is not in the video)
     took=$(awk -v a="$(date +%s.%N)" -v b="$rec0" 'BEGIN { printf "%.2f", a - b }')
+    bin/simyard record_stop --phone "$phone" > /dev/null 2>&1 && ok "recording stopped" || bad "record_stop failed"
     read -r n dur gap same <<< "$(vidstats "$out/lease.mp4")"
     echo "video: $n frames over $dur s (recorded for $took s), longest gap $gap s, longest run of identical frames $same s"
     awk -v n="${n:-0}" -v d="${dur:-0}" -v t="$took" 'BEGIN { exit !(n > 0 && d >= t - 3) }' && ok "the video covers the recording ($dur of $took s)" || bad "the video is $dur s of $took s recorded ($n frames)"
