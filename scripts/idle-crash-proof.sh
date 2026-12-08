@@ -182,7 +182,15 @@ answers() {
         sleep 3
         screen=$(bin/simyard screen --phone "$1" 2>&1)
     done
-    head -n 1 <<< "$screen" | grep -q 'front com.apple.Preferences$' && ok "input answers: a tap on Settings opened it" || bad "a tap on Settings did not open it: $(head -n 1 <<< "$screen")"
+    if head -n 1 <<< "$screen" | grep -q 'front com.apple.Preferences$'; then
+        ok "input answers: a tap on Settings opened it"
+    else
+        bad "a tap on Settings did not open it: $(head -n 1 <<< "$screen")"
+        # (what was on screen, and SpringBoard's side of it)
+        echo "$screen" > "$out/fail-screen.txt"
+        bin/simyard screenshot --phone "$1" --path "$out/fail.png" > /dev/null 2>&1
+        bin/simyard logs --phone "$1" --bundle com.apple.springboard --lines 400 > "$out/fail-springboard.log" 2>&1
+    fi
     bin/simyard terminate --phone "$1" --bundle com.apple.Preferences > /dev/null 2>&1
 }
 # The take stopped at its commit ($taker) has gone on: it gave $phone ($1) back and either failed or took another

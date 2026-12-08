@@ -123,7 +123,14 @@ for _ in {1..12}; do
     sleep 5
     bin/simyard screen --phone "$phone" > "$out/web.txt" 2>&1
 done
-grep -q 'Example Domain' "$out/web.txt" && ok "example.com loaded" || bad "example.com did not load"
+if grep -q 'Example Domain' "$out/web.txt"; then
+    ok "example.com loaded"
+else
+    bad "example.com did not load"
+    # (what was on screen, and SpringBoard's side of it)
+    bin/simyard screenshot --phone "$phone" --path "$out/fail.png" > /dev/null 2>&1
+    bin/simyard logs --phone "$phone" --bundle com.apple.springboard --lines 400 > "$out/fail-springboard.log" 2>&1
+fi
 bin/simyard terminate --phone "$phone" --bundle com.apple.Preferences > /dev/null 2>&1
 echo "== $(date +%T) done"
 exit $failed
