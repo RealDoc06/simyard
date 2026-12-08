@@ -267,6 +267,8 @@ Doc's instruction on 2026-12-04: finish everything still open.
       (4.6 GB, re-made in seconds) and old source trees (0.8 GB), ordered. No build or boot on devbox
       until it is back above 10 GB; the devbox switch waits on that. Doc's call: trim that state or
       grow the VM's disk.
+      13:00: back at 11.6 GiB free after that cleanup. The headroom is ours only until the harness
+      state grows again, so the question to Doc stays open.
       Ported so far (branch `chore/x86sim-0.12`, draft #61): 0030 on upstream's queue holds, 0034
       dirty pool members, 0035 namespace holder; series applies, 16 unit tests pass, nothing live yet.
       **Parking in swap (#51) dropped:** it adds warm spares, not phones in use (2 either way), needs
