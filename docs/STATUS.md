@@ -278,8 +278,12 @@ Doc's instruction on 2026-12-04: finish everything still open.
       copies (seconds expected with reflinks or an SSD, to be measured on devbox). Kept on purpose:
       it only runs after a reset that did not finish. Live run 2 on the lab: 21 of 25 cases pass.
       Two fails came from that long hold (a lease ran out behind it; fixed in 5505c15, rerun pending).
-      Two are unexplained and block the merge: after a thaw and after a take the phone showed lock
-      screen widgets instead of the app. Being investigated.
+      Two are unexplained and block the merge: after a thaw an opened URL did not bring Safari
+      forward, and after a take a tap on Settings did not open it. Correction: not the lock screen,
+      as first reported. SpringBoard did not report itself locked; the phone stayed on Home, whose
+      widget host was read as the front app. No screenshot or SpringBoard log survived, so slow
+      launch or lost launch is open. x86Sim v0.12.0 changes nothing on that path against v0.10.2.
+      The scripts now keep screen, screenshot and log on such a failure; reruns when the lab is free.
     - **devbox disk at 4.0 GB free, 2026-12-08 21:00 (floor: 8 GB).** Again not simyard: its data is
       unchanged at 37 GB. The 8 GB went to other projects since noon (an Android emulator image, two
       other repos' build output, 3 GB in `/var/tmp`). Nothing of ours writes to devbox until Doc
