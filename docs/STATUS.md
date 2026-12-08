@@ -254,6 +254,19 @@ Doc's instruction on 2026-12-04: finish everything still open.
       Decision: the gate is devbox. After the idle proofs, devbox is switched to the branch in one
       maintenance window (this breaks the registered simyard MCP server for other threads until #61
       merges or the switch is rolled back) and the suite runs there twice.
+      **Idle patches on v0.12.0: all 20 live cases pass on lab home c** (freeze and thaw, watcher
+      ended, take cut at each stage, expired holds, host crash, slow boot at 165 s never frozen before
+      Home, three cut-off resets where the next holder must not get the previous holder's app). No bug
+      found in 0030, 0034 or 0035; the failures on the way were the proof scripts or lab timing, plus
+      two unexplained one-offs (a phone reported "starting" after a simulated host crash, one failed
+      recording start). In review by GPT Sol since 2026-12-08.
+    - **devbox disk under the floor, 2026-12-08 11:00: 6.8 GB free.** Not simyard's data (44 GB,
+      unchanged: runtimes, translated code 7.8 GB, phones 5.9 GB). What grew is the agent harnesses'
+      own state on devbox: T3 Code 14 GB (its state database alone 5 GB), Codex 7.4 GB, Claude 3.4 GB,
+      much of it this project's long threads. Not ours to delete. Ours given back: three phone clones
+      (4.6 GB, re-made in seconds) and old source trees (0.8 GB), ordered. No build or boot on devbox
+      until it is back above 10 GB; the devbox switch waits on that. Doc's call: trim that state or
+      grow the VM's disk.
       Ported so far (branch `chore/x86sim-0.12`, draft #61): 0030 on upstream's queue holds, 0034
       dirty pool members, 0035 namespace holder; series applies, 16 unit tests pass, nothing live yet.
       **Parking in swap (#51) dropped:** it adds warm spares, not phones in use (2 either way), needs
