@@ -22,6 +22,9 @@
 #            boot's answer.
 #   stale-take    A take is stopped right before it commits, its phone is released and taken by someone else,
 #            the take goes on: it must leave the other's phone and lease alone.
+#   stale-boot    A take that waits leases the pool's other phone (stopped for it) and is stopped before it boots
+#            it; that lease is released and the phone taken by someone else, who installs Counter; the take goes
+#            on: it must not stop, re-clone or boot over the other's phone, nor touch its lease.
 #   expired-hold  A lease of 5 s runs out while a hold of the phone is live (as a recording's): pool commands
 #            must not reset the phone until the hold ends.
 #   host-crash  A free phone frozen in its pool dies with everything of it at once (cgroup.kill on its scope, the
@@ -36,6 +39,9 @@
 #   lease-record  A recording of the proof page runs past the end of a 10 s lease (its hold keeps the phone): the
 #            pool must not reset the phone under it, and the video must be whole (frames for its length at 30 fps, no
 #            gap, no stretch of identical frames).
+#   lease-viewer  A viewer (the script, as x86Sim's own: it keeps the frame ring's want word ahead and holds no
+#            lock) looks at the phone past the end of a 10 s lease: the pool must not reset it under the viewer, and
+#            must end the lease once the viewer is gone.
 #   slow-boot  The pool stopped, a watcher of the script's own whose busy floor is 10 s (X86SIM_IDLE_TEST_BUSY_MIN;
 #            300 s by default), so a free member's boot outlasts its limit (5 x 20 s): the booting phone must not be
 #            frozen before its first Home, and once free at Home it must be frozen after its limit.
@@ -48,7 +54,7 @@
 # accessibility (a screen read) and input (a tap), the frozen time x86Sim counted is the time the kernel held the
 # phone frozen, and no lease is left behind. Exits 1 when a check failed.
 set -uo pipefail
-case=${1:?Usage: idle-crash-proof.sh watcher|taker|frames|paused-thaw|stop-take|restart-take|stale-take|expired-hold|host-crash|no-lock|no-scope|reset-fallback|lease-record|slow-boot|no-reset OUTPUT_DIR [take arguments]}
+case=${1:?Usage: idle-crash-proof.sh watcher|taker|frames|paused-thaw|stop-take|restart-take|stale-take|stale-boot|expired-hold|host-crash|no-lock|no-scope|reset-fallback|lease-record|lease-viewer|slow-boot|no-reset OUTPUT_DIR [take arguments]}
 out=$(realpath -m "${2:?}")
 shift 2
 cd "$(dirname "$0")/.."
@@ -372,6 +378,35 @@ stop-take | restart-take | stale-take)
         released
     fi
     ;;
+stale-boot)
+    # (this script's phone stays held: the pool's other phone is the only one a take can get)
+    om_id=$(jq -r --arg me "device-a64-$phone" '.members | keys[] | select(. != $me)' "$var/pool/$pool.json" | head -n 1)
+    [[ -n $om_id ]] || { echo "FAIL the pool has no other member"; exit 1; }
+    om_name=${om_id#device-a64-}
+    om() { jq -c --arg id "$om_id" '.members[$id] | {state, holder: .lease.holder, dirty}' "$var/pool/$pool.json"; }
+    x86 x86sim stop "$om_name" > /dev/null 2>&1
+    X86SIM_IDLE_TEST_STOP=take-boot x86 x86sim pool take --holder simyard:crash-proof --wait 60 --pool "$pool" --json > "$out/taker.log" 2>&1 &
+    taker=$!
+    pid=$(stopped 'x86sim pool take' 90) || { echo "FAIL the take did not stop before its boot: $(tail -n 2 "$out/taker.log")"; exit 1; }
+    ok "the take leased $om_name (off) and stopped before booting it: $(om)"
+    x86 x86sim pool release "$om_name" --pool "$pool" > /dev/null 2>&1
+    for _ in {1..60}; do x86 x86sim pool status --pool "$pool" --json > /dev/null 2>&1; [[ $(om | jq -r .state) == free ]] && break; sleep 2; done
+    second=$(take "$@" --json | jq -er .phone) || { bad "the second take failed"; exit 1; }
+    [[ $second == "$om_name" ]] && ok "released and taken by someone else: $(om)" || bad "the second take got $second"
+    bin/simyard install --phone "$second" --path examples/Counter/xtool/Counter.app > /dev/null 2>&1 || bad "install on the new holder's phone"
+    cg2=/sys/fs/cgroup$(cat "$var/run-a64-$om_name/scope")
+    sb_of() { for p in $(cat "$cg2/cgroup.procs"); do grep -qa 'SpringBoard.app/SpringBoard' "/proc/$p/cmdline" 2> /dev/null && { echo "$p"; return; }; done; }
+    sb0=$(sb_of)
+    folder0=$(stat -c "%i %W" "$var/$om_id/data")
+    kill -CONT "$pid"
+    wait "$taker" && bad "the stale take handed on a phone: $(head -c 200 "$out/taker.log")" || ok "the stale take failed: $(grep -o 'x86sim pool:.*' "$out/taker.log" | head -n 1 | cut -c 1-160)"
+    [[ $(om | jq -r '.state + " " + .holder') == "leased simyard:" ]] && ok "the other's lease is untouched: $(om)" || bad "pool member: $(om)"
+    [[ -n $sb0 && $(sb_of) == "$sb0" && $(stat -c "%i %W" "$var/$om_id/data") == "$folder0" ]] && ok "its phone was not stopped or made again (SpringBoard $sb0, the same data folder)" || bad "its phone: SpringBoard $sb0 -> $(sb_of), data folder $folder0 -> $(stat -c "%i %W" "$var/$om_id/data")"
+    x86 x86sim --phone "$second" listapps 2> /dev/null | grep -q dev.simyard.Counter && ok "the new holder's Counter is still there" || bad "the new holder's Counter is gone"
+    give "$second" > /dev/null
+    give "$phone" > /dev/null
+    released
+    ;;
 expired-hold)
     give "$phone" > /dev/null
     released
@@ -526,6 +561,29 @@ lease-record)
     awk -v g="$gap" 'BEGIN { exit !(g <= 0.1) }' && ok "no gap (longest $gap s)" || bad "a gap of $gap s"
     awk -v s="$same" 'BEGIN { exit !(s <= 0.5) }' && ok "no frozen stretch (longest identical run $same s)" || bad "a frozen stretch of $same s"
     x86 x86sim pool status --pool "$pool" --json > /dev/null 2>&1
+    released
+    ;;
+lease-viewer)
+    ring=$(sed -n 's|^SIMFB_RING=/Volumes/SystemRoot||p' "$device/sim.env" | head -n 1)
+    [[ -f $ring ]] || { echo "FAIL no frame ring: $ring"; exit 1; }
+    (while :; do
+        python3 -c 'import struct, sys, time; f = open(sys.argv[1], "r+b"); f.seek(48); f.write(struct.pack("<Q", int((time.time() + 5) * 1e9)))' "$ring"
+        sleep 1
+    done) &
+    viewer=$!
+    resets=$(wc -l < "$var/pool/$pool.device-a64-$phone.reset.log")
+    sb0=$(springboard)
+    x86 x86sim pool renew "$phone" --ttl 10 --pool "$pool" > /dev/null 2>&1 || { echo "FAIL the lease could not be cut to 10 s"; exit 1; }
+    echo "a viewer on; the lease now ends in 10 s"
+    for _ in {1..8}; do sleep 5; x86 x86sim pool status --pool "$pool" --json > /dev/null 2>&1; done
+    note=$(jq -r --arg id "device-a64-$phone" '.members[] | select(.id == $id) | .note' "$var/pool/$pool.json")
+    [[ $(member | jq -r .state) == leased ]] && (( $(wc -l < "$var/pool/$pool.device-a64-$phone.reset.log") == resets )) && [[ -n $sb0 && $(springboard) == "$sb0" ]] && ok "30 s past the lease's end, 8 pool commands later, a viewer on: not reset ($note)" || bad "the phone was reset under its viewer: $(member)"
+    kill "$viewer"; wait "$viewer" 2> /dev/null
+    sleep 6
+    for _ in {1..30}; do x86 x86sim pool status --pool "$pool" --json > /dev/null 2>&1; [[ $(member | jq -r .state) != leased ]] && break; sleep 2; done
+    [[ $(member | jq -r .state) != leased ]] && ok "the viewer gone, the lease ended: $(member)" || bad "still leased after the viewer left: $(member)"
+    # (the lease ended: nothing of this script's to give back)
+    sed -i "/^$phone\$/d" "$out/owned"
     released
     ;;
 slow-boot)
