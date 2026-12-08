@@ -238,9 +238,15 @@ Doc's instruction on 2026-12-04: finish everything still open.
       Lab run of the branch at 7214dea so far: the series passes `apply-patches.sh check` (15 of 17,
       the two shim patches need the toolchain), the home switched in 623 s, first boot 294 s with the
       translated runtime rebuilt, freeze cycle passes (frozen 75 s after release, 0 CPU, thawed by a
-      take in 3 s). **Open, blocking devbox's switch:** two e2e failures on v0.12.0. Counter leaves the
-      screen when its text field is tapped (intermittent), and a recorder took over 60 s to exit after
-      stop. Diagnosis running.
+      take in 3 s). The two e2e failures seen on v0.12.0 are not regressions (same lab machine and
+      runtime, 5 boots on v0.12.0 and 4 on v0.10.2): the recorder was slow only while the home's
+      translation caches were new; the first keyboard of a boot costs 25 to 30 s of CPU on both
+      versions (tap to focus 18 to 33 s on a normal boot), at the edge of our 30 s cap, and `type`
+      after the tap used a plain 8 s. Fix in patch 0033 on the branch: one shared budget, cap 60 s.
+      Known and open on both versions: in 1 of 5 and 1 of 4 boots the field never takes focus. No
+      blind second tap; first find out whether the keyboard is up and we ask wrongly, or the touch was
+      lost. devbox switches at merge time (main's TypeScript speaks v0.10.2); the idle patches' live
+      proofs run on lab home c.
       Ported so far (branch `chore/x86sim-0.12`, draft #61): 0030 on upstream's queue holds, 0034
       dirty pool members, 0035 namespace holder; series applies, 16 unit tests pass, nothing live yet.
       **Parking in swap (#51) dropped:** it adds warm spares, not phones in use (2 either way), needs
