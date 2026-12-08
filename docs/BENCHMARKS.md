@@ -987,10 +987,16 @@ missing from its boot set, a known upstream issue fixed in v0.12.0. One held pho
 | --- | --- | --- | --- | --- | --- | --- |
 | v0.10.2 | 10 | 79.8 | 0.09 | 77 MB | 2.6 | 5.8 |
 | v0.10.2 | 40 | 133.8 | 42.7 | 316 to 408 MB in 2 min | 21.1 | 20.7 |
+| v0.12.0 | 10 | 78.6 | 0.04 | 81 MB | 2.1 | 4.6 |
+| v0.12.0 | 40 | 13.4 | 0.01 | 82 MB | 0.4 | 1.8 |
 
-The 10-minute sample ran on a loaded host (load 9, a file copy in the same 2 minutes) with the widget and poster
-extensions still busy (34 of the 80 s/min), so it is not a settled phone like the table above. The
-40-minute row is homed itself: 43 s/min and its memory growing by about 45 MB a minute; devbox measured 42 s/min.
+Neither 10-minute sample is a settled phone like the table above. On v0.10.2 the host was loaded (load 9, a
+file copy in the same 2 minutes) and the widget and poster extensions were still busy (34 of the 80 s/min). On
+v0.12.0 the take took 390 s, so the sample began about 3 minutes after Home, with STExtractionService
+still busy (23 s/min). The 40-minute rows are the change: on v0.10.2 homed itself runs at 43 s/min
+and its memory grows by about 45 MB a minute (devbox measured 42 s/min); on v0.12.0 homed is idle, its memory
+flat, and the whole phone is at 13 s/min. The v0.12.0 rows ran with `X86SIM_IDLE_FREEZE=0`: with the default, the
+phone is frozen once its 30-minute lease runs out, and the 40-minute sample reads 0.
 
 There is no top cause. It is a long tail (s/min, processes seen in 5 minutes in brackets):
 
