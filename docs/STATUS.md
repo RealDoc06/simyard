@@ -232,7 +232,15 @@ Doc's instruction on 2026-12-04: finish everything still open.
       uses 0.09 s of CPU per minute, at 40 minutes 42.7 s and 316 to 408 MB, with diagnosticd and
       darlingserver at about 21 s each: the whole phone at 134 s per minute. So the "22 to 26 s per
       minute" at-rest figure in BENCHMARKS only holds for the first 20 minutes; it gets corrected with
-      the v0.12.0 numbers. Same measurement on v0.12.0 follows.
+      the v0.12.0 numbers.
+      **On v0.12.0 the runaway is gone (lab, same phone, freeze off):** at 40 minutes homed uses
+      0.01 s per minute at 82 MB and the whole phone 13.4 s per minute, a tenth of v0.10.2's 134.
+      Lab run of the branch at 7214dea so far: the series passes `apply-patches.sh check` (15 of 17,
+      the two shim patches need the toolchain), the home switched in 623 s, first boot 294 s with the
+      translated runtime rebuilt, freeze cycle passes (frozen 75 s after release, 0 CPU, thawed by a
+      take in 3 s). **Open, blocking devbox's switch:** two e2e failures on v0.12.0. Counter leaves the
+      screen when its text field is tapped (intermittent), and a recorder took over 60 s to exit after
+      stop. Diagnosis running.
       Ported so far (branch `chore/x86sim-0.12`, draft #61): 0030 on upstream's queue holds, 0034
       dirty pool members, 0035 namespace holder; series applies, 16 unit tests pass, nothing live yet.
       **Parking in swap (#51) dropped:** it adds warm spares, not phones in use (2 either way), needs
