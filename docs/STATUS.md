@@ -260,6 +260,21 @@ Doc's instruction on 2026-12-04: finish everything still open.
       found in 0030, 0034 or 0035; the failures on the way were the proof scripts or lab timing, plus
       two unexplained one-offs (a phone reported "starting" after a simulated host crash, one failed
       recording start). In review by GPT Sol since 2026-12-08.
+    - **GPT Sol review of the idle patches (static, at 971eebd): 0030 and 0034 need rework, 0035 a
+      small fix.** Seven findings. Four high: a phone that dies mid-reset is marked clean without the
+      uninstall; a re-made phone keeps the old phone's app list, so a re-installed app survives the
+      next reset; a paused take can re-make or mark clean a phone that was handed to someone else
+      meanwhile; two takes inside one x86Sim MCP server can claim the same lease (simyard takes
+      through the CLI, one process each, so this one does not reach us). Two medium: a recording does
+      not protect its phone from a reset once the lease runs out; a dirty phone is only stopped by
+      the freeze watcher. One low: the namespace holder is matched by command line only. The 20 live
+      cases did not catch these because each needs a crash or pause at one exact point. The devbox
+      agent fixes them on the branch with a failing test first for each, then a new Sol check. The
+      devbox switch waits on that.
+      Upstream behaviour Sol noted on the way (for the upstream list, not fixed by us): a host-limit
+      stop can race a take, a parked handoff ends a lease without checking the device hold,
+      `down --delete` drops the pool lock before deleting, the surviving GPU helper makes a stopped
+      phone read as booting, a boot that times out leaves its guest running.
     - **devbox disk under the floor, 2026-12-08 11:00: 6.8 GB free.** Not simyard's data (44 GB,
       unchanged: runtimes, translated code 7.8 GB, phones 5.9 GB). What grew is the agent harnesses'
       own state on devbox: T3 Code 14 GB (its state database alone 5 GB), Codex 7.4 GB, Claude 3.4 GB,
