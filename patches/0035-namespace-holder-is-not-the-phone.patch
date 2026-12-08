@@ -1,27 +1,41 @@
 Subject: [PATCH] devlife: Darling's namespace holder is not the phone that
  started it
 
-Darling keeps one namespace holder (`sleep 2147483647`) per mounted runtime.
+Darling keeps one namespace holder (`sleep 2147483647`) per Darling build.
 It is started by a phone's boot, keeps that boot's A64_DEVICE, and outlives
 the phone, so erase, clone and delete refused that phone ("stop the device
-first") for as long as the runtime stayed mounted.
+first") for as long as the runtime stayed mounted. It is told apart by the
+pid file and the namespace marker Darling's own script writes for it.
 ---
- tools/launcher/core/src/devlife.rs | 5 +++++
- 1 file changed, 5 insertions(+)
+ tools/launcher/core/src/devlife.rs | 11 ++++++++++-
+ 1 file changed, 10 insertions(+), 1 deletion(-)
 
 diff --git a/tools/launcher/core/src/devlife.rs b/tools/launcher/core/src/devlife.rs
-index 6af96c3..55a9fd2 100644
+index 6af96c3..cf536f0 100644
 --- a/tools/launcher/core/src/devlife.rs
 +++ b/tools/launcher/core/src/devlife.rs
-@@ -68,6 +68,11 @@ pub fn boot_processes(dev: &Path) -> Vec<i64> {
-                 continue;
+@@ -75,7 +75,7 @@ pub fn boot_processes(dev: &Path) -> Vec<i64> {
+                     Err(_) => continue,
+                 }
              }
-             let Ok(env) = std::fs::read(format!("/proc/{pid}/environ")) else { continue };
-+            // Darling's namespace holder (one per mounted runtime, darling-userns.sh) keeps the environment of the boot
-+            // that started it and outlives that phone: it is not the phone
-+            if std::fs::read(format!("/proc/{pid}/cmdline")).is_ok_and(|c| c == b"sleep\x002147483647\x00") {
-+                continue;
-+            }
-             let Some(mut v) = env.split(|b| *b == 0).find_map(|e| e.strip_prefix(b"A64_DEVICE=")).map(|v| String::from_utf8_lossy(v).into_owned()) else { continue };
-             if !v.starts_with('/') {
-                 match std::fs::read_link(format!("/proc/{pid}/cwd")) {
+-            if realpath(Path::new(&v)) == real {
++            if realpath(Path::new(&v)) == real && !userns_holder(pid) {
+                 out.push(pid);
+             }
+         }
+@@ -86,6 +86,15 @@ pub fn boot_processes(dev: &Path) -> Vec<i64> {
+     out
+ }
+ 
++/// Darling's namespace holder (darling-userns.sh: one per Darling build, named by `<scratch>/userns-<build>.pid`, its
++/// namespace marked by /opt/x86sim/.holder-<build>). It keeps the environment of the boot that started it and outlives
++/// that phone: it is not the phone.
++fn userns_holder(pid: i64) -> bool {
++    let builds = std::fs::read_dir(format!("/proc/{pid}/root/opt/x86sim")).into_iter().flatten().flatten();
++    let mut pids = builds.filter_map(|e| e.file_name().to_str()?.strip_prefix(".holder-").map(|b| crate::aot::scratch().join(format!("userns-{b}.pid"))));
++    pids.any(|f| std::fs::read_to_string(f).is_ok_and(|p| p.trim() == pid.to_string()))
++}
++
+ /// The exclusive flock on <device>/.lifecycle.lock that erase / clone / save hold while they work: the boot refuses to
+ /// start a device whose lock is held. Let go when dropped.
+ pub struct Lifecycle {
