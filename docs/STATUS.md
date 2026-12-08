@@ -271,6 +271,23 @@ Doc's instruction on 2026-12-04: finish everything still open.
       cases did not catch these because each needs a crash or pause at one exact point. The devbox
       agent fixes them on the branch with a failing test first for each, then a new Sol check. The
       devbox switch waits on that.
+      Rework so far (2026-12-08 evening, head 5505c15, last commit not compiled yet): all seven
+      addressed. Main design change: a take that finds no clean phone re-makes a dirty one under the
+      pool lock before any lease on it exists, which removes the code three findings were about.
+      Cost: the pool is held for a stop plus a clone, 222 to 487 s on the lab's hard disk with full
+      copies (seconds expected with reflinks or an SSD, to be measured on devbox). Kept on purpose:
+      it only runs after a reset that did not finish. Live run 2 on the lab: 21 of 25 cases pass.
+      Two fails came from that long hold (a lease ran out behind it; fixed in 5505c15, rerun pending).
+      Two are unexplained and block the merge: after a thaw and after a take the phone showed lock
+      screen widgets instead of the app. Being investigated.
+    - **devbox disk at 4.0 GB free, 2026-12-08 21:00 (floor: 8 GB).** Again not simyard: its data is
+      unchanged at 37 GB. The 8 GB went to other projects since noon (an Android emulator image, two
+      other repos' build output, 3 GB in `/var/tmp`). Nothing of ours writes to devbox until Doc
+      decides. What simyard could give back if asked: iOS 27.2's translated code (5.4 GB, rebuilt at
+      the next 27.2 boot), or iOS 27.2 as a whole (about 13.7 GB, re-downloaded from Apple).
+    - **Five phones on one server, asked by Doc 2026-12-08:** never measured before. Running on the
+      lab (24 GB RAM), stock x86Sim v0.10.2 against main's patch set: RAM per phone count, CPU at
+      rest held and free, disk per phone, boot of five. About 6 h; result as a PR on BENCHMARKS.
       Upstream behaviour Sol noted on the way (for the upstream list, not fixed by us): a host-limit
       stop can race a take, a parked handoff ends a lease without checking the device hold,
       `down --delete` drops the pool lock before deleting, the surviving GPU helper makes a stopped
