@@ -22,27 +22,29 @@ nor simyard's take tries again). A pool's boot holds the phone until its
 first Home, so a boot slower than the limit is not frozen half way. A
 reset holds the phone it resets. A phone in use (a command holds it, or a
 recording or a viewer wants its frames, on either screen) is neither
-frozen nor reset because its lease ran out, until that use ends. The watcher (one per install)
-does not carry the environment of the boot that started it, A64_DEVICE
-included.
+frozen nor reset because its lease ran out, until that use ends. A
+phone that could be frozen and is not for over 5 minutes is told once in
+idle-watch.log, with the reason of the last skip, and again when that
+ends. The watcher (one per install) does not carry the environment of
+the boot that started it, A64_DEVICE included.
 ---
- tools/launcher/core/src/ax.rs                 |  17 +
- tools/launcher/core/src/bin/ctl_parts/idle.rs |  12 +
- tools/launcher/core/src/bin/ctl_parts/mod.rs  |   4 +-
- tools/launcher/core/src/bin/mcp_parts/mod.rs  |  20 +-
- tools/launcher/core/src/bin/x86sim.rs         |   5 +
- tools/launcher/core/src/boot/container.rs     |   3 +
- tools/launcher/core/src/boot/mod.rs           |   6 +-
- tools/launcher/core/src/idle.rs               | 995 ++++++++++++++++++
- tools/launcher/core/src/instance.rs           |  38 +-
- tools/launcher/core/src/key.rs                |   7 +
- tools/launcher/core/src/lib.rs                |   2 +
- tools/launcher/core/src/liveness.rs           |   6 +-
- tools/launcher/core/src/pool.rs               | 156 ++-
- tools/launcher/core/src/ring.rs               |  16 +-
- tools/launcher/core/src/services/jetsam.rs    |  33 +-
- tools/launcher/core/src/services/prefetch.rs  |  82 +-
- 16 files changed, 1370 insertions(+), 32 deletions(-)
+ tools/launcher/core/src/ax.rs                 |   17 +
+ tools/launcher/core/src/bin/ctl_parts/idle.rs |   12 +
+ tools/launcher/core/src/bin/ctl_parts/mod.rs  |    4 +-
+ tools/launcher/core/src/bin/mcp_parts/mod.rs  |   20 +-
+ tools/launcher/core/src/bin/x86sim.rs         |    5 +
+ tools/launcher/core/src/boot/container.rs     |    3 +
+ tools/launcher/core/src/boot/mod.rs           |    6 +-
+ tools/launcher/core/src/idle.rs               | 1061 +++++++++++++++++
+ tools/launcher/core/src/instance.rs           |   38 +-
+ tools/launcher/core/src/key.rs                |    7 +
+ tools/launcher/core/src/lib.rs                |    2 +
+ tools/launcher/core/src/liveness.rs           |    6 +-
+ tools/launcher/core/src/pool.rs               |  156 ++-
+ tools/launcher/core/src/ring.rs               |   16 +-
+ tools/launcher/core/src/services/jetsam.rs    |   33 +-
+ tools/launcher/core/src/services/prefetch.rs  |   82 +-
+ 16 files changed, 1436 insertions(+), 32 deletions(-)
  create mode 100644 tools/launcher/core/src/bin/ctl_parts/idle.rs
  create mode 100644 tools/launcher/core/src/idle.rs
 
@@ -236,10 +238,10 @@ index 025bf78..0cf2cef 100644
          }
 diff --git a/tools/launcher/core/src/idle.rs b/tools/launcher/core/src/idle.rs
 new file mode 100644
-index 0000000..c58c636
+index 0000000..b60d457
 --- /dev/null
 +++ b/tools/launcher/core/src/idle.rs
-@@ -0,0 +1,995 @@
+@@ -0,0 +1,1061 @@
 +//! A phone nobody uses takes no CPU (X86SIM_IDLE_FREEZE; unset or 0: off).
 +//!
 +//! A running phone costs 10-50% of a core at its home screen (run loops, display links, daemons' timers) whether or
@@ -335,6 +337,9 @@ index 0000000..c58c636
 +/// as long after each further one, RETRY_MAX at most)
 +const RETRY: Duration = Duration::from_secs(30);
 +const RETRY_MAX: Duration = Duration::from_secs(960);
++/// A phone that could be frozen and is not for this long is told in the watcher's log once, with the last reason
++/// ([`Seen::skip`]), and once more when that ends
++const SKIP_TOLD: Duration = Duration::from_secs(300);
 +/// Reading a frozen phone's dropped file pages back holds up its thaw at most this long
 +const RESTORE_MAX: Duration = Duration::from_secs(30);
 +/// How long a phone can answer late after a thaw (measured: SpringBoard busy and helpers silent for 12 s and more
@@ -868,9 +873,31 @@ index 0000000..c58c636
 +    failed: u32,
 +    /// when it came out of its last freeze or boot, as far as the watcher saw (unix seconds)
 +    awake_since: f64,
++    /// a stretch of looks that could have frozen it and did not: since when, the last reason, whether it was told
++    skip: Option<(Instant, String, bool)>,
 +}
 +
 +impl Seen {
++    /// A look that could have frozen the phone did not, for `why` (None: the last reason still holds). The line to
++    /// log once the stretch is longer than SKIP_TOLD, once per stretch.
++    fn skip(&mut self, why: Option<&str>) -> Option<String> {
++        let (since, last, told) = self.skip.get_or_insert_with(|| (Instant::now(), "not looked at yet".into(), false));
++        if let Some(w) = why {
++            *last = w.into();
++        }
++        if *told || since.elapsed() < SKIP_TOLD {
++            return None;
++        }
++        *told = true;
++        Some(format!("not frozen for {} s: {last}", since.elapsed().as_secs()))
++    }
++
++    /// The stretch ended (`how`: frozen, used again): the line to log if it was told
++    fn unskip(&mut self, how: &str) -> Option<String> {
++        let (since, last, told) = self.skip.take()?;
++        told.then(|| format!("{how} after {} s not frozen (last reason: {last})", since.elapsed().as_secs()))
++    }
++
 +    /// The phone's CPU use over the last CPU_WINDOW or more, in % of one core (None: not watched that long yet)
 +    fn cpu_pct(&mut self, scope: &Path) -> Option<f64> {
 +        let (t, u) = (Instant::now(), cpu_usec(scope)?);
@@ -895,6 +922,12 @@ index 0000000..c58c636
 +/// One look at one phone: frozen now? `after`: the time without use after which it is (its setting and its place in
 +/// its pool, read now; None: never).
 +fn tick(mon: &mut instance::Monitor, inst: &Instance, scope: &Path, seen: &mut Seen, after: &dyn Fn() -> Option<Duration>, say: &dyn Fn(&str)) {
++    // (a long stretch of skips is told: Seen::skip)
++    let tell = |line: Option<String>| {
++        if let Some(l) = line {
++            say(&format!("{}: {l}", inst.id));
++        }
++    };
 +    if seen.scope != scope {
 +        // a new boot. The freezes that failed before it still count: a host too slow to freeze this phone is not
 +        // asked again right after every restart of it
@@ -902,6 +935,7 @@ index 0000000..c58c636
 +    }
 +    if frozen_scope(scope) {
 +        seen.cpu.clear();
++        tell(seen.unskip("frozen"));
 +        seen.awake_since = now();
 +        account(&inst.dir, scope);
 +        // a reader that only maps the ring (a viewer) cannot thaw the phone itself: asking for frames does
@@ -918,6 +952,9 @@ index 0000000..c58c636
 +    let rule = after;
 +    let Some(after) = rule() else {
 +        seen.cpu.clear();
++        // not to be frozen now: taken (its hold does not yield) or its setting; held meanwhile, it may be a released
++        // phone that its reset holds, which is a skip
++        tell(if in_use(inst) { seen.skip(Some("held (its reset, a command or a frame reader)")) } else { seen.unskip("not to be frozen any more (taken, or its setting)") });
 +        return;
 +    };
 +    let idle_s = |seen: &Seen| now() - last_use(inst).max(seen.awake_since);
@@ -925,28 +962,37 @@ index 0000000..c58c636
 +    if idle < after.as_secs_f64() {
 +        // in use: its CPU then says nothing about the phone at rest
 +        seen.cpu.clear();
++        tell(seen.unskip("used again"));
 +        return;
 +    }
 +    if seen.retry.is_some_and(|t| Instant::now() < t) {
++        tell(seen.skip(None));
 +        return;
 +    }
 +    // booted by a launcher that kept no clock for it: its uptime would jump
 +    if !clock_file(&inst.dir).exists() {
++        tell(seen.skip(Some("booted without a frozen clock")));
 +        return;
 +    }
-+    let Some(pct) = seen.cpu_pct(scope) else { return };
++    let Some(pct) = seen.cpu_pct(scope) else {
++        tell(seen.skip(Some("its CPU not measured long enough yet")));
++        return;
++    };
 +    if pct > QUIET_PCT && idle < (after.as_secs_f64() * BUSY_MAX).max(busy_min().as_secs_f64()) {
++        tell(seen.skip(Some(format!("busy ({pct:.0}% of a core)").as_str())));
 +        return;
 +    }
 +    // (in use whatever the stamp says, as the pool sees it too: a long command, a viewer, a recording; not worth a
 +    // probe)
 +    if in_use(inst) {
 +        seen.cpu.clear();
++        tell(seen.skip(Some("in use (a command, a recording or a viewer)")));
 +        return;
 +    }
 +    // (probed without the lock: a command that comes meanwhile does not wait for the probe)
 +    if !healthy(mon, inst) {
 +        seen.retry = Some(Instant::now() + RETRY);
++        tell(seen.skip(Some("not healthy (SpringBoard or its input did not answer): looked at again in 30 s")));
 +        return;
 +    }
 +    // Held until the phone is frozen: a command that comes meanwhile waits on it (milliseconds), then thaws. Under
@@ -954,10 +1000,14 @@ index 0000000..c58c636
 +    // its scope's note away first), and still unused for as long as its setting and its pool say now (a command
 +    // that set 0, a take that came during the probe).
 +    let still = || self::scope(&inst.state_dir).as_deref() == Some(scope) && rule().is_some_and(|a| idle_s(seen) >= a.as_secs_f64());
-+    let Some(f) = lock_now(&inst.dir).filter(|_| still()) else { return };
++    let Some(f) = lock_now(&inst.dir).filter(|_| still()) else {
++        tell(seen.skip(Some("a command came, or it was used, during the look")));
++        return;
++    };
 +    if freeze(&inst.dir, scope) {
 +        seen.failed = 0;
 +        say(&format!("{}: frozen after {idle:.0} s without use ({pct:.0}% CPU)", inst.id));
++        tell(seen.unskip("frozen"));
 +        // (the lock goes first: a command that comes now thaws at once)
 +        drop(f);
 +        if let Some(mb) = note_pages(&inst.state_dir, scope) {
@@ -970,6 +1020,7 @@ index 0000000..c58c636
 +        seen.failed += 1;
 +        seen.retry = Some(Instant::now() + wait);
 +        say(&format!("{}: could not be frozen, next try in {} s", inst.id, wait.as_secs()));
++        tell(seen.skip(Some("its freeze was not confirmed (taken back)")));
 +    }
 +}
 +
@@ -1150,6 +1201,23 @@ index 0000000..c58c636
 +        drop(held);
 +        assert!(!in_use(&inst));
 +        std::fs::remove_dir_all(&dir).unwrap();
++    }
++
++    /// A stretch of looks that did not freeze a phone is told once it is longer than SKIP_TOLD, with its last
++    /// reason, and once more when it ends; a short one never
++    #[test]
++    fn a_long_skip_is_told_once_and_its_end() {
++        let mut s = Seen::default();
++        assert!(s.skip(Some("busy (80% of a core)")).is_none());
++        assert!(s.unskip("frozen").is_none(), "a short stretch says nothing");
++        assert!(s.skip(Some("busy (80% of a core)")).is_none());
++        s.skip.as_mut().unwrap().0 = Instant::now() - SKIP_TOLD - Duration::from_secs(1);
++        let told = s.skip(Some("not healthy")).unwrap();
++        assert!(told.starts_with("not frozen for 30") && told.ends_with(": not healthy"), "{told}");
++        assert!(s.skip(None).is_none() && s.skip(Some("in use")).is_none(), "once per stretch");
++        let end = s.unskip("frozen").unwrap();
++        assert!(end.starts_with("frozen after 30") && end.ends_with("(last reason: in use)"), "{end}");
++        assert!(s.unskip("frozen").is_none() && s.skip.is_none());
 +    }
 +
 +    /// A phone that is off can be held (pool::bring_up_as holds a booting phone until its first Home), and the hold
