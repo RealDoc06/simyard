@@ -31,6 +31,11 @@ async function startTime(pid: number) {
 	return fields[0] === "Z" ? undefined : fields[19];
 }
 
+// How long x86Sim's recorder has to say it records. On devbox the first record_start after a take took 12.0 s and
+// later ones 1.3 to 1.8 s, so the former 10 s failed a live case once; 30 s leaves the first start room on a busy
+// or slower host without hiding a recorder that never starts.
+const startupLimitMs = 30_000;
+
 if (path) {
 	if (previous)
 		throw new Error("Finish the previous recording with record_stop first");
@@ -48,7 +53,8 @@ if (path) {
 	if (!pid) throw new Error("Could not start x86Sim's recorder");
 	try {
 		const start = await startTime(pid);
-		for (let i = 0; i < 200; i++) {
+		const deadline = Date.now() + startupLimitMs;
+		for (;;) {
 			const message = await readFile(log, "utf8");
 			if (child.exitCode !== null || child.signalCode !== null)
 				throw new Error(message.trim() || "Recorder exited during startup");
@@ -61,7 +67,8 @@ if (path) {
 				console.log(JSON.stringify({ phone, path, fps: 30 }));
 				break;
 			}
-			if (i === 199) throw new Error(`Recorder startup timed out: ${message}`);
+			if (Date.now() >= deadline)
+				throw new Error(`Recorder startup timed out: ${message}`);
 			await delay(50);
 		}
 	} catch (error) {
