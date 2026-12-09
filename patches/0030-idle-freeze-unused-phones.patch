@@ -22,11 +22,18 @@ nor simyard's take tries again). A pool's boot holds the phone until its
 first Home, so a boot slower than the limit is not frozen half way. A
 reset holds the phone it resets. A phone in use (a command holds it, or a
 recording or a viewer wants its frames, on either screen) is neither
-frozen nor reset because its lease ran out, until that use ends. A
+frozen nor reset because its lease ran out, until that use ends; a
+recording holds the phone for the recorder's whole life (it inherits the
+hold of the call that started it). A
 phone that could be frozen and is not for over 5 minutes is told once in
 idle-watch.log, with the reason of the last skip, and again when that
 ends. The watcher (one per install) does not carry the environment of
 the boot that started it, A64_DEVICE included.
+
+Known limit: x86Sim's own MCP server drops the reply of a call cancelled
+after its take committed, so that lease stays until it runs out. Giving
+the lease back when the reply cannot be delivered would close it (a few
+lines in the dispatcher); simyard's takes do not go through that server.
 ---
  tools/launcher/core/src/ax.rs                 |   17 +
  tools/launcher/core/src/bin/ctl_parts/idle.rs |   12 +
@@ -35,16 +42,17 @@ the boot that started it, A64_DEVICE included.
  tools/launcher/core/src/bin/x86sim.rs         |    5 +
  tools/launcher/core/src/boot/container.rs     |    3 +
  tools/launcher/core/src/boot/mod.rs           |    6 +-
- tools/launcher/core/src/idle.rs               | 1061 +++++++++++++++++
+ tools/launcher/core/src/idle.rs               | 1103 +++++++++++++++++
  tools/launcher/core/src/instance.rs           |   38 +-
  tools/launcher/core/src/key.rs                |    7 +
  tools/launcher/core/src/lib.rs                |    2 +
  tools/launcher/core/src/liveness.rs           |    6 +-
  tools/launcher/core/src/pool.rs               |  156 ++-
+ tools/launcher/core/src/record.rs             |    4 +
  tools/launcher/core/src/ring.rs               |   16 +-
  tools/launcher/core/src/services/jetsam.rs    |   33 +-
  tools/launcher/core/src/services/prefetch.rs  |   82 +-
- 16 files changed, 1436 insertions(+), 32 deletions(-)
+ 17 files changed, 1482 insertions(+), 32 deletions(-)
  create mode 100644 tools/launcher/core/src/bin/ctl_parts/idle.rs
  create mode 100644 tools/launcher/core/src/idle.rs
 
@@ -238,10 +246,10 @@ index 025bf78..0cf2cef 100644
          }
 diff --git a/tools/launcher/core/src/idle.rs b/tools/launcher/core/src/idle.rs
 new file mode 100644
-index 0000000..b60d457
+index 0000000..dc4fe5d
 --- /dev/null
 +++ b/tools/launcher/core/src/idle.rs
-@@ -0,0 +1,1061 @@
+@@ -0,0 +1,1103 @@
 +//! A phone nobody uses takes no CPU (X86SIM_IDLE_FREEZE; unset or 0: off).
 +//!
 +//! A running phone costs 10-50% of a core at its home screen (run loops, display links, daemons' timers) whether or
@@ -734,8 +742,27 @@ index 0000000..b60d457
 +    f
 +}
 +
-+/// A command's use of a phone: while it lives the phone is not frozen
++/// A command's use of a phone: while it lives the phone is not frozen, and its pool's lease is not ended under it
 +pub struct Hold(File);
++
++impl Hold {
++    /// Shares this use with `cmd`'s process for its whole life (a recorder that outlives the call that started it):
++    /// it inherits the lock, and the phone stays in use until both have ended. Keep the hold until `cmd` is spawned.
++    pub fn share_with(&self, cmd: &mut Command) {
++        use std::os::unix::process::CommandExt;
++        let fd = self.0.as_raw_fd();
++        // SAFETY: fcntl on an fd open in the child (inherited at fork), between fork and exec
++        unsafe {
++            cmd.pre_exec(move || {
++                let flags = libc::fcntl(fd, libc::F_GETFD);
++                if flags < 0 || libc::fcntl(fd, libc::F_SETFD, flags & !libc::FD_CLOEXEC) < 0 {
++                    return Err(std::io::Error::last_os_error());
++                }
++                Ok(())
++            });
++        }
++    }
++}
 +
 +impl Drop for Hold {
 +    fn drop(&mut self) {
@@ -1159,6 +1186,29 @@ index 0000000..b60d457
 +#[cfg(test)]
 +mod tests {
 +    use super::*;
++
++    /// A recorder shares the hold of the call that started it: the phone stays in use for the recorder's whole life,
++    /// not only while it stamps its frame ring
++    #[test]
++    fn a_shared_hold_lives_with_its_process() {
++        let id = format!("device-a64-shared{}", std::process::id() % 100000);
++        let dev = crate::aot::repo_root().join("var").join(&id);
++        std::fs::create_dir_all(&dev).unwrap();
++        std::fs::write(dev.join("sim.env"), "").unwrap();
++        let inst = instance::find(&id).unwrap();
++        let h = hold(&inst).unwrap();
++        let mut cmd = Command::new("sleep");
++        cmd.arg("2");
++        h.share_with(&mut cmd);
++        let mut child = cmd.spawn().unwrap();
++        drop(h);
++        let during = in_use(&inst);
++        child.wait().unwrap();
++        let after = in_use(&inst);
++        std::fs::remove_dir_all(&dev).unwrap();
++        assert!(during, "in use while the process that shares the hold lives");
++        assert!(!after, "free once it ended");
++    }
 +
 +    #[test]
 +    fn only_a_phones_scope_is_frozen() {
@@ -1732,6 +1782,22 @@ index 99047f0..78854f8 100644
 +        assert!(!is_take(&Member { state: "free".into(), ..m }, &a));
 +    }
  }
+diff --git a/tools/launcher/core/src/record.rs b/tools/launcher/core/src/record.rs
+index 10dea05..22dffde 100644
+--- a/tools/launcher/core/src/record.rs
++++ b/tools/launcher/core/src/record.rs
+@@ -107,7 +107,11 @@ pub fn start(inst: &Instance, path: &Path, max_secs: f64, codec: &str) -> Result
+             Ok(())
+         });
+     }
++    // in use for as long as the recorder lives (crate::idle: not frozen, its pool's lease not ended under it)
++    let hold = crate::idle::hold(inst)?;
++    hold.share_with(&mut cmd);
+     let mut child = cmd.spawn().context("starting the recorder")?;
++    drop(hold);
+     let r = Rec { pid: child.id(), path: path.clone(), started: now(), max_secs, log: log.clone() };
+     // it says "recording" once ffmpeg is fed; a phone without frames fails at once
+     let t0 = Instant::now();
 diff --git a/tools/launcher/core/src/ring.rs b/tools/launcher/core/src/ring.rs
 index 5586d49..e6ac7b5 100644
 --- a/tools/launcher/core/src/ring.rs

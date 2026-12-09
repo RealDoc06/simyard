@@ -392,9 +392,11 @@ stale-boot)
     [[ -n $om_id ]] || { echo "FAIL the pool has no other member"; exit 1; }
     om_name=${om_id#device-a64-}
     om() { jq -c --arg id "$om_id" '.members[$id] | {state, holder: .lease.holder, dirty}' "$var/pool/$pool.json"; }
+    # (one left dirty by an earlier case is erased and made again by `up` first: a take only erases it)
+    if [[ $(om | jq -r .dirty) == true || ! -d $var/$om_id ]]; then
+        x86 x86sim pool up "${om_name##*-}" --pool "$pool" > "$out/up.log" 2>&1 || { echo "FAIL pool up: $(tail -n 1 "$out/up.log")"; exit 1; }
+    fi
     x86 x86sim stop "$om_name" > /dev/null 2>&1
-    # (one left dirty by an earlier case is made again first, by this take: minutes without reflinks, not counted in
-    # its wait)
     echo "the other member before the take: $(om)"
     X86SIM_IDLE_TEST_STOP=take-boot x86 x86sim pool take --holder simyard:crash-proof --wait 60 --pool "$pool" --json > "$out/taker.log" 2>&1 &
     taker=$!
