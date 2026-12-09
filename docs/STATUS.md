@@ -8,9 +8,17 @@ my own VM 122 again (it does not start on boot). Nothing pushed was lost; phones
 running were. The Musicah emulator did not come back after the restart, so devbox has memory for a phone
 again and the PR #21 proofs run there (the lab stays the fallback).
 
-**devbox free disk is 10.6 GB and was falling through other projects (floor: 8 GB).** simyard has about 2 GB of
-its own left to give. Under the floor simyard stops on devbox.
+**devbox disk: 0.8 to 3.5 GB free at 12:40 on 2026-12-09 (floor: 8 GB), 10 of 12 GB swap used.** Mostly
+other projects. simyard's share grew from 37 to 43 GB without us: agents of your other projects (OpenSpot,
+Musicah) take simyard phones here through the MCP server, and each pool costs about 3 GB on this disk (no
+copy-on-write on ext4). One iOS 27.3 phone taken at 07:19 has run since with a lease that ended at 07:49; I
+left it alone. iOS 27.2's pool was touched today too, so deleting 27.2's translated code (5.4 GB) would slow
+someone's next 27.2 boot by about 12 minutes. Nothing of ours builds or boots on devbox until there is room.
+Your call: free space, or tell me to drop the 27.2 translated code and stop the phone nobody holds.
 
+**Two decisions asked on 2026-12-09, no answer yet.** (1) The disk, above. (2) Merge the v0.12.0 bump once
+the simplified idle patches compile and pass the live cases, with the remaining review findings tracked as
+issues, instead of waiting for a clean third review. I recommend both; without (2) expect one more day.
 
 **Shared machine incident, 2026-12-04 23:42 to 2026-12-05 00:50.** Seven other T3 Code threads ("PQ ...", your
 other projects) ran Rust builds on devbox: about 20 GB in 30 minutes, free space from 21 GB to 0.16 GB, all
@@ -304,6 +312,11 @@ Doc's instruction on 2026-12-04: finish everything still open.
       (simyard does not take through it). A third check follows. The devbox switch waits.
       The lab now runs pass three of the five-phone measurement on v0.12.0 with this series (4 h).
       devbox disk 6.0 GB free at 08:20, still under the floor.
+    - **2026-12-09 midday.** Pass three ended on the lab at 10:35 UTC (the fifth phone reached Home
+      this time, 1093 s after its take; with five held the load fell to about 4, against about 30 on
+      v0.10.2); the table is being written. The erase rework is written (local e5f8ecf): clippy and
+      unit tests ran on the lab, the 15 live cases run now, push and the third GPT Sol check follow.
+      Both agents' waiters had died with a failed orchestrator turn (devbox disk full); woken by hand.
     - **devbox disk at 4.0 GB free, 2026-12-08 21:00 (floor: 8 GB).** Again not simyard: its data is
       unchanged at 37 GB. The 8 GB went to other projects since noon (an Android emulator image, two
       other repos' build output, 3 GB in `/var/tmp`). Nothing of ours writes to devbox until Doc
