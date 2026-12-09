@@ -284,6 +284,13 @@ Doc's instruction on 2026-12-04: finish everything still open.
       widget host was read as the front app. No screenshot or SpringBoard log survived, so slow
       launch or lost launch is open. x86Sim v0.12.0 changes nothing on that path against v0.10.2.
       The scripts now keep screen, screenshot and log on such a failure; reruns when the lab is free.
+      Reruns, 2026-12-09 morning (lab, branch head 1ebf2a9): the two launch cases passed three times
+      each (thaw 14 of 14, take 11 of 11), so the failures did not come back and stay unexplained;
+      the stale-boot case passes; the case that re-makes a running dirty phone ran into its 1800 s
+      limit with 4 checks passed and none failed, being looked at. The devbox agent's turn died on a
+      provider outage before its report; restarted. Then the GPT Sol re-check.
+      The lab now runs pass three of the five-phone measurement on v0.12.0 with this series (4 h).
+      devbox disk 6.0 GB free at 08:20, still under the floor.
     - **devbox disk at 4.0 GB free, 2026-12-08 21:00 (floor: 8 GB).** Again not simyard: its data is
       unchanged at 37 GB. The 8 GB went to other projects since noon (an Android emulator image, two
       other repos' build output, 3 GB in `/var/tmp`). Nothing of ours writes to devbox until Doc
