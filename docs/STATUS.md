@@ -289,9 +289,16 @@ Doc's instruction on 2026-12-04: finish everything still open.
       other repos' build output, 3 GB in `/var/tmp`). Nothing of ours writes to devbox until Doc
       decides. What simyard could give back if asked: iOS 27.2's translated code (5.4 GB, rebuilt at
       the next 27.2 boot), or iOS 27.2 as a whole (about 13.7 GB, re-downloaded from Apple).
-    - **Five phones on one server, asked by Doc 2026-12-08:** never measured before. Running on the
-      lab (24 GB RAM), stock x86Sim v0.10.2 against main's patch set: RAM per phone count, CPU at
-      rest held and free, disk per phone, boot of five. About 6 h; result as a PR on BENCHMARKS.
+    - **Five phones on one server, asked by Doc 2026-12-08: measured, and main is not better than
+      stock at that count** (lab, 16 cores, 23.5 GiB, hard disk, x86Sim v0.10.2; table in BENCHMARKS,
+      #64). Five phones take about 14 to 16 GiB of RAM (first phone 2.65 GiB) and about 21 GB of disk
+      (12.9 GB fixed, 1.7 GB per phone after an hour). At rest they keep 8 to 9 of the 16 cores busy,
+      stock or main: homed and diagnosticd on every phone. Four released phones on main were not
+      frozen for 16 minutes (cause open), so the "free phone costs 0" result did not hold in that
+      window. The fifth phone did not reach Home inside the take's 1200 s in either pass, and main's
+      watcher froze phones mid-boot (fixed on the v0.12.0 branch only). Five screen reads at once
+      were slower on main (9.2 s against 1.9 s), cause open. Next: the same pass on v0.12.0 with the
+      reworked series, which is the real "after".
       Upstream behaviour Sol noted on the way (for the upstream list, not fixed by us): a host-limit
       stop can race a take, a parked handoff ends a lease without checking the device hold,
       `down --delete` drops the pool lock before deleting, the surviving GPU helper makes a stopped
