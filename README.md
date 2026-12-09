@@ -171,7 +171,7 @@ that echoes what is typed, and a long list to scroll. Install takes one to two m
 
 ### Screenshots, recordings and MCP
 
-`screenshot --path screen.png` saves a native-size frame. `record_start --path session.mp4` starts a native-size H.264 recording at 30 fps. `record_stop` finalizes the file. The recorder ends automatically after five minutes. Release finalizes an outstanding recording.
+`screenshot --path screen.png` saves a native-size frame. `record_start --path session.mp4` starts a native-size H.264 recording at 30 fps. `record_stop` finalizes the file. The recorder ends automatically after five minutes, and within a few seconds of its lease ending (released, expired or reaped), so it never films the phone's next holder; `record_stop` still returns that file. Release finalizes an outstanding recording.
 
 Start an MCP stdio client with command `/absolute/path/to/bin/simyard` and argument `mcp`. The 17 tools match the CLI commands with a `simyard_` prefix. Screenshots return PNG image content. Use a client timeout of 45 minutes for first-time provisioning. CLI commands accept `--json` and `--help`.
 

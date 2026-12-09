@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, readFile } from "node:fs/promises";
+import { mkdir, readdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -57,6 +57,8 @@ const PoolFile = z.object({
 					holder: z.string(),
 					holder_pid: z.int().positive().nullable().optional(),
 					holder_start: z.int().nonnegative().nullable().optional(),
+					// when the take made it: tells this lease from a later one on the same member
+					taken: z.number().optional(),
 					expires: z.number(),
 				})
 				.nullable()
@@ -65,6 +67,14 @@ const PoolFile = z.object({
 	),
 });
 const Taken = z.object({ phone: z.string(), expires: z.number() });
+// The lease a recording was started under, kept in its state file (record.ts) so it can end with that lease.
+export const RecordedLease = z.object({
+	pool: z.string(),
+	member: z.string(),
+	taken: z.number().optional(),
+	alias: z.string(),
+});
+export type RecordedLease = z.infer<typeof RecordedLease>;
 const Selector = z.object({
 	model: z.string().default("iPhone 17 Pro"),
 	runtime: z.string().optional(),
@@ -172,6 +182,65 @@ async function procStartTime(pid: number): Promise<number | undefined> {
 	return Number.isFinite(start) ? start : undefined;
 }
 
+// The member's lease when simyard holds it right now, as x86Sim's reap sees it: a simyard holder, not past its
+// expiry, and its holder process (when it names one) still the one that took it.
+async function simyardLease(
+	member: z.infer<typeof PoolFile>["members"][string],
+	nowSec: number,
+	checkPid: (pid: number) => Promise<number | undefined>,
+) {
+	const lease = member.lease;
+	if (
+		member.state !== "leased" ||
+		!lease ||
+		!lease.holder.startsWith("simyard:") ||
+		nowSec >= lease.expires
+	)
+		return undefined;
+	if (lease.holder_pid != null) {
+		const start = await checkPid(lease.holder_pid);
+		if (
+			start === undefined ||
+			(lease.holder_start != null && start !== lease.holder_start)
+		)
+			return undefined;
+	}
+	return lease;
+}
+
+// Whether the lease a recording was started under has ended: its pool or member is gone, the member is free,
+// leased to a later take (another `taken` stamp), past its expiry or held by a process that ended. Expiry is read
+// from the lease, not from a reap: under 0030 the recorder's own hold keeps x86Sim from reaping an expired lease
+// while it records. A pool file caught mid-write says nothing; the watcher reads it again.
+export async function leaseEnded(
+	dir: string,
+	lease: RecordedLease,
+	nowSec = Math.floor(Date.now() / 1000),
+	checkPid: (pid: number) => Promise<number | undefined> = procStartTime,
+) {
+	const raw = await readFile(join(dir, `${lease.pool}.json`), "utf8").catch(
+		() => undefined,
+	);
+	if (raw === undefined) return true;
+	let json: unknown;
+	try {
+		json = JSON.parse(raw);
+	} catch {
+		return false;
+	}
+	const parsed = PoolFile.safeParse(json);
+	if (!parsed.success) return false;
+	const member = Object.values(parsed.data.members).find(
+		(m) => m.id === lease.member,
+	);
+	const held = member && (await simyardLease(member, nowSec, checkPid));
+	return (
+		!held ||
+		held.taken !== lease.taken ||
+		held.holder !== `simyard:${lease.alias}`
+	);
+}
+
 // Reads active simyard leases straight from var/pool/<pool>.json instead of spawning `x86sim pool status`
 // for every pool on each command. Matches pool.rs expiry and holder-PID validity checks.
 export async function readPoolLeases(
@@ -189,24 +258,16 @@ export async function readPoolLeases(
 			if (!raw) return [];
 			const parsed = PoolFile.safeParse(JSON.parse(raw));
 			if (!parsed.success) return [];
-			const active: { phone: string; pool: string; alias: string }[] = [];
+			const active: {
+				phone: string;
+				pool: string;
+				alias: string;
+				member: string;
+				taken: number | undefined;
+			}[] = [];
 			for (const member of Object.values(parsed.data.members)) {
-				const lease = member.lease;
-				if (
-					member.state !== "leased" ||
-					!lease ||
-					!lease.holder.startsWith("simyard:") ||
-					nowSec >= lease.expires
-				)
-					continue;
-				if (lease.holder_pid != null) {
-					const start = await checkPid(lease.holder_pid);
-					if (
-						start === undefined ||
-						(lease.holder_start != null && start !== lease.holder_start)
-					)
-						continue;
-				}
+				const lease = await simyardLease(member, nowSec, checkPid);
+				if (!lease) continue;
 				const nameText = await readFile(
 					join(varDir, member.id, "name"),
 					"utf8",
@@ -227,6 +288,8 @@ export async function readPoolLeases(
 								: unnamed.charAt(0).toUpperCase() + unnamed.slice(1)),
 					pool: name,
 					alias: lease.holder.slice("simyard:".length),
+					member: member.id,
+					taken: lease.taken,
 				});
 			}
 			return active;
@@ -235,10 +298,11 @@ export async function readPoolLeases(
 	return lists.flat();
 }
 
+export const poolDir = join(data, "var", "pool");
 async function leases() {
 	const names = await poolNames();
 	if (!names.length) return [];
-	return readPoolLeases(join(data, "var", "pool"), join(data, "var"), names);
+	return readPoolLeases(poolDir, join(data, "var"), names);
 }
 
 export function choosePhone<
@@ -274,6 +338,32 @@ export function liveLease<
 // x86Sim's refuses one that raced the end once the reset has begun.
 export async function phoneName(name?: string) {
 	return liveLease(await leases(), name).phone;
+}
+// The live lease itself (see liveLease): record_start keeps it with the recording.
+export async function leaseOf(name?: string) {
+	return liveLease(await leases(), name);
+}
+// The phone of a recording whose lease ended (its watcher in record.ts stopped it), by the phone or alias it was
+// started under; with no name, the only such recording. record_stop hands its file to a caller whose lease is gone.
+export async function endedRecording(name?: string) {
+	const dir = join(home, "recordings");
+	const ended: string[] = [];
+	for (const file of await readdir(dir).catch(() => [])) {
+		if (!file.endsWith(".json")) continue;
+		const phone = file.slice(0, -".json".length);
+		const state = z
+			.object({ lease: RecordedLease })
+			.safeParse(
+				JSON.parse(await readFile(join(dir, file), "utf8").catch(() => "{}")),
+			);
+		if (
+			state.success &&
+			(!name || name === phone || name === state.data.lease.alias) &&
+			(await leaseEnded(poolDir, state.data.lease))
+		)
+			ended.push(phone);
+	}
+	return ended.length === 1 ? ended[0] : undefined;
 }
 // Any phone by its alias or x86Sim name, leased or not: only for read-only listing (ls --phone).
 export async function namedPhone(name: string) {

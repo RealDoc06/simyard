@@ -5,6 +5,7 @@ import { expect, test } from "vitest";
 import {
 	afterFailedTake,
 	bootingAfterUp,
+	leaseEnded,
 	liveLease,
 	poolName,
 	readPoolLeases,
@@ -59,6 +60,7 @@ test("actions reach only active simyard leases with live holders", async () => {
 							holder: "simyard:qa",
 							holder_pid: 42,
 							holder_start: 1000,
+							taken: 500,
 							expires: 2000,
 						},
 					},
@@ -109,7 +111,13 @@ test("actions reach only active simyard leases with live holders", async () => {
 			async (pid) => (pid === 42 ? 1000 : undefined),
 		);
 		expect(found).toEqual([
-			{ phone: "s1111111-1", pool: "s1111111", alias: "qa" },
+			{
+				phone: "s1111111-1",
+				pool: "s1111111",
+				alias: "qa",
+				member: "device-a64-s1111111-1",
+				taken: 500,
+			},
 		]);
 		// an action resolves only to a live lease: by alias or phone name, or the only one without a name
 		expect(liveLease(found, "qa").phone).toBe("s1111111-1");
@@ -118,6 +126,48 @@ test("actions reach only active simyard leases with live holders", async () => {
 			expect(() => liveLease(found, ended)).toThrow(
 				`No live lease for ${ended}: it ended or never existed.`,
 			);
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+test("a recording ends when the lease it was started under does", async () => {
+	const dir = await mkdtemp(join(tmpdir(), "simyard-pool-"));
+	const member = "device-a64-s1111111-1";
+	const recorded = { pool: "s1111111", member, taken: 500, alias: "qa" };
+	const lease = { holder: "simyard:qa", taken: 500, expires: 2000 };
+	const ended = async (pool: unknown, now = 1000) => {
+		await writeFile(
+			join(dir, "s1111111.json"),
+			typeof pool === "string" ? pool : JSON.stringify(pool),
+		);
+		return leaseEnded(dir, recorded, now, async () => undefined);
+	};
+	const one = (m: object) => ({ members: { [member]: { id: member, ...m } } });
+	try {
+		expect(await ended(one({ state: "leased", lease }))).toBe(false);
+		// expired, though under 0030 x86Sim keeps the lease while the recorder holds the phone
+		expect(await ended(one({ state: "leased", lease }), 2000)).toBe(true);
+		expect(await ended(one({ state: "free", lease: null }))).toBe(true);
+		expect(await ended(one({ state: "resetting", lease: null }))).toBe(true);
+		// the next take of the same phone, even under the same alias
+		expect(
+			await ended(one({ state: "leased", lease: { ...lease, taken: 1500 } })),
+		).toBe(true);
+		// a holder process that is gone (a gateway lease)
+		expect(
+			await ended(
+				one({
+					state: "leased",
+					lease: { ...lease, holder_pid: 42, holder_start: 1 },
+				}),
+			),
+		).toBe(true);
+		expect(await ended({ members: {} })).toBe(true);
+		// a pool file caught mid-write is read again, not taken as an end
+		expect(await ended('{"members": {')).toBe(false);
+		await rm(join(dir, "s1111111.json"));
+		expect(await leaseEnded(dir, recorded, 1000)).toBe(true);
 	} finally {
 		await rm(dir, { recursive: true, force: true });
 	}

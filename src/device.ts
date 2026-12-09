@@ -8,7 +8,14 @@ import { withoutIsland } from "./bridge.ts";
 import { build } from "./build.ts";
 import { install } from "./install.ts";
 import { listRuntimes, pick } from "./ls.ts";
-import { namedPhone, phoneName, release, take } from "./pool.ts";
+import {
+	endedRecording,
+	leaseOf,
+	namedPhone,
+	phoneName,
+	release,
+	take,
+} from "./pool.ts";
 import {
 	agentAction,
 	deviceUrl,
@@ -432,18 +439,27 @@ export const commands = {
 		},
 	),
 	record_start: command(
-		"Start a native-size MP4 at 30 fps. Returns its path.",
+		"Start a native-size MP4 at 30 fps. It ends with the lease. Returns its path.",
 		{ ...target, path: z.string().regex(/\.mp4$/i) },
 		async ({ phone, path }) => {
 			path = resolve(path);
 			await mkdir(dirname(path), { recursive: true });
-			return record(await phoneName(phone), path);
+			const { phone: selected, ...lease } = await leaseOf(phone);
+			return record(selected, path, lease);
 		},
 	),
 	record_stop: command(
 		"Finalize the MP4. Returns its path and byte count.",
 		target,
-		async ({ phone }) => record(await phoneName(phone)),
+		async ({ phone }) => {
+			// A recording whose lease ended was already stopped by its watcher; its file still goes to the caller.
+			const selected = await phoneName(phone).catch(async (error: unknown) => {
+				const ended = await endedRecording(phone);
+				if (ended === undefined) throw error;
+				return ended;
+			});
+			return record(selected);
+		},
 	),
 	logs: command(
 		"List device logs, or return recent lines for a bundle.",

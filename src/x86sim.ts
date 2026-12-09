@@ -16,6 +16,7 @@ import { promisify } from "node:util";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { type } from "arktype";
+import type { RecordedLease } from "./pool.ts";
 import { parseUpstreamPins } from "./upstream.ts";
 
 // Everything simyard keeps on disk: x86Sim, its data, Apple's runtimes, caches.
@@ -436,15 +437,20 @@ export async function agentAction(name: string, args: Record<string, unknown>) {
 	}
 }
 
-// The AppImage shell sets the same runtime environment as its CLI.
-export async function record(phone: string, path?: string) {
+// Starts a recording of `phone` at `path` for `lease` (it ends with that lease, see record.ts), or with no path
+// stops and finalizes the one it has. The AppImage shell sets the same runtime environment as its CLI.
+export async function record(
+	phone: string,
+	path?: string,
+	lease?: RecordedLease,
+) {
 	const dir = join(home, "recordings");
 	await mkdir(dir, { recursive: true, mode: 0o700 });
 	const worker = fileURLToPath(new URL("./record.ts", import.meta.url));
 	const args = [
 		"shell",
 		"-c",
-		'exec flock --close "$1" "$2" "$3" "$4" "$5" "$6"',
+		'exec flock --close "$1" "$2" "$3" "$4" "$5" "$6" "$7"',
 		"simyard",
 		join(dir, `${phone}.lock`),
 		process.execPath,
@@ -452,6 +458,7 @@ export async function record(phone: string, path?: string) {
 		dir,
 		phone,
 		path ?? "",
+		lease ? JSON.stringify(lease) : "",
 	];
 	const { stdout } = await promisify(execFile)(appImage, args, {
 		env: { ...env, SHELL: "/bin/sh" },
