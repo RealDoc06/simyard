@@ -333,6 +333,20 @@ Doc's instruction on 2026-12-04: finish everything still open.
       going to 30 s). Erasing a dirty phone took 17 s and held the pool lock 0.5 s at most (the
       re-make held it 218 to 487 s). Unit tests 27 of 27. Third GPT Sol check started. The speed
       agent rebases the branch onto main and fixes the two simyard points.
+    - **Third GPT Sol check (static, 2026-12-09 afternoon): do not merge, 12 findings.** The one that
+      counts: a take killed in the middle of an erase (17 s) can leave the old holder's Darling
+      prefix and still mark the phone clean. Others: an interrupted clone is left half made, the
+      waiting take can end a lease the reaper just kept, a recording's encoder keeps the phone busy,
+      an unreadable app list at take time counts as empty. The rest need a second raw x86Sim caller,
+      a forged variable or a process planted in the phone's namespace.
+      Why three checks each found a new layer: we never wrote down who the caller is. Now fixed:
+      the callers are simyard's processes (one take at a time, actions for the lease holder only)
+      and x86Sim's workers; any can be killed anywhere, disks fill, phones fail to stop. Anything
+      beyond that is a written limit, not a blocker. One rule closes the first group: a phone stays
+      dirty until its fresh clone is complete, and erase removes by exact path. Fourth round
+      running: fixes, three kill cases, the 15 live cases, a fourth check held to that caller model.
+      PR #61 is rebased and green (fd7cd80), with the load-refusal message and the recording start
+      limit (10 to 30 s) fixed.
     - **devbox disk at 4.0 GB free, 2026-12-08 21:00 (floor: 8 GB).** Again not simyard: its data is
       unchanged at 37 GB. The 8 GB went to other projects since noon (an Android emulator image, two
       other repos' build output, 3 GB in `/var/tmp`). Nothing of ours writes to devbox until Doc
