@@ -65,8 +65,8 @@ re-clone in place and keep the prefix and state dir.
  tools/launcher/core/src/devdelete.rs |   2 +-
  tools/launcher/core/src/idle.rs      |  33 +-
  tools/launcher/core/src/instance.rs  |   2 +
- tools/launcher/core/src/pool.rs      | 807 ++++++++++++++++++++++-----
- 4 files changed, 697 insertions(+), 147 deletions(-)
+ tools/launcher/core/src/pool.rs      | 810 ++++++++++++++++++++++-----
+ 4 files changed, 699 insertions(+), 148 deletions(-)
 
 diff --git a/tools/launcher/core/src/devdelete.rs b/tools/launcher/core/src/devdelete.rs
 index 6df874f..12eae0b 100644
@@ -158,7 +158,7 @@ index 879e0f3..690a966 100644
          .env("X86SIM_METAL", &s.metal)
          .env("A64_JOBS", &s.jobs)
 diff --git a/tools/launcher/core/src/pool.rs b/tools/launcher/core/src/pool.rs
-index 78854f8..be622d8 100644
+index 78854f8..a43fcf1 100644
 --- a/tools/launcher/core/src/pool.rs
 +++ b/tools/launcher/core/src/pool.rs
 @@ -82,6 +82,10 @@ pub struct Lease {
@@ -999,8 +999,13 @@ index 78854f8..be622d8 100644
      #[serde(skip_serializing_if = "Option::is_none")]
      pub limits: Option<crate::limits::Status>,
      pub ksm: Ksm,
-@@ -1442,7 +1735,8 @@ pub fn status(pool: &str) -> Result<PoolStatus> {
-                 phone: s.map(|s| s.name.clone()).unwrap_or_else(|| m.id.clone()),
+@@ -1439,10 +1732,12 @@ pub fn status(pool: &str) -> Result<PoolStatus> {
+         .map(|m| {
+             let s = lv.get(&m.id);
+             MemberStatus {
+-                phone: s.map(|s| s.name.clone()).unwrap_or_else(|| m.id.clone()),
++                // (a dirty one by its folder: a copy cut off still has the template's name)
++                phone: s.filter(|_| !m.dirty).map(|s| s.name.clone()).unwrap_or_else(|| m.id.strip_prefix("device-a64-").unwrap_or(&m.id).to_string()),
                  id: m.id.clone(),
                  state: m.state.clone(),
 -                ready: ready(s),
@@ -1009,7 +1014,7 @@ index 78854f8..be622d8 100644
                  hung: s.is_some_and(|s| s.hung),
                  phase: s.map(|s| s.state.clone()).unwrap_or_else(|| "missing".into()),
                  memory_mb: s.map(|s| s.memory_mb).unwrap_or(0.0),
-@@ -1503,31 +1797,50 @@ pub fn pools() -> Vec<String> {
+@@ -1503,31 +1798,50 @@ pub fn pools() -> Vec<String> {
      v
  }
  
@@ -1080,7 +1085,7 @@ index 78854f8..be622d8 100644
      if delete {
          let mut ids: Vec<String> = st.members.keys().cloned().collect();
          ids.extend(st.members.values().filter_map(|m| m.watch.clone()));
-@@ -1568,16 +1881,6 @@ pub fn down(pool: &str, delete: bool, force: bool, log: &mut dyn FnMut(&str)) ->
+@@ -1568,16 +1882,6 @@ pub fn down(pool: &str, delete: bool, force: bool, log: &mut dyn FnMut(&str)) ->
                  let _ = std::fs::remove_file(e.path());
              }
          }
@@ -1097,7 +1102,7 @@ index 78854f8..be622d8 100644
      }
      Ok(())
  }
-@@ -1634,12 +1937,198 @@ mod tests {
+@@ -1634,12 +1938,198 @@ mod tests {
          let _ = std::fs::remove_file(&p);
      }
  
@@ -1301,7 +1306,7 @@ index 78854f8..be622d8 100644
      }
  
      /// Two takes in one process (an MCP server) are two: each changes only the lease it made, until it hands it on
-@@ -1655,4 +2144,36 @@ mod tests {
+@@ -1655,4 +2145,36 @@ mod tests {
          assert!(!is_take(&committed, &a) && !is_take(&committed, ""), "handed on: no take's any more");
          assert!(!is_take(&Member { state: "free".into(), ..m }, &a));
      }
