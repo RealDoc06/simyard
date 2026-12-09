@@ -1,5 +1,5 @@
-Subject: [PATCH] pool: a member whose reset did not finish is erased, never
- handed out
+Subject: [PATCH] pool: a member is dirty until a complete fresh clone of
+ it exists, and only `up` makes it again
 
 A reset worker that ended early (killed with its caller's scope, failed,
 or could not remove an app) left the member free with what its last
@@ -10,33 +10,92 @@ not running at that step, or apps that cannot be read back, keep it
 dirty); another worker touches nothing, and a "resetting" member whose
 worker is gone is dirty whatever its row says. `down` stops the phones
 and marks them under the pool's lock: a lease or a reset it cuts off
-makes the member dirty, a lease with reset none never does.
+makes the member dirty, a lease with reset none never does. A lease whose
+apps could not be read at the take ends dirty when its reset is "apps".
 
-A dirty member is never taken, reset in place or booted by `up`. `up`,
-or a waiting take that finds no other phone, erases it under the pool's
-lock as `x86sim device delete --stop` does (its folder, its own Darling
-prefix, state dir, frame ring, boot log and pair, and its paired
-watch's), unless someone uses it; `up` then clones it as any missing
-member. One already gone is just no longer dirty.
+A dirty member is never taken, reset in place, booted or given a watch,
+and a take that finds only dirty or missing members is refused at once
+("needs pool up"). Only `up` makes it again, and the same way a missing
+member: marked dirty (saved) first, unless someone uses it; then erased by
+exact paths computed from its name and its watch's (its folder, its own
+Darling prefix and work folder, state dir, screen ring, boot log, the
+recorder's note, LaunchAngels and pairs, each removed on its own, with no
+lookup by name and whether or not its sim.env still loads; stopped first,
+refused while paired with any other device); then cloned and given its
+watch; and only then no longer dirty. A kill, a full disk or a power cut
+anywhere in between leaves it dirty, and the next `up` starts again. A
+watch folder its member does not name yet is a clone cut off, erased and
+cloned again.
 
 A pool's phone is nobody's to use once its lease ended (it is being
-reset) or while it waits to be erased: a command's hold asks the pool,
-under its lock, after taking the phone's lock, and the pool ends a lease
-or erases only a phone nobody holds, so a command that came after that
-look runs nothing. A take checks its call and its time right after it
-gets the pool's lock, and while it sets a phone up for its taker (a
-paired watch, a boot) it writes, pairs and boots only while the lease is
-still its own. The pool's state is written only when it changed.
----
- tools/launcher/core/src/idle.rs |  11 +-
- tools/launcher/core/src/pool.rs | 640 +++++++++++++++++++++++++-------
- 2 files changed, 523 insertions(+), 128 deletions(-)
+reset) or while it is dirty: a command's hold asks the pool, under its
+lock, after taking the phone's lock, and the pool ends a lease (in one
+place, every path but an explicit release) or marks a member dirty only
+when nobody holds it, so a command that came after that look runs
+nothing. A hold whose lock file was removed meanwhile (the phone erased
+and made again) is refused too. A take checks its call and its time right
+after it gets the pool's lock (one that waits and is out of time takes
+nothing; one that does not wait has its one look), and while it sets a
+phone up for its taker (a paired watch, a boot) it writes, pairs and
+boots only while the lease is still its own. The reset worker's leave to
+use its member is not passed to the phone's boot. The pool's state is
+written only when it changed.
 
+Threat model: the callers are simyard's own processes (its takes one at a
+time, under simyard's take.lock; its actions for the lease's holder only)
+and x86Sim's own workers. Any of them can be killed at any instruction, a
+phone can fail to stop, the disk can fill, the host can lose power. Out
+of scope: a second raw x86Sim caller racing simyard, a caller that forges
+X86SIM_POOL_RESET, a process started inside a phone's namespace to look
+like Darling's holder, and what upstream already allows on a clean free
+member.
+
+Known limits: a take paused after its last ownership check and before its
+boot or watch clone can boot or clone for a member another take reserved
+meanwhile (two raw takers at once; simyard has one take at a time). A
+command already admitted, or a viewer that reads only the ring, can act
+on the fresh clone of a member: no more than upstream allows on any clean
+free member. The reset exemption trusts X86SIM_POOL_RESET. Translated
+code cached for apps of an erased member stays in the per-build cache
+(it reinstalls nothing). Upstream's own reset modes erase and clean still
+re-clone in place and keep the prefix and state dir.
+---
+ tools/launcher/core/src/devdelete.rs |   2 +-
+ tools/launcher/core/src/idle.rs      |  33 +-
+ tools/launcher/core/src/instance.rs  |   2 +
+ tools/launcher/core/src/pool.rs      | 802 ++++++++++++++++++++++-----
+ 4 files changed, 692 insertions(+), 147 deletions(-)
+
+diff --git a/tools/launcher/core/src/devdelete.rs b/tools/launcher/core/src/devdelete.rs
+index 6df874f..12eae0b 100644
+--- a/tools/launcher/core/src/devdelete.rs
++++ b/tools/launcher/core/src/devdelete.rs
+@@ -101,7 +101,7 @@ fn launcher_remove_workdir(w: &Path) -> Result<()> {
+ 
+ /// Removes the work folder: as the user, then as root through the launcher, else (an older Darling, only
+ /// `privileged`) through pkexec
+-fn remove_workdir(w: &Path, privileged: bool) -> Result<()> {
++pub(crate) fn remove_workdir(w: &Path, privileged: bool) -> Result<()> {
+     if std::fs::remove_dir_all(w).is_ok() || w.symlink_metadata().is_err() {
+         return Ok(());
+     }
 diff --git a/tools/launcher/core/src/idle.rs b/tools/launcher/core/src/idle.rs
-index dc4fe5d..c8ae3e7 100644
+index 4d5df82..bee16f6 100644
 --- a/tools/launcher/core/src/idle.rs
 +++ b/tools/launcher/core/src/idle.rs
-@@ -525,14 +525,19 @@ fn touch(f: &File) {
+@@ -523,6 +523,11 @@ pub fn keep_inherited_hold() {
+     }
+ }
+ 
++/// Is open file `f` still the file at `p` (not removed, or replaced, since it was opened)?
++pub fn is_at(f: &File, p: &Path) -> bool {
++    matches!((f.metadata(), std::fs::metadata(p)), (Ok(a), Ok(b)) if a.ino() == b.ino() && a.dev() == b.dev())
++}
++
+ impl Drop for Hold {
+     fn drop(&mut self) {
+         touch(&self.0);
+@@ -536,14 +541,21 @@ fn touch(f: &File) {
  }
  
  /// Marks the phone as in use until the result is dropped, and thaws it if it was frozen: an error unless the kernel
@@ -56,28 +115,77 @@ index dc4fe5d..c8ae3e7 100644
 +    if let Some(why) = crate::pool::closed(inst)? {
 +        anyhow::bail!("{}: {why}", inst.name);
 +    }
++    // (`up` erased the phone's folder, this file with it, and made it again meanwhile: this lock holds nothing of it)
++    anyhow::ensure!(is_at(&f, &lock_file(&inst.dir)), "{}: erased and made again since this command began: ask again", inst.name);
      touch(&f);
      if let (Ok(value), true) = (std::env::var("X86SIM_IDLE_FREEZE"), scope(&inst.state_dir).is_some()) {
          if note_policy(&inst.state_dir, &value) {
+@@ -996,6 +1008,21 @@ mod tests {
+         assert!(cloexec());
+     }
+ 
++    /// A lock file removed and made again (an erase, then `up`'s clone) is not the one a command opened before
++    #[test]
++    fn a_lock_file_made_again_is_another() {
++        let p = std::env::temp_dir().join(format!("x86sim-isat-{}", std::process::id()));
++        std::fs::write(&p, "").unwrap();
++        let f = File::open(&p).unwrap();
++        assert!(is_at(&f, &p));
++        std::fs::remove_file(&p).unwrap();
++        assert!(!is_at(&f, &p), "removed");
++        std::fs::write(&p, "").unwrap();
++        let again = is_at(&f, &p);
++        std::fs::remove_file(&p).unwrap();
++        assert!(!again, "made again");
++    }
++
+     #[test]
+     fn only_a_phones_scope_is_frozen() {
+         let base = "/user.slice/user-1000.slice/user@1000.service";
+diff --git a/tools/launcher/core/src/instance.rs b/tools/launcher/core/src/instance.rs
+index 879e0f3..690a966 100644
+--- a/tools/launcher/core/src/instance.rs
++++ b/tools/launcher/core/src/instance.rs
+@@ -954,6 +954,8 @@ fn start_one(inst: &Instance, others: &[Status], mtlvk_wait: Option<&Path>) -> R
+     cmd.arg(crate::aot::bin())
+         .args(["ctl", "boot"])
+         .current_dir(repo_root())
++        // (a pool's reset worker's leave to use its member (crate::pool::closed) is not the phone's to keep)
++        .env_remove("X86SIM_POOL_RESET")
+         .env("A64_KEEP", "1")
+         .env("X86SIM_METAL", &s.metal)
+         .env("A64_JOBS", &s.jobs)
 diff --git a/tools/launcher/core/src/pool.rs b/tools/launcher/core/src/pool.rs
-index 78854f8..bb4e771 100644
+index 78854f8..f596fc8 100644
 --- a/tools/launcher/core/src/pool.rs
 +++ b/tools/launcher/core/src/pool.rs
-@@ -101,6 +101,13 @@ pub struct Member {
+@@ -82,6 +82,10 @@ pub struct Lease {
+     /// the member or the lease. Its process is not enough: one MCP server runs several takes at once.
+     #[serde(default, skip_serializing_if = "String::is_empty")]
+     pub take: String,
++    /// The apps on it, or on its watch, could not be read when it was taken: reset "apps" cannot tell which are its
++    /// holder's, so the lease ends with the member dirty instead, and `up` erases it ([`spawn_reset`])
++    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
++    pub apps_unknown: bool,
+ }
+ 
+ #[derive(Debug, Clone, Serialize, Deserialize, Default)]
+@@ -101,6 +105,14 @@ pub struct Member {
      /// its paired watch's folder (device-a64-pool-1-watch)
      #[serde(default)]
      pub watch: Option<String>,
 +    /// What its last holder left may still be on it: its reset started and has not finished (the worker ended first,
 +    /// failed, or an app of the holder is still on it), or `down` cut off its lease or its reset. Set when a reset
 +    /// starts and cleared by the worker that finished it ([`reset_worker`]); never by a release or a lease end with
-+    /// reset none. A dirty member is never handed out and never reset in place: `up`, or a waiting take that finds
-+    /// no other phone, erases it ([`erase`]) once nobody uses it, and `up` clones it again.
++    /// reset none. Set too by `up` while it makes a member (again): from before its erase until its clone and watch
++    /// are complete ([`up`]). A dirty member is never handed out, booted, given a watch or reset in place, and a
++    /// command's hold on it is refused ([`closed`]); only `up` makes it again, once nobody uses it.
 +    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
 +    pub dirty: bool,
  }
  
  impl Member {
-@@ -180,9 +187,13 @@ fn holder_alive(l: &Lease) -> bool {
+@@ -180,9 +192,13 @@ fn holder_alive(l: &Lease) -> bool {
  pub fn with_state<T>(pool: &str, f: impl FnOnce(&mut State) -> Result<T>) -> Result<T> {
      let lock = lock_pool(pool)?;
      let path = dir().join(format!("{pool}.json"));
@@ -93,7 +201,7 @@ index 78854f8..bb4e771 100644
      // a free member is the pool's own in the queue, parked: a boot that waits may have its room
      let free: Vec<String> = st.members.values().filter(|m| m.state == "free").map(|m| hold_key(&m.id)).collect();
      let _ = queue::with(|q| {
-@@ -196,6 +207,29 @@ pub fn with_state<T>(pool: &str, f: impl FnOnce(&mut State) -> Result<T>) -> Res
+@@ -196,6 +212,30 @@ pub fn with_state<T>(pool: &str, f: impl FnOnce(&mut State) -> Result<T>) -> Res
      Ok(r)
  }
  
@@ -103,10 +211,11 @@ index 78854f8..bb4e771 100644
 +}
 +
 +/// Why device `inst` is nobody's to use now, when it is a pool's member (or a member's watch): its lease ended and it
-+/// is being reset (but by its reset worker and what that runs: X86SIM_POOL_RESET), or its last reset did not finish
-+/// and it waits to be erased. crate::idle::hold asks once it holds the phone, under the pool's lock: the pool ends a
-+/// lease, or erases a phone, only when nobody holds it ([`in_use`], under the same lock), so a command that took its
-+/// hold after that look sees it here and runs nothing. Not to be called under a pool's lock (it takes it).
++/// is being reset (but by its reset worker: X86SIM_POOL_RESET, which its boots do not inherit), or it is dirty (its
++/// last reset did not finish, or `up` is making it again). crate::idle::hold asks once it holds the phone, under the
++/// pool's lock: the pool ends a lease, or marks a member dirty to make it again, only when nobody holds it
++/// ([`in_use`], under the same lock), so a command that took its hold after that look sees it here and runs nothing.
++/// Not to be called under a pool's lock (it takes it).
 +pub fn closed(inst: &Instance) -> Result<Option<String>> {
 +    let of = |st: &State| st.members.values().find(|m| m.id == inst.id || m.watch.as_deref() == Some(inst.id.as_str())).cloned();
 +    // (a look without the lock first: most devices are in no pool)
@@ -115,7 +224,7 @@ index 78854f8..bb4e771 100644
 +    let worker = std::env::var("X86SIM_POOL_RESET").unwrap_or_default();
 +    Ok(of(&saved(&pool)).and_then(|m| match m.state.as_str() {
 +        "resetting" if worker != m.id => Some(format!("its lease ended: it is being reset ({})", m.note)),
-+        "free" if m.dirty => Some("its last reset did not finish: it is erased before anyone uses it again".into()),
++        "free" if m.dirty => Some("its last reset did not finish, or it is being made again: `pool up` erases and clones it before anyone uses it".into()),
 +        _ => None,
 +    }))
 +}
@@ -123,7 +232,25 @@ index 78854f8..bb4e771 100644
  /// A member's key in the queue: its folder's real path
  fn hold_key(id: &str) -> String {
      crate::devlife::realpath(&var_dir(id)).display().to_string()
-@@ -251,10 +285,19 @@ fn watch_name_of(member_id: &str) -> String {
+@@ -206,7 +246,6 @@ fn hold_key(id: &str) -> String {
+ /// so two processes never both "hold" it.
+ fn lock_pool(pool: &str) -> Result<std::fs::File> {
+     use std::os::fd::AsRawFd;
+-    use std::os::unix::fs::MetadataExt;
+     check_name(pool)?;
+     std::fs::create_dir_all(dir())?;
+     let path = dir().join(format!("{pool}.lock"));
+@@ -214,8 +253,7 @@ fn lock_pool(pool: &str) -> Result<std::fs::File> {
+         let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&path)?;
+         // SAFETY: flock on an fd we own; released when `lock` is dropped
+         anyhow::ensure!(unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX) } == 0, "locking the pool");
+-        let (held, now) = (lock.metadata()?, std::fs::metadata(&path));
+-        if now.is_ok_and(|n| n.ino() == held.ino() && n.dev() == held.dev()) {
++        if crate::idle::is_at(&lock, &path) {
+             return Ok(lock);
+         }
+     }
+@@ -251,10 +289,19 @@ fn watch_name_of(member_id: &str) -> String {
  
  /// Gives member `id` (a phone, off or running) its paired watch: the pool's watch template (made and booted once if
  /// needed: the phone's watchOS version, the pool's watch model), a clone of it, and a pair set to go together. Does not
@@ -146,16 +273,24 @@ index 78854f8..bb4e771 100644
      let tname = watch_template_name(pool);
      let tpl = match instance::find(&format!("device-a64-{tname}")) {
          Some(t) => t,
-@@ -278,35 +321,41 @@ pub fn ensure_watch(pool: &str, id: &str, log: &mut dyn FnMut(&str)) -> Result<S
+@@ -277,36 +324,49 @@ pub fn ensure_watch(pool: &str, id: &str, log: &mut dyn FnMut(&str)) -> Result<S
+     prepare_template(&tpl, log)?;
      wait_gone(&tpl.dir, 30)?;
      let wname = watch_name_of(id);
++    let wid = format!("device-a64-{wname}");
++    // A watch folder the member does not name yet is a clone cut off (the member names its watch only once it is
++    // complete and paired, below): never paired or booted, it is erased and cloned again
++    if member_dir(&wname).exists() && with_state(pool, |st| Ok(st.members.get(id).is_none_or(|m| m.watch.as_deref() != Some(wid.as_str()))))? {
++        with_state(pool, |st| Ok(still(st)))??;
++        erase_paths(&wid).into_iter().try_for_each(remove)?;
++    }
      if !member_dir(&wname).exists() {
 +        with_state(pool, |st| Ok(still(st)))??;
          let t0 = Instant::now();
          clone_phone(&tpl, &wname)?;
          log(&format!("{wname}: cloned from {} in {:.1} s", tpl.name, t0.elapsed().as_secs_f64()));
      }
-     let w = instance::find(&format!("device-a64-{wname}")).context("the new watch vanished")?;
+-    let w = instance::find(&format!("device-a64-{wname}")).context("the new watch vanished")?;
 -    let pairs = crate::pairs::list();
 -    match pairs.iter().find(|p| p.watch == w.udid) {
 -        Some(p) if p.phone == phone.udid => {
@@ -164,6 +299,7 @@ index 78854f8..bb4e771 100644
 -            }
 -            if !p.together {
 -                crate::pairs::set_together(&p.id, true)?;
++    let w = instance::load(&var_dir(&wid));
 +    // (under the lock: no other take or `down` changes the member meanwhile)
 +    let paired = with_state(pool, |st| {
 +        still(st)?;
@@ -206,7 +342,7 @@ index 78854f8..bb4e771 100644
      Ok(w.id)
  }
  
-@@ -353,9 +402,15 @@ fn ready(s: Option<&instance::Summary>) -> bool {
+@@ -353,9 +413,15 @@ fn ready(s: Option<&instance::Summary>) -> bool {
      s.is_some_and(|s| s.state == "running" && s.home && !s.hung && s.input.as_deref().is_none_or(|i| i == "ready" || i.starts_with("none:")))
  }
  
@@ -224,7 +360,7 @@ index 78854f8..bb4e771 100644
      for id in hung {
          let why = format!("SpringBoard does not answer ({})", lv[&id].hung_reason);
          if let Err(e) = spawn_reset(st, &id, "restart", &why) {
-@@ -364,21 +419,32 @@ fn recycle_hung(st: &mut State, lv: &BTreeMap<String, instance::Summary>) {
+@@ -364,31 +430,52 @@ fn recycle_hung(st: &mut State, lv: &BTreeMap<String, instance::Summary>) {
      }
  }
  
@@ -246,7 +382,8 @@ index 78854f8..bb4e771 100644
 +    let mut v = vec![];
 +    for c in containers {
 +        let c = c?;
-+        if !c.file_type()?.is_dir() {
++        // (a container that is a link is followed, as before)
++        if !std::fs::metadata(c.path()).with_context(|| c.path().display().to_string())?.is_dir() {
 +            continue;
 +        }
 +        for a in std::fs::read_dir(c.path()).with_context(|| c.path().display().to_string())? {
@@ -266,7 +403,17 @@ index 78854f8..bb4e771 100644
  }
  
  /// Starts the background reset of a member (marks it resetting). Called under the lock.
-@@ -389,6 +455,8 @@ fn spawn_reset(st: &mut State, id: &str, mode: &str, why: &str) -> Result<()> {
+ fn spawn_reset(st: &mut State, id: &str, mode: &str, why: &str) -> Result<()> {
+     let m = st.members.get_mut(id).context("not a member")?;
++    // (what was on it at the take is not known, so neither is what to uninstall: `up` erases it)
++    if mode == "apps" && m.lease.as_ref().is_some_and(|l| l.apps_unknown) {
++        m.free(format!("{why}; its apps could not be read at the take: to be erased"));
++        m.dirty = true;
++        let _ = queue::release(&var_dir(id), None);
++        return Ok(());
++    }
+     let apps = m.lease.as_ref().map(|l| l.apps_at_take.join(",")).unwrap_or_default();
+     let watch_apps = m.lease.as_ref().map(|l| l.watch_apps_at_take.join(",")).unwrap_or_default();
      let log = std::fs::File::create(dir().join(format!("{}.{id}.reset.log", st.pool)))?;
      let mut cmd = Command::new(crate::aot::bin());
      cmd.args(["pool", "_reset", &st.pool, id, mode, &apps, &watch_apps]).stdin(Stdio::null()).stdout(log.try_clone()?).stderr(log);
@@ -275,7 +422,7 @@ index 78854f8..bb4e771 100644
      use std::os::unix::process::CommandExt;
      // SAFETY: setsid in the child before exec: the worker outlives the caller (an MCP server, a CLI)
      unsafe {
-@@ -399,6 +467,8 @@ fn spawn_reset(st: &mut State, id: &str, mode: &str, why: &str) -> Result<()> {
+@@ -399,6 +486,8 @@ fn spawn_reset(st: &mut State, id: &str, mode: &str, why: &str) -> Result<()> {
      }
      let mut child = cmd.spawn().context("starting the reset worker")?;
      m.state = "resetting".into();
@@ -284,17 +431,53 @@ index 78854f8..bb4e771 100644
      m.worker = Some(child.id());
      m.worker_start = proc_start(child.id());
      // a long-lived caller (the MCP server, the hub) waits for it, so it leaves no zombie
-@@ -424,7 +494,8 @@ fn end_lease(st: &mut State, id: &str, why: &str, mode: Option<&str>) {
+@@ -412,8 +501,14 @@ fn spawn_reset(st: &mut State, id: &str, mode: &str, why: &str) -> Result<()> {
+     Ok(())
  }
  
- /// Is the member or its watch in use (crate::idle::in_use: a command, a recording, a viewer)? A lease that ran out
--/// or whose holder is gone is not reset while it is: that waits until the use ends.
-+/// or whose holder is gone is not reset while it is: that waits until the use ends. Asked under the pool's lock: a
-+/// command that takes its hold after this look is refused once the lease ended ([`closed`]).
- fn in_use(m: &Member) -> bool {
-     std::iter::once(&m.id).chain(&m.watch).filter_map(|d| instance::find(d)).any(|i| crate::idle::in_use(&i))
+-/// A lease ends: the member is reset as the lease said (none: free at once). Under the lock.
+-fn end_lease(st: &mut State, id: &str, why: &str, mode: Option<&str>) {
++/// A lease ends: the member is reset as the lease said (none: free at once). Not while it or its watch is in use
++/// ([`in_use`]): it stays leased, noted, and a later look ends it once the use did (false). Every lease's end but an
++/// explicit release goes through here. Under the lock.
++fn end_lease(st: &mut State, id: &str, why: &str, mode: Option<&str>) -> bool {
++    if in_use(&st.members[id]) {
++        st.members.get_mut(id).unwrap().note = "its lease ended while it is in use: reset once it is not".into();
++        return false;
++    }
+     let lease_mode = st.members[id].lease.as_ref().map(|l| l.reset.clone()).filter(|m| !m.is_empty()).unwrap_or_else(|| "apps".into());
+     let mode = mode.unwrap_or(&lease_mode);
+     if mode == "none" {
+@@ -421,12 +516,14 @@ fn end_lease(st: &mut State, id: &str, why: &str, mode: Option<&str>) {
+     } else if let Err(e) = spawn_reset(st, id, mode, why) {
+         st.members.get_mut(id).unwrap().note = format!("{why}; reset failed to start: {e:#}");
+     }
++    true
  }
-@@ -457,17 +528,23 @@ fn reap(st: &mut State) {
+ 
+-/// Is the member or its watch in use (crate::idle::in_use: a command, a recording, a viewer)? A lease that ran out
+-/// or whose holder is gone is not reset while it is: that waits until the use ends.
++/// Is the member or its watch in use (crate::idle::in_use: a command, a recording, a viewer)? Each looked at by its
++/// own folder. Asked under the pool's lock before a lease ends ([`end_lease`]) or a dirty member is made again
++/// ([`up`]): a command that takes its hold after this look is refused ([`closed`]).
+ fn in_use(m: &Member) -> bool {
+-    std::iter::once(&m.id).chain(&m.watch).filter_map(|d| instance::find(d)).any(|i| crate::idle::in_use(&i))
++    std::iter::once(&m.id).chain(&m.watch).map(|d| var_dir(d)).filter(|d| d.is_dir()).any(|d| crate::idle::in_use(&instance::load(&d)))
+ }
+ 
+ /// Frees leases whose holder is gone or whose time is up, and settles members whose reset worker ended. Under the lock.
+@@ -444,10 +541,6 @@ fn reap(st: &mut State) {
+                 };
+                 let hold = holds.get(&hold_key(&id)).filter(|h| h.who.holder == l.holder);
+                 let expires = hold.map_or(l.expires as f64, |h| h.expires);
+-                if (!holder_alive(l) || (!l.parks && t as f64 >= expires)) && in_use(&m) {
+-                    st.members.get_mut(&id).unwrap().note = "its lease ended while it is in use: reset once it is not".into();
+-                    continue;
+-                }
+                 if !holder_alive(l) {
+                     end_lease(st, &id, &format!("holder {} (pid {}) is gone", l.holder, l.holder_pid.unwrap_or(0)), None);
+                 } else if l.held && hold.is_none() {
+@@ -457,17 +550,23 @@ fn reap(st: &mut State) {
                      end_lease(st, &id, &format!("lease of {} expired", l.holder), None);
                  }
              }
@@ -324,86 +507,159 @@ index 78854f8..bb4e771 100644
  /// Keeps the measured cost when there is one now
  fn remeasure(st: &mut State, lv: &BTreeMap<String, instance::Summary>) {
      let m = measure(st, lv);
-@@ -678,6 +755,50 @@ fn wait_gone(dev: &Path, secs: u64) -> Result<()> {
+@@ -592,6 +691,8 @@ pub fn clone_phone(tpl: &Instance, name: &str) -> Result<PathBuf> {
+         let _ = std::fs::remove_dir_all(&dst);
+         bail!("copying {}: {}", tpl.dir.display(), String::from_utf8_lossy(&out.stderr).trim());
+     }
++    // (a copy with the template's paths and identity still: the crash proof stops here)
++    crate::idle::test_stop("clone-copied");
+     let data = dst.join("data");
+     for x in ["var/log", "var/run", "tmp"] {
+         let _ = std::fs::remove_dir_all(data.join(x));
+@@ -678,6 +779,79 @@ fn wait_gone(dev: &Path, secs: u64) -> Result<()> {
      bail!("{}: {} process(es) still run after its stop", dev.display(), crate::devlife::data_procs(dev))
  }
  
-+/// Erases dirty member `id` ([`Member::dirty`]) and its paired watch as `x86sim device delete --stop` does
-+/// (crate::devdelete): stopped, then its folder, its own Darling prefix, state dir, frame ring and boot log removed and
-+/// its pair dropped, so nothing of its last holder is left anywhere. It is then a missing member, no longer dirty,
-+/// that `up` clones again ([`clone_phone`]) as any other. A folder no device loads from (a copy cut off half way) is
-+/// removed as it is, and one already gone is no longer dirty either. Under the pool's lock, by `up` or a take that
-+/// finds it free: while it is in use (a viewer, a command: crate::idle) it is left as it is (false); a removal that
-+/// fails leaves it dirty (the error).
-+fn erase(st: &mut State, id: &str) -> Result<bool> {
-+    let m = st.members.get(id).with_context(|| format!("{id} is not in pool {}", st.pool))?;
-+    anyhow::ensure!(m.state == "free" && m.dirty, "{id} is not free and dirty");
-+    if in_use(m) {
-+        st.members.get_mut(id).unwrap().note = "its last reset did not finish; in use: erased once it is not".into();
-+        return Ok(false);
++/// What an erase removes of device `d` (a member or its watch), each path computed from its folder's name alone,
++/// none read from the device (its sim.env may be gone): its folder, its own Darling prefix and that prefix's overlay
++/// work folder, its state dir, its screen ring (and the ring's /dev/shm link), its boot log and the recorder's note of
++/// its last recording (crate::record). Its LaunchAngels and pairs are [`erase`]'s apart.
++fn erase_paths(d: &str) -> Vec<PathBuf> {
++    let sfx = d.strip_prefix("device-a64").unwrap_or("");
++    let prefix = instance::own_prefix(d);
++    let scratch = crate::aot::scratch();
++    vec![
++        var_dir(d),
++        PathBuf::from(format!("{}.workdir", prefix.display())),
++        prefix,
++        repo_root().join("var").join(format!("run-a64{sfx}")),
++        instance::ring_for(d),
++        PathBuf::from("/dev/shm").join(crate::rundir::ring_name(d)),
++        scratch.join(format!("launcher-boot-{d}.log")),
++        scratch.join(format!("record-{d}.json")),
++    ]
++}
++
++/// Removes one path of [`erase_paths`], if it is there (the prefix's work folder holds root's files: crate::devdelete)
++fn remove(p: PathBuf) -> Result<()> {
++    let Ok(meta) = p.symlink_metadata() else { return Ok(()) };
++    if meta.is_dir() && p.extension().is_some_and(|x| x == "workdir") {
++        return crate::devdelete::remove_workdir(&p, false);
 +    }
-+    tracing::info!(component = "pool", device = %id, "erasing {id}: its last reset did not finish");
-+    // the phone first: its stop stops its watch too (pairs: together)
-+    let devs: Vec<String> = std::iter::once(&m.id).chain(&m.watch).cloned().collect();
-+    let r = devs.iter().try_for_each(|d| -> Result<()> {
-+        match instance::find(d) {
-+            Some(i) => {
-+                for l in crate::devdelete::delete(&i, true, false)?.left {
-+                    tracing::warn!(component = "pool", device = %d, "{l}");
-+                }
++    if meta.is_dir() { std::fs::remove_dir_all(&p) } else { std::fs::remove_file(&p) }.with_context(|| format!("removing {}", p.display()))
++}
++
++/// Erases member `id` and its watch (by its name, and `watch` when the member names another) by exact paths, whatever
++/// is left of them: a member made half way, an erase cut off, a folder no device loads from. Stopped first, and only
++/// they: refused while either is paired with any other device (its stop would stop that one too). Then every path
++/// ([`erase_paths`]), their LaunchAngels in `runtimes` (the templates') and their pairs go, each on its own, so an
++/// error on one does not keep the others; Ok once all are gone. Leaves the pool's state alone: the member is dirty
++/// until `up` has made it again.
++fn erase(id: &str, watch: Option<&str>, runtimes: &[&Path]) -> Result<()> {
++    let mut devs = vec![id.to_string(), format!("device-a64-{}", watch_name_of(id))];
++    devs.extend(watch.map(String::from).filter(|w| !devs.contains(w)));
++    tracing::info!(component = "pool", device = %id, "erasing {}", devs.join(", "));
++    let udids: Vec<String> = devs.iter().map(|d| crate::mksimdevice::udid(&crate::devlife::realpath(&var_dir(d)))).collect();
++    let pairs = crate::pairs::list();
++    if let Some(peer) = pairs.iter().flat_map(|p| udids.iter().filter_map(|u| p.peer_of(u))).find(|peer| !udids.iter().any(|u| u == peer)) {
++        bail!("{id} is paired with a device that is not its watch ({peer}): not stopped, not erased");
++    }
++    for d in &devs {
++        if running(d) {
++            crate::sim::stop(&var_dir(d)).with_context(|| format!("stopping {d}"))?;
++            anyhow::ensure!(wait_stopped(d, 60), "{d} did not stop within 60 s");
++        }
++        wait_gone(&var_dir(d), 90)?;
++    }
++    let mut left = vec![];
++    for d in &devs {
++        let angels = runtimes.iter().map(|rt| crate::mksimdevice::angels_dir(rt, &var_dir(d)));
++        for (i, p) in erase_paths(d).into_iter().chain(angels).enumerate() {
++            if let Err(e) = remove(p) {
++                left.push(format!("{e:#}"));
 +            }
-+            None if var_dir(d).exists() => std::fs::remove_dir_all(var_dir(d)).with_context(|| format!("removing {}", var_dir(d).display()))?,
-+            None => {}
-+        }
-+        anyhow::ensure!(!var_dir(d).exists(), "{} is still there", var_dir(d).display());
-+        Ok(())
-+    });
-+    let m = st.members.get_mut(id).unwrap();
-+    match r {
-+        Ok(()) => {
-+            m.dirty = false;
-+            m.note = "erased: its last reset did not finish (`up` makes it again)".into();
-+            Ok(true)
-+        }
-+        Err(e) => {
-+            m.note = format!("its last reset did not finish, and erasing it failed: {e:#}");
-+            Err(e.context(format!("erasing {id} (its last reset did not finish)")))
++            // (the phone's folder goes first: the crash proof stops here, its prefix still there)
++            if i == 0 && d == id {
++                crate::idle::test_stop("erase-folder-gone");
++            }
 +        }
 +    }
++    for p in pairs.iter().filter(|p| udids.iter().any(|u| p.peer_of(u).is_some())) {
++        if let Err(e) = crate::pairs::unpair(&p.id) {
++            left.push(format!("its pair {}: {e:#}", p.id));
++        }
++    }
++    anyhow::ensure!(left.is_empty(), "erasing {id}: {}", left.join("; "));
++    Ok(())
 +}
 +
  /// Boots the pool's template once to its home screen and stops it: clones start from a phone that booted
  pub fn prepare_template(tpl: &Instance, log: &mut dyn FnMut(&str)) -> Result<()> {
      if instance::home_marker(&tpl.dir).exists() {
-@@ -781,17 +902,22 @@ pub fn up(pool: &str, n: usize, o: &UpOpts, log: &mut dyn FnMut(&str)) -> Result
+@@ -781,17 +955,52 @@ pub fn up(pool: &str, n: usize, o: &UpOpts, log: &mut dyn FnMut(&str)) -> Result
      for i in 1..=n {
          let name = format!("{pool}-{i}");
          let id = format!("device-a64-{name}");
-+        // a free one whose last reset did not finish is erased first, under the lock (no take or reset acts on it
-+        // meanwhile; one in use is left dirty), and cloned below as a missing one
-+        let erased = with_state(pool, |st| {
-+            let m = st.members.entry(id.clone()).or_insert_with(|| Member { id: id.clone(), state: "free".into(), ..Default::default() });
-+            if m.dirty && m.state == "free" { erase(st, &id) } else { Ok(false) }
-+        })?;
-+        if erased {
-+            log(&format!("{name}: its last reset did not finish: erased"));
-+        }
-         if !member_dir(&name).exists() {
-             let t0 = Instant::now();
-             clone_phone(&tpl, &name)?;
-             log(&format!("{name}: cloned from {} in {:.1} s ({})", tpl.name, t0.elapsed().as_secs_f64(), if reflink { "reflink" } else { "full copy: this file system has no reflinks" }));
-         }
+-        if !member_dir(&name).exists() {
+-            let t0 = Instant::now();
+-            clone_phone(&tpl, &name)?;
+-            log(&format!("{name}: cloned from {} in {:.1} s ({})", tpl.name, t0.elapsed().as_secs_f64(), if reflink { "reflink" } else { "full copy: this file system has no reflinks" }));
+-        }
 -        with_state(pool, |st| {
 -            st.members.entry(id.clone()).or_insert_with(|| Member { id: id.clone(), state: "free".into(), ..Default::default() });
 -            Ok(())
--        })?;
-         if with_watches {
++        // A free member that is missing (never made, or a copy cut off) or dirty is made again before it is anyone's:
++        // marked dirty (saved) first, then erased by exact paths, cloned and given its watch, and only then no longer
++        // dirty. A kill, a full disk or a power cut in between leaves it dirty, and the next `up` starts again.
++        // Meanwhile no take hands it out and a command's hold on it is refused ([`closed`]). One dirty and in use is
++        // left as it is (below).
++        let again = with_state(pool, |st| {
++            let m = st.members.entry(id.clone()).or_insert_with(|| Member { id: id.clone(), state: "free".into(), ..Default::default() });
++            if m.state != "free" || !(m.dirty || !member_dir(&name).exists()) {
++                return Ok(None);
++            }
++            if m.dirty && in_use(m) {
++                m.note = "its last reset did not finish; in use: erased once it is not".into();
++                return Ok(None);
++            }
++            m.dirty = true;
++            Ok(Some(m.watch.clone()))
+         })?;
+-        if with_watches {
 -            ensure_watch(pool, &id, log)?;
++        if let Some(watch) = again {
++            let t0 = Instant::now();
++            let wtpl = with_watches.then(|| instance::find(&format!("device-a64-{}", watch_template_name(pool)))).flatten();
++            let runtimes: Vec<&Path> = std::iter::once(&tpl).chain(&wtpl).map(|t| t.runtime_root.as_path()).collect();
++            let r = (|| -> Result<()> {
++                erase(&id, watch.as_deref(), &runtimes)?;
++                clone_phone(&tpl, &name)?;
++                if with_watches {
++                    ensure_watch(pool, &id, &|_| true, log)?;
++                }
++                crate::idle::test_stop("made-again");
++                Ok(())
++            })();
++            with_state(pool, |st| {
++                if let Some(m) = st.members.get_mut(&id).filter(|m| m.state == "free" && m.dirty) {
++                    match &r {
++                        Ok(()) => {
++                            m.dirty = false;
++                            m.note.clear();
++                        }
++                        Err(e) => m.note = format!("making it again failed (dirty: the next `up` starts again): {e:#}"),
++                    }
++                }
++                Ok(())
++            })?;
++            r?;
++            log(&format!("{name}: erased and cloned from {} in {:.1} s ({})", tpl.name, t0.elapsed().as_secs_f64(), if reflink { "reflink" } else { "full copy: this file system has no reflinks" }));
++        } else if with_watches && with_state(pool, |st| Ok(st.members.get(&id).is_some_and(|m| !m.dirty)))? {
 +            ensure_watch(pool, &id, &|_| true, log)?;
          }
      }
      // boot those that are off, one at a time, within memory
-@@ -805,6 +931,11 @@ pub fn up(pool: &str, n: usize, o: &UpOpts, log: &mut dyn FnMut(&str)) -> Result
+@@ -805,6 +1014,11 @@ pub fn up(pool: &str, n: usize, o: &UpOpts, log: &mut dyn FnMut(&str)) -> Result
      let mut up = vec![];
      for i in 1..=n {
          let id = format!("device-a64-{pool}-{i}");
@@ -415,7 +671,7 @@ index 78854f8..bb4e771 100644
          let lv = live();
          if lv.get(&id).is_some_and(|s| s.state != "off") {
              let watch = with_state(pool, |st| Ok(st.members.get(&id).and_then(|m| m.watch.clone())))?;
-@@ -932,9 +1063,11 @@ pub struct Taken {
+@@ -932,9 +1146,11 @@ pub struct Taken {
  /// booted too (a free phone without one gets one, made and booted while it is held). A take waits in the pool's
  /// queue (crate::queue): free phones go to those ahead first. The first in line with none free is given a parked
  /// one (reset, then handed over) or, when it waits, has a member that is off booted for it (through the host's own
@@ -430,7 +686,7 @@ index 78854f8..bb4e771 100644
  pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
      let reset = if o.reset.is_empty() { "apps".to_string() } else { o.reset.clone() };
      anyhow::ensure!(RESETS.contains(&reset.as_str()), "reset: one of {}", RESETS.join(", "));
-@@ -963,6 +1096,8 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
+@@ -963,6 +1179,8 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
          }
          crate::idle::test_stop("take-held");
          with_state(pool, |st| {
@@ -439,7 +695,7 @@ index 78854f8..bb4e771 100644
              for (_, boot, i) in &held {
                  anyhow::ensure!(crate::idle::up(i), "{} was stopped during the take", i.name);
                  anyhow::ensure!(crate::idle::boot(i) == Some(*boot), "{} was restarted during the take", i.name);
-@@ -970,6 +1105,7 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
+@@ -970,6 +1188,7 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
              let m = st.members.get_mut(&t.id).filter(|m| mine(m)).context("the phone was taken away during the take")?;
              let l = m.lease.as_mut().context("no lease")?;
              (l.holder_pid, l.holder_start) = (o.holder_pid, holder_start);
@@ -447,7 +703,7 @@ index 78854f8..bb4e771 100644
              l.expires = now() + ttl;
              if l.held {
                  queue::renew(&t.path, ttl)?;
-@@ -998,6 +1134,8 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
+@@ -998,6 +1217,8 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
      let t0 = Instant::now();
      let mut until = o.wait_s as f64;
      loop {
@@ -456,16 +712,19 @@ index 78854f8..bb4e771 100644
          let lv: BTreeMap<String, instance::Summary> = live().into_iter().filter(|(id, _)| !tried.contains(id)).collect();
          // a phone made ready here while it is held: its watch (re)made, or booted because it was off
          let mut setup: Option<String> = None;
-@@ -1006,20 +1144,22 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
+@@ -1006,20 +1227,25 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
          // (one that is off: it is its taker's in the queue only once it is up, so its boot waits for a device slot as
          // any other does)
          let mut boots = false;
-+        // (an erase here that failed)
-+        let mut unmade: Option<anyhow::Error> = None;
++        // (free members only `up` can make a phone of: dirty, or missing)
++        let mut needs_up: Vec<String> = vec![];
          let got = with_state(pool, |st| {
-+            // (the lock may have taken a while: a take cancelled meanwhile, or out of time, changes nothing)
++            // (the lock may have taken a while: a take cancelled meanwhile, or one that waits and is out of time,
++            // takes nothing; one that does not wait has its one look)
 +            crate::cancel::check()?;
-+            let late = t0.elapsed().as_secs_f64() >= until;
++            if o.wait_s > 0 && t0.elapsed().as_secs_f64() >= until {
++                return Ok(None);
++            }
              reap(st);
              recycle_hung(st, &lv);
              let Some(ahead) = queue::pool_wait(&line, &ticket.0, &who)? else {
@@ -483,7 +742,7 @@ index 78854f8..bb4e771 100644
                  None
              } else if o.paired_watch {
                  st.members.values().filter(free).find(|m| watch_ready(m)).map(|m| m.id.clone())
-@@ -1043,21 +1183,30 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
+@@ -1043,13 +1269,11 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
                      let holds = queue::with(|q| q.holds.clone())?;
                      let t = crate::limits::now();
                      let parked = |m: &&Member| m.state == "leased" && m.lease.as_ref().is_some_and(|l| l.held) && ready(lv.get(&m.id)) && holds.get(&hold_key(&m.id)).is_some_and(|h| h.yields(t));
@@ -491,55 +750,59 @@ index 78854f8..bb4e771 100644
 +                    let off = |m: &&Member| m.state == "free" && !m.dirty && lv.get(&m.id).is_some_and(|s| s.state == "off");
                      if let Some(id) = st.members.values().find(parked).map(|m| m.id.clone()) {
                          let by = st.members[&id].lease.as_ref().map(|l| l.holder.clone()).unwrap_or_default();
-                         end_lease(st, &id, &format!("parked by {by}: given to {}", who.holder), None);
-                         handed = true;
+-                        end_lease(st, &id, &format!("parked by {by}: given to {}", who.holder), None);
+-                        handed = true;
 -        // (a take whose call was cancelled gives back what it had and takes nothing more)
 -        crate::cancel::check()?;
++                        // (one in use stays its holder's: [`end_lease`])
++                        handed = end_lease(st, &id, &format!("parked by {by}: given to {}", who.holder), None);
                          return Ok(None);
                      }
--                    match st.members.values().find(off).filter(|_| o.wait_s > 0).map(|m| m.id.clone()) {
-+                    match st.members.values().find(off).filter(|_| o.wait_s > 0 && !late).map(|m| m.id.clone()) {
-                         Some(id) => {
+                     match st.members.values().find(off).filter(|_| o.wait_s > 0).map(|m| m.id.clone()) {
+@@ -1057,13 +1281,21 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
                              boots = true;
                              (id, true)
                          }
 -                        None => return Ok(None),
 +                        None => {
-+                            // Last, a dirty member ([`Member::dirty`]) is erased here: free, it is nobody's, and under
-+                            // the lock nobody else acts on it meanwhile (one in use is left; the next look tries
-+                            // again). `up` makes it again, as any missing member.
-+                            let dirty = |m: &&Member| m.state == "free" && m.dirty && !in_use(m);
-+                            if let Some(id) = st.members.values().find(dirty).filter(|_| o.wait_s > 0 && !late).map(|m| m.id.clone()) {
-+                                if let Err(e) = erase(st, &id) {
-+                                    unmade = Some(e);
-+                                }
-+                            }
++                            // Last, a member only `up` makes a phone of (dirty and nobody's, or missing): the take
++                            // says so at once rather than wait for it
++                            needs_up = st.members.values().filter(|m| m.state == "free" && if m.dirty { !in_use(m) } else { !var_dir(&m.id).exists() }).map(|m| m.id.clone()).collect();
 +                            return Ok(None);
 +                        }
                      }
                  }
                  None => return Ok(None),
-@@ -1071,10 +1220,12 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
+             };
+             let dev = lv[&id].path.clone();
+             let w = st.members[&id].watch.clone();
++            // (unreadable: not known, not none: [`Lease::apps_unknown`])
++            let apps = installed_apps(&dev);
++            let watch_apps = w.as_ref().map(|w| installed_apps(&var_dir(w))).transpose();
+             let l = Lease {
+                 holder: who.holder.clone(),
+                 holder_pid: Some(me.0),
+@@ -1071,10 +1303,12 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
                  taken: now(),
                  expires: now() + ttl,
                  reset: reset.clone(),
 -                apps_at_take: installed_apps(&dev),
 -                watch_apps_at_take: w.as_ref().map(|w| installed_apps(&var_dir(w))).unwrap_or_default(),
-+                // (unreadable: every app on it counts as its holder's, and goes at the reset)
-+                apps_at_take: installed_apps(&dev).unwrap_or_default(),
-+                watch_apps_at_take: w.as_ref().and_then(|w| installed_apps(&var_dir(w)).ok()).unwrap_or_default(),
++                apps_at_take: apps.as_ref().cloned().unwrap_or_default(),
++                watch_apps_at_take: watch_apps.as_ref().ok().cloned().flatten().unwrap_or_default(),
++                apps_unknown: apps.is_err() || watch_apps.is_err(),
                  held: !boots,
                  parks: o.parks,
 +                take: token.clone(),
              };
              if boots {
                  queue::release(&dev, None)?;
-@@ -1105,33 +1256,39 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
+@@ -1105,33 +1339,42 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
              }))
          })?;
          anyhow::ensure!(!cancelled, "taken out of the queue of pool {pool}");
-+        if let Some(e) = unmade {
-+            return Err(e);
++        if !needs_up.is_empty() {
++            bail!("no free device in pool {pool}: needs pool up ({}: its last reset did not finish, or it is missing; `x86sim pool up` erases and clones it)", needs_up.join(", "));
 +        }
          if handed {
              until = until.max(t0.elapsed().as_secs_f64() + HANDOVER_WAIT_S);
@@ -567,7 +830,10 @@ index 78854f8..bb4e771 100644
 +                            let l = m.lease.as_mut().context("no lease")?;
                              if let Some(wi) = &wi {
 -                                l.watch_apps_at_take = installed_apps(&wi.dir);
-+                                l.watch_apps_at_take = installed_apps(&wi.dir).unwrap_or_default();
++                                match installed_apps(&wi.dir) {
++                                    Ok(a) => l.watch_apps_at_take = a,
++                                    Err(_) => l.apps_unknown = true,
++                                }
                              }
                              if !l.held {
                                  l.held = true;
@@ -581,7 +847,7 @@ index 78854f8..bb4e771 100644
                          Ok(())
                      })?;
                      if let Some(wi) = wi {
-@@ -1150,7 +1307,7 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
+@@ -1150,7 +1393,7 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
                  }
                  Err(e) => {
                      with_state(pool, |st| {
@@ -590,7 +856,7 @@ index 78854f8..bb4e771 100644
                              m.free(format!("making it ready for its taker failed: {e:#}"));
                          }
                          Ok(())
-@@ -1239,8 +1396,12 @@ pub fn renew(pool: &str, phone: &str, ttl_s: u64) -> Result<u64> {
+@@ -1239,8 +1482,12 @@ pub fn renew(pool: &str, phone: &str, ttl_s: u64) -> Result<u64> {
  }
  
  /// The reset worker (`x86sim pool _reset`): runs detached, then the member is free again (reap sees the worker gone).
@@ -604,7 +870,7 @@ index 78854f8..bb4e771 100644
      opt_in_ksm();
      let inst = instance::find(id).context("device vanished")?;
      let watch = with_state(pool, |st| Ok(st.members.get(id).and_then(|m| m.watch.clone())))?.and_then(|w| instance::find(&w));
-@@ -1264,22 +1425,42 @@ pub fn reset_worker(pool: &str, id: &str, mode: &str, apps_at_take: &[String], w
+@@ -1264,22 +1511,42 @@ pub fn reset_worker(pool: &str, id: &str, mode: &str, apps_at_take: &[String], w
          let me = std::process::id() as i64;
          queue::hold(&inst.dir, Hold { pool: pool.into(), ttl: 0.0, expires: 0.0, ..Hold::new(Who::pool(pool, Some(me)), 0) })?;
      }
@@ -650,7 +916,7 @@ index 78854f8..bb4e771 100644
          crate::hid::Hid::new(&d.sock).press_for("home", 100);
      };
      match mode {
-@@ -1301,10 +1482,9 @@ pub fn reset_worker(pool: &str, id: &str, mode: &str, apps_at_take: &[String], w
+@@ -1301,10 +1568,9 @@ pub fn reset_worker(pool: &str, id: &str, mode: &str, apps_at_take: &[String], w
                  say("off: apps left; booting instead");
                  bring_up(id, watch.as_ref().map(|w| w.id.as_str()))?;
              }
@@ -664,7 +930,7 @@ index 78854f8..bb4e771 100644
                  uninstall_new(w, watch_apps_at_take);
              }
              say("home");
-@@ -1345,7 +1525,41 @@ pub fn reset_worker(pool: &str, id: &str, mode: &str, apps_at_take: &[String], w
+@@ -1345,7 +1611,41 @@ pub fn reset_worker(pool: &str, id: &str, mode: &str, apps_at_take: &[String], w
          }
          _ => {}
      }
@@ -707,7 +973,7 @@ index 78854f8..bb4e771 100644
  }
  
  // ---- status / down ----
-@@ -1404,18 +1618,6 @@ pub struct PoolStatus {
+@@ -1404,18 +1704,6 @@ pub struct PoolStatus {
      /// device limit)
      pub room_for: usize,
      /// the host limits and their use (crate::limits::status)
@@ -726,7 +992,7 @@ index 78854f8..bb4e771 100644
      #[serde(skip_serializing_if = "Option::is_none")]
      pub limits: Option<crate::limits::Status>,
      pub ksm: Ksm,
-@@ -1442,7 +1644,8 @@ pub fn status(pool: &str) -> Result<PoolStatus> {
+@@ -1442,7 +1730,8 @@ pub fn status(pool: &str) -> Result<PoolStatus> {
                  phone: s.map(|s| s.name.clone()).unwrap_or_else(|| m.id.clone()),
                  id: m.id.clone(),
                  state: m.state.clone(),
@@ -736,7 +1002,7 @@ index 78854f8..bb4e771 100644
                  hung: s.is_some_and(|s| s.hung),
                  phase: s.map(|s| s.state.clone()).unwrap_or_else(|| "missing".into()),
                  memory_mb: s.map(|s| s.memory_mb).unwrap_or(0.0),
-@@ -1503,31 +1706,50 @@ pub fn pools() -> Vec<String> {
+@@ -1503,31 +1792,50 @@ pub fn pools() -> Vec<String> {
      v
  }
  
@@ -807,7 +1073,7 @@ index 78854f8..bb4e771 100644
      if delete {
          let mut ids: Vec<String> = st.members.keys().cloned().collect();
          ids.extend(st.members.values().filter_map(|m| m.watch.clone()));
-@@ -1568,16 +1790,6 @@ pub fn down(pool: &str, delete: bool, force: bool, log: &mut dyn FnMut(&str)) ->
+@@ -1568,16 +1876,6 @@ pub fn down(pool: &str, delete: bool, force: bool, log: &mut dyn FnMut(&str)) ->
                  let _ = std::fs::remove_file(e.path());
              }
          }
@@ -824,7 +1090,7 @@ index 78854f8..bb4e771 100644
      }
      Ok(())
  }
-@@ -1634,12 +1846,158 @@ mod tests {
+@@ -1634,12 +1932,198 @@ mod tests {
          let _ = std::fs::remove_file(&p);
      }
  
@@ -854,27 +1120,59 @@ index 78854f8..bb4e771 100644
 +        assert!(st.members["b"].state == "free" && st.members["b"].dirty && !takeable(&st.members["b"], true));
 +    }
 +
-+    /// A dirty member is erased only while nobody uses it (a command, a viewer: it stays dirty), and one already
-+    /// gone (a copy cut off) is no longer dirty: `up` clones it as any missing member
++    /// An erase removes each of a member's paths on its own, from its name alone: here what an erase cut off after
++    /// the device folder went leaves (no sim.env to load), and the watch's leftovers
 +    #[test]
-+    fn erase_leaves_a_phone_in_use() {
-+        let pool = format!("e{}", std::process::id() % 100000);
-+        let id = format!("device-a64-{pool}-1");
++    fn an_erase_finds_every_path_without_the_device() {
++        let id = format!("device-a64-e{}-1", std::process::id() % 100000);
++        let watch = format!("device-a64-{}", watch_name_of(&id));
++        let made: Vec<PathBuf> = [&id, &watch].into_iter().flat_map(|d| erase_paths(d)).filter(|p| !p.starts_with(var_dir(&id))).collect();
++        for p in &made {
++            if p.extension().is_some_and(|x| x == "ring" || x == "log" || x == "json") {
++                std::fs::create_dir_all(p.parent().unwrap()).unwrap();
++                std::fs::write(p, "x").unwrap();
++            } else {
++                std::fs::create_dir_all(p.join("sub")).unwrap();
++            }
++        }
++        let r = erase(&id, Some(&watch), &[]);
++        let left: Vec<&PathBuf> = made.iter().filter(|p| p.symlink_metadata().is_ok()).collect();
++        for p in &left {
++            let _ = std::fs::remove_dir_all(p).or_else(|_| std::fs::remove_file(p));
++        }
++        assert!(r.is_ok(), "{r:?}");
++        assert!(made.len() >= 14 && left.is_empty(), "left: {left:?}");
++    }
++
++    /// A lease ends only on a phone nobody uses: also when a take that waits would get it parked (finding 6)
++    #[test]
++    fn a_lease_in_use_does_not_end() {
++        let id = format!("device-a64-u{}-1", std::process::id() % 100000);
 +        let dev = var_dir(&id);
 +        std::fs::create_dir_all(&dev).unwrap();
 +        std::fs::write(dev.join("sim.env"), "").unwrap();
-+        let mut st = State { pool: pool.clone(), ..Default::default() };
-+        st.members.insert(id.clone(), Member { id: id.clone(), state: "free".into(), dirty: true, ..Default::default() });
-+        let hold = crate::idle::hold(&instance::find(&id).unwrap()).unwrap();
-+        assert!(!erase(&mut st, &id).unwrap(), "in use: left");
-+        assert!(dev.exists() && st.members[&id].dirty);
++        let mut st = State { pool: "p".into(), ..Default::default() };
++        st.members.insert(id.clone(), Member { id: id.clone(), state: "leased".into(), lease: Some(Lease { reset: "none".into(), ..Default::default() }), ..Default::default() });
++        let hold = crate::idle::hold(&instance::load(&dev)).unwrap();
++        let during = end_lease(&mut st, &id, "parked by t: given to u", None);
++        let kept = st.members[&id].state.clone();
 +        drop(hold);
-+        let r = erase(&mut st, &id);
-+        let gone = !dev.exists();
-+        let _ = std::fs::remove_dir_all(&dev);
-+        assert!(r.unwrap() && gone && !st.members[&id].dirty, "erased once nobody uses it");
-+        st.members.get_mut(&id).unwrap().dirty = true;
-+        assert!(erase(&mut st, &id).unwrap() && !st.members[&id].dirty, "already gone: no longer dirty");
++        // (another test's child, between its fork and its exec, can share the lock for a moment)
++        let after = (0..40).any(|_| end_lease(&mut st, &id, "parked by t: given to u", None) || { std::thread::sleep(Duration::from_millis(50)); false });
++        std::fs::remove_dir_all(&dev).unwrap();
++        assert!(!during && kept == "leased", "in use: still its holder's");
++        assert!(after && st.members[&id].state == "free");
++    }
++
++    /// Apps that could not be read at the take are not "none": the lease ends with the member dirty, to be erased,
++    /// not with every app on it taken for its holder's
++    #[test]
++    fn an_unknown_baseline_is_erased() {
++        let mut st = State { pool: "p".into(), ..Default::default() };
++        st.members.insert("d".into(), Member { id: "d".into(), state: "leased".into(), lease: Some(Lease { reset: "apps".into(), apps_unknown: true, ..Default::default() }), ..Default::default() });
++        spawn_reset(&mut st, "d", "apps", "lease expired").unwrap();
++        let m = &st.members["d"];
++        assert!(m.state == "free" && m.dirty && m.worker.is_none() && m.lease.is_none(), "{m:?}");
 +    }
 +
 +    /// A command that takes its hold after the pool ended the lease, or while the member waits to be erased, runs
@@ -905,7 +1203,7 @@ index 78854f8..bb4e771 100644
 +        let _ = std::fs::remove_dir_all(&dev);
 +        assert!(leased.is_ok(), "{leased:?}");
 +        assert!(resetting.as_ref().is_err_and(|e| format!("{e:#}").contains("being reset")), "{resetting:?}");
-+        assert!(dirty.as_ref().is_err_and(|e| format!("{e:#}").contains("erased")), "{dirty:?}");
++        assert!(dirty.as_ref().is_err_and(|e| format!("{e:#}").contains("pool up")), "{dirty:?}");
 +    }
 +
 +    /// A take that lost its lease meanwhile (`down`, then another take) sets up no watch for the phone: nothing is
@@ -951,6 +1249,14 @@ index 78854f8..bb4e771 100644
 +        info.insert("CFBundleIdentifier".into(), "com.example.a".into());
 +        plist::Value::Dictionary(info).to_file_xml(app("C1", "A.app")).unwrap();
 +        assert_eq!(installed_apps(&d).unwrap(), ["com.example.a"]);
++        // a container that is a link is followed
++        let elsewhere = d.join("elsewhere");
++        std::fs::create_dir_all(elsewhere.join("L.app")).unwrap();
++        let mut info = plist::Dictionary::new();
++        info.insert("CFBundleIdentifier".into(), "com.example.l".into());
++        plist::Value::Dictionary(info).to_file_xml(elsewhere.join("L.app/Info.plist")).unwrap();
++        std::os::unix::fs::symlink(&elsewhere, d.join("data/Containers/Bundle/Application/C3")).unwrap();
++        assert_eq!(installed_apps(&d).unwrap(), ["com.example.a", "com.example.l"]);
 +        std::fs::write(app("C2", "B.app"), "<").unwrap();
 +        let r = installed_apps(&d);
 +        std::fs::remove_dir_all(&d).unwrap();
@@ -988,7 +1294,7 @@ index 78854f8..bb4e771 100644
      }
  
      /// Two takes in one process (an MCP server) are two: each changes only the lease it made, until it hands it on
-@@ -1655,4 +2013,36 @@ mod tests {
+@@ -1655,4 +2139,36 @@ mod tests {
          assert!(!is_take(&committed, &a) && !is_take(&committed, ""), "handed on: no take's any more");
          assert!(!is_take(&Member { state: "free".into(), ..m }, &a));
      }

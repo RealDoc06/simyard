@@ -24,11 +24,20 @@ reset holds the phone it resets. A phone in use (a command holds it, or a
 recording or a viewer wants its frames, on either screen) is neither
 frozen nor reset because its lease ran out, until that use ends; a
 recording holds the phone for the recorder's whole life (it inherits the
-hold of the call that started it). A
-phone that could be frozen and is not for over 5 minutes is told once in
+hold of the call that started it, and keeps it from the ffmpeg it starts).
+A phone that could be frozen and is not for over 5 minutes is told once in
 idle-watch.log, with the reason of the last skip, and again when that
 ends. The watcher (one per install) does not carry the environment of
 the boot that started it, A64_DEVICE included.
+
+Threat model: the callers are simyard's own processes (its takes one at a
+time, under simyard's take.lock; its actions for the lease's holder only)
+and x86Sim's own workers. Any of them can be killed at any instruction, a
+phone can fail to stop, the disk can fill, the host can lose power. Out
+of scope: a second raw x86Sim caller racing simyard, a caller that forges
+X86SIM_POOL_RESET, a process started inside a phone's namespace to look
+like Darling's holder, and what upstream already allows on a clean free
+member.
 
 Known limit: x86Sim's own MCP server drops the reply of a call cancelled
 after its take committed, so that lease stays until it runs out. Giving
@@ -42,7 +51,7 @@ lines in the dispatcher); simyard's takes do not go through that server.
  tools/launcher/core/src/bin/x86sim.rs         |    5 +
  tools/launcher/core/src/boot/container.rs     |    3 +
  tools/launcher/core/src/boot/mod.rs           |    6 +-
- tools/launcher/core/src/idle.rs               | 1103 +++++++++++++++++
+ tools/launcher/core/src/idle.rs               | 1141 +++++++++++++++++
  tools/launcher/core/src/instance.rs           |   38 +-
  tools/launcher/core/src/key.rs                |    7 +
  tools/launcher/core/src/lib.rs                |    2 +
@@ -52,7 +61,8 @@ lines in the dispatcher); simyard's takes do not go through that server.
  tools/launcher/core/src/ring.rs               |   16 +-
  tools/launcher/core/src/services/jetsam.rs    |   33 +-
  tools/launcher/core/src/services/prefetch.rs  |   82 +-
- 17 files changed, 1482 insertions(+), 32 deletions(-)
+ tools/launcher/core/src/simctl.rs             |    2 +
+ 18 files changed, 1522 insertions(+), 32 deletions(-)
  create mode 100644 tools/launcher/core/src/bin/ctl_parts/idle.rs
  create mode 100644 tools/launcher/core/src/idle.rs
 
@@ -246,10 +256,10 @@ index 025bf78..0cf2cef 100644
          }
 diff --git a/tools/launcher/core/src/idle.rs b/tools/launcher/core/src/idle.rs
 new file mode 100644
-index 0000000..dc4fe5d
+index 0000000..4d5df82
 --- /dev/null
 +++ b/tools/launcher/core/src/idle.rs
-@@ -0,0 +1,1103 @@
+@@ -0,0 +1,1141 @@
 +//! A phone nobody uses takes no CPU (X86SIM_IDLE_FREEZE; unset or 0: off).
 +//!
 +//! A running phone costs 10-50% of a core at its home screen (run loops, display links, daemons' timers) whether or
@@ -748,9 +758,11 @@ index 0000000..dc4fe5d
 +impl Hold {
 +    /// Shares this use with `cmd`'s process for its whole life (a recorder that outlives the call that started it):
 +    /// it inherits the lock, and the phone stays in use until both have ended. Keep the hold until `cmd` is spawned.
++    /// The child finds its number in X86SIM_HOLD_FD, and keeps it from its own children ([`keep_inherited_hold`]).
 +    pub fn share_with(&self, cmd: &mut Command) {
 +        use std::os::unix::process::CommandExt;
 +        let fd = self.0.as_raw_fd();
++        cmd.env("X86SIM_HOLD_FD", fd.to_string());
 +        // SAFETY: fcntl on an fd open in the child (inherited at fork), between fork and exec
 +        unsafe {
 +            cmd.pre_exec(move || {
@@ -761,6 +773,15 @@ index 0000000..dc4fe5d
 +                Ok(())
 +            });
 +        }
++    }
++}
++
++/// A process started with a shared hold ([`Hold::share_with`]: the recorder) keeps it to itself: close-on-exec again,
++/// so what it starts (ffmpeg) does not keep the phone in use after it ended. Call before starting anything.
++pub fn keep_inherited_hold() {
++    if let Some(fd) = std::env::var("X86SIM_HOLD_FD").ok().and_then(|v| v.parse::<i32>().ok()) {
++        // SAFETY: fcntl on a descriptor number; a wrong one fails harmlessly (EBADF)
++        unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) };
 +    }
 +}
 +
@@ -1187,6 +1208,15 @@ index 0000000..dc4fe5d
 +mod tests {
 +    use super::*;
 +
++    /// No longer in use, once a hold is let go: another test's child, between its fork and its exec, can share an
++    /// open lock of this process for a moment
++    fn let_go(inst: &Instance) -> bool {
++        (0..40).any(|_| !in_use(inst) || {
++            std::thread::sleep(Duration::from_millis(50));
++            false
++        })
++    }
++
 +    /// A recorder shares the hold of the call that started it: the phone stays in use for the recorder's whole life,
 +    /// not only while it stamps its frame ring
 +    #[test]
@@ -1201,13 +1231,31 @@ index 0000000..dc4fe5d
 +        cmd.arg("2");
 +        h.share_with(&mut cmd);
 +        let mut child = cmd.spawn().unwrap();
++        let env = std::fs::read(format!("/proc/{}/environ", child.id())).unwrap_or_default();
++        let named = env.split(|b| *b == 0).any(|v| v == format!("X86SIM_HOLD_FD={}", h.0.as_raw_fd()).as_bytes());
 +        drop(h);
 +        let during = in_use(&inst);
 +        child.wait().unwrap();
-+        let after = in_use(&inst);
++        let after = !let_go(&inst);
 +        std::fs::remove_dir_all(&dev).unwrap();
++        assert!(named, "the process is told which descriptor is the hold");
 +        assert!(during, "in use while the process that shares the hold lives");
 +        assert!(!after, "free once it ended");
++    }
++
++    /// The recorder keeps the hold it inherited from what it starts (ffmpeg): close-on-exec again
++    #[test]
++    fn an_inherited_hold_is_not_passed_on() {
++        let f = File::open("/proc/self/stat").unwrap();
++        let fd = f.as_raw_fd();
++        // SAFETY: fcntl on our own descriptor
++        let cloexec = || unsafe { libc::fcntl(fd, libc::F_GETFD) } & libc::FD_CLOEXEC != 0;
++        unsafe { libc::fcntl(fd, libc::F_SETFD, 0) };
++        assert!(!cloexec());
++        std::env::set_var("X86SIM_HOLD_FD", fd.to_string());
++        keep_inherited_hold();
++        std::env::remove_var("X86SIM_HOLD_FD");
++        assert!(cloexec());
 +    }
 +
 +    #[test]
@@ -1249,7 +1297,7 @@ index 0000000..dc4fe5d
 +        assert_eq!(unsafe { libc::flock(held.as_raw_fd(), libc::LOCK_SH) }, 0);
 +        assert!(in_use(&inst));
 +        drop(held);
-+        assert!(!in_use(&inst));
++        assert!(let_go(&inst));
 +        std::fs::remove_dir_all(&dir).unwrap();
 +    }
 +
@@ -1280,7 +1328,7 @@ index 0000000..dc4fe5d
 +        let booting = hold(&inst).unwrap();
 +        assert!(in_use(&inst));
 +        drop(booting);
-+        assert!(!in_use(&inst));
++        assert!(let_go(&inst));
 +        std::fs::remove_dir_all(&dir).unwrap();
 +    }
 +
@@ -2049,3 +2097,16 @@ index 9c98822..1ecc87b 100644
  /// `apply`: WILLNEED on the saved ranges; the bytes asked for (None: no readable hot file)
  pub fn apply(hot: &str) -> Option<u64> {
      let mut total = 0;
+diff --git a/tools/launcher/core/src/simctl.rs b/tools/launcher/core/src/simctl.rs
+index f5cf88b..60704bf 100644
+--- a/tools/launcher/core/src/simctl.rs
++++ b/tools/launcher/core/src/simctl.rs
+@@ -520,6 +520,8 @@ pub fn record(ring: &Path, out: &Path, o: &Record, stop: &dyn Fn() -> bool, say:
+         "hevc" => ("libx265", "hevc_nvenc"),
+         c => anyhow::bail!("x86sim io recordVideo: codec {c:?}: h264 or hevc"),
+     };
++    // (the phone stays in use while this recorder runs, not while an ffmpeg it started does)
++    crate::idle::keep_inherited_hold();
+     let mut r = crate::ring::Ring::new(ring);
+     let f = r.latest().context("x86sim io recordVideo: no frames (is the device booted?)")?;
+     let (w, h, stride) = (f.w, f.h, f.stride);

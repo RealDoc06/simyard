@@ -1,24 +1,29 @@
 #!/bin/bash
-# dirty-proof.sh down|exit|kill|crash|nowatch|spare OUTPUT_DIR: a release's reset does not finish (patches/0034). The last
-# holder installed Counter. The member must end dirty without anyone taking it, and be erased (its folder, Darling
-# prefix and state dir removed) and cloned again by `up` before anyone gets it: the next take gets a phone without
-# Counter, never the old one.
+# dirty-proof.sh down|exit|kill|crash|nowatch|spare|erasekill|clonekill|statefail OUTPUT_DIR: a release's reset does not
+# finish (patches/0034). The last holder installed Counter. The member must end dirty without anyone taking it, and
+# stay dirty until `up` has erased it (its folder, Darling prefix and state dir removed) and cloned it again completely:
+# the next take gets a phone without Counter, never the old one.
 #   down     `pool down --force` right after the release (down stops and marks it under the pool's lock)
 #   exit     the release runs in its own systemd unit that ends right after it (the worker dies with the unit)
 #   kill     the reset worker is killed (SIGKILL) while it uninstalls
 #   crash    the phone dies while the worker is about to uninstall (stopped there by X86SIM_IDLE_TEST_STOP); the
 #            worker goes on and must leave it dirty, not call it reset
 #   nowatch  as exit, with freezing off (X86SIM_IDLE_FREEZE=0: no watcher) and the pool's other phone held: x86Sim's
-#            own take, waiting a little, erases the dirty phone (and gets nothing: only `up` clones), then simyard's
-#            take still gets a phone (its `pool up` clones and boots the erased one)
+#            own take, though it waits, is refused at once ("needs pool up") and leaves the dirty phone as it is, then
+#            simyard's take still gets a phone (its `pool up` erases, clones and boots the dirty one)
 #   spare    as exit, with the pool's other phone free and clean: the next take gets that one at once and leaves the
 #            dirty one as it is (nothing erased for this take)
+#   erasekill  as exit with the other phone held, then a `pool up` killed while it erases, after the phone's folder is
+#            gone and before its prefix is (stopped there by X86SIM_IDLE_TEST_STOP): still dirty, then as nowatch
+#   clonekill  the same, `up` killed in its clone, right after the copy (the template's paths and identity still)
+#   statefail  the same, `up`'s last write of the pool's state (dirty off, once the clone is complete) fails: var/pool
+#            is made read-only right before it. Still dirty, and the next `up` erases that clone and clones again
 # After the dirty phone is made again (by the take's `pool up`, or by an `up` run here when the take got another phone):
 # a new data folder, Darling prefix and state dir, no Counter, not dirty, and when the take got it, its lease's apps at
 # take are the new clone's. Also told: the longest the pool's lock was held during the take. The phone simyard's take
 # gives (SIMYARD_HOME's default model and newest runtime). Run from a simyard checkout.
 # Output: OUTPUT_DIR/result.txt; exits 1 on a FAIL.
-case=${1:?Usage: dirty-proof.sh down|exit|kill|crash|nowatch|spare OUTPUT_DIR}
+case=${1:?Usage: dirty-proof.sh down|exit|kill|crash|nowatch|spare|erasekill|clonekill|statefail OUTPUT_DIR}
 O=$(realpath -m "${2:?}"); mkdir -p "$O"; : > "$O/result.txt"
 SIMYARD=$(pwd)
 APP=$SIMYARD/examples/Counter/xtool/Counter.app
@@ -62,7 +67,8 @@ p=$(bin/simyard take --json 2> "$O/take1.err" | jq -r .phone)
 [[ -n $p ]] || { say "FAIL no phone: $(tail -n 1 "$O/take1.err")"; exit 1; }
 ph=$p; P=${ph%-*}
 other=
-if [[ $case == nowatch || $case == spare ]]; then
+held_other() { [[ $case == nowatch || $case == spare || $case == *kill || $case == statefail ]]; }
+if held_other; then
     other=$(bin/simyard take --json 2> "$O/take-other.err" | jq -r .phone)
     [[ -n $other ]] && say "the pool's other phone held: $other" || { bad "the other phone: $(tail -n 1 "$O/take-other.err")"; }
 fi
@@ -80,7 +86,7 @@ down)
     bin/simyard release --phone "$p" > /dev/null; sleep 2; say "released: $(member)"
     x86 x86sim pool down --pool $P --force > "$O/down.log" 2>&1; say "pool down --force: $(member)"
     ;;
-exit | nowatch | spare)
+exit | nowatch | spare | erasekill | clonekill | statefail)
     systemd-run --user --wait --collect --unit=dirty-proof-release --setenv=PATH="$PATH" --setenv=HOME="$HOME" --setenv=SIMYARD_HOME="${SIMYARD_HOME:-}" \
         --setenv=X86SIM_IDLE_FREEZE="${X86SIM_IDLE_FREEZE:-free}" bash -c "cd $SIMYARD && bin/simyard release --phone $p > /dev/null; sleep 2" > /dev/null 2>&1
     say "the release's unit ended: $(member)"
@@ -111,12 +117,43 @@ x86 x86sim pool status --pool $P --json > /dev/null 2>&1
 dirty && ok "dirty, nobody took it: $(member)" || bad "not dirty: $(member)"
 say "Counter on the dirty phone: $(counter)"
 if [[ $case == nowatch ]]; then
-    # x86Sim's own take, waiting: it finds no other phone, so it erases the dirty one (only `up` clones)
-    x86 x86sim pool take --pool $P --holder simyard:dirty-proof --wait 5 --json > "$O/take-raw.out" 2> "$O/take-raw.err"
-    say "x86Sim's own take (wait 5 s): $(tail -n 1 "$O/take-raw.err")"
-    [[ $(dirs) == "-|-|-" ]] && ok "it erased $ph: no data folder, Darling prefix or state dir left" || bad "left after the take's erase: $(dirs)"
-    ! dirty && ok "no longer dirty, a missing member: $(member)" || bad "still dirty after the take: $(member)"
+    # x86Sim's own take, waiting: only `up` makes a phone of a dirty member, so it is refused at once
+    a=$(date +%s)
+    x86 x86sim pool take --pool $P --holder simyard:dirty-proof --wait 60 --json > "$O/take-raw.out" 2> "$O/take-raw.err"
+    say "x86Sim's own take (wait 60 s), after $(($(date +%s) - a)) s: $(tail -n 1 "$O/take-raw.err")"
+    grep -q "needs pool up" "$O/take-raw.err" && (( $(date +%s) - a < 30 )) && ok "refused at once: needs pool up" || bad "not refused at once with needs pool up"
+    [[ $(dirs) == "$dirs0" ]] && dirty && ok "the dirty $ph is as it was (same folders, dirty)" || bad "the take touched $ph: $(dirs) $(member)"
 fi
+# the x86sim process of a `pool up` stopped at a test step (state T)
+stopped_up() { for u in $(pgrep -f "x86sim pool up .*--pool $P"); do [[ $(awk '{ print $3 }' "/proc/$u/stat" 2> /dev/null) == T ]] && echo "$u"; done | head -n 1; }
+# `pool up` with X86SIM_IDLE_TEST_STOP=$1, until it stops there (up to $2 s); its pid in $u
+up_to() {
+    X86SIM_IDLE_TEST_STOP=$1 x86 x86sim pool up "${ph##*-}" --pool $P > "$O/up-$1.log" 2>&1 &
+    upjob=$!
+    for _ in $(seq "$2"); do u=$(stopped_up); [[ -n $u ]] && break; sleep 1; done
+    [[ -n $u ]] || { bad "pool up did not reach $1: $(tail -n 1 "$O/up-$1.log")"; exit 1; }
+}
+case $case in
+erasekill)
+    up_to erase-folder-gone 600
+    [[ ! -e $V/device-a64-$ph && -e $cache/a64prefix-$ph ]] && ok "pool up stopped in its erase: the folder gone, the prefix there" || bad "not between folder and prefix: $(dirs)"
+    kill -KILL "$u"; wait $upjob
+    dirty && ok "killed there: still dirty, $(dirs)" || bad "killed there: not dirty: $(member)"
+    ;;
+clonekill)
+    up_to clone-copied 900
+    kill -KILL "$u"; wait $upjob
+    [[ -e $V/device-a64-$ph ]] && dirty && ok "killed after the copy: a half-made folder, still dirty" || bad "after the kill in the clone: $(dirs) $(member)"
+    ;;
+statefail)
+    up_to made-again 900
+    dmid=$(dirs)
+    chmod a-w "$V/pool"
+    kill -CONT "$u"; wait $upjob; rc=$?
+    chmod u+w "$V/pool"
+    (( rc != 0 )) && dirty && ok "its last state write failed (rc $rc): still dirty with the new clone ($dmid)" || bad "after the failed write: rc $rc, $(member)"
+    ;;
+esac
 a=$(date +%s)
 bin/simyard take --json > "$O/take2.out" 2> "$O/take2.err" &
 tk=$!
@@ -143,6 +180,10 @@ else
     [[ $p1 != "$p0" || $p0 == - ]] && ok "a new Darling prefix ($p0 -> $p1)" || bad "the same Darling prefix: $p0"
     [[ $s1 != "$s0" || $s0 == - ]] && ok "a new state dir ($s0 -> $s1)" || bad "the same state dir: $s0"
     ! dirty && ok "no longer dirty: $(member)" || bad "still dirty: $(member)"
+    if [[ $case == statefail ]]; then
+        IFS='|' read -r dm pm sm <<< "$dmid"
+        [[ $d1 != "$dm" && $p1 != "$pm" ]] && ok "the clone whose write failed was erased and made again" || bad "the clone whose write failed was kept: $dmid -> $now"
+    fi
     if [[ $q == "$ph" ]]; then
         apps=$(jq -c --arg i "device-a64-$ph" '.members[$i].lease.apps_at_take' "$V/pool/$P.json")
         grep -q dev.simyard.Counter <<< "$apps" && bad "its lease's apps at take name Counter (of the old phone): $apps" || ok "its lease's apps at take are the new clone's: $apps"

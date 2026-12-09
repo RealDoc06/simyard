@@ -8,6 +8,11 @@ first") for as long as the runtime stayed mounted. It is told apart by its
 command line and the namespace marker Darling's own script writes for it,
 not by the pid file: two first boots at once both start one, and the one
 whose pid was overwritten lives on all the same.
+
+Known limit: the marker names the namespace, not the holder, so another
+`sleep 2147483647` started inside that namespace with the phone's
+A64_DEVICE is taken for the holder too (out of scope: nothing of simyard
+or x86Sim starts one).
 ---
  tools/launcher/core/src/devlife.rs | 52 +++++++++++++++++++++++++++++-
  1 file changed, 51 insertions(+), 1 deletion(-)
