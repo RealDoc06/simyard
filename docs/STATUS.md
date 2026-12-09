@@ -299,6 +299,14 @@ Doc's instruction on 2026-12-04: finish everything still open.
       watcher froze phones mid-boot (fixed on the v0.12.0 branch only). Five screen reads at once
       were slower on main (9.2 s against 1.9 s), cause open. Next: the same pass on v0.12.0 with the
       reworked series, which is the real "after".
+      Read from the data afterwards: the 16 minutes are the watcher's own rules on a saturated host
+      (five resets at once at load 48 to 74, a reset that restarts a phone slow to answer, then the
+      300 s busy stretch and the health check), not the frozen-boot bug. Which rule held two of the
+      phones cannot be told, because the watcher logs no reason for a skip; the rework adds that
+      line. The slow parallel reads: host load 29 to 42 against 6 to 19 and 4.0 GiB free against
+      6.6; only one phone had just been thawed. The 1200 s is simyard's take deadline, sized for one
+      boot on a quiet host; the fifth phone needed about 34 minutes there. Pass three records resets,
+      freezes and page faults so these can be told apart.
       Upstream behaviour Sol noted on the way (for the upstream list, not fixed by us): a host-limit
       stop can race a take, a parked handoff ends a lease without checking the device hold,
       `down --delete` drops the pool lock before deleting, the surviving GPU helper makes a stopped
