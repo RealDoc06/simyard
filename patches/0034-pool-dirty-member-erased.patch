@@ -21,7 +21,9 @@ exact paths computed from its name and its watch's (its folder, its own
 Darling prefix and work folder, state dir, screen ring, boot log, the
 recorder's note, LaunchAngels and pairs, each removed on its own, with no
 lookup by name and whether or not its sim.env still loads; stopped first,
-refused while paired with any other device); then cloned and given its
+refused while paired with any other device; overlayfs's work folder, empty
+between mounts, is left with a warning when Darling cannot remove it
+unprivileged, as device delete leaves it); then cloned and given its
 watch; and only then no longer dirty. A kill, a full disk or a power cut
 anywhere in between leaves it dirty, and the next `up` starts again. A
 watch folder its member does not name yet is a clone cut off, erased and
@@ -63,8 +65,8 @@ re-clone in place and keep the prefix and state dir.
  tools/launcher/core/src/devdelete.rs |   2 +-
  tools/launcher/core/src/idle.rs      |  33 +-
  tools/launcher/core/src/instance.rs  |   2 +
- tools/launcher/core/src/pool.rs      | 802 ++++++++++++++++++++++-----
- 4 files changed, 692 insertions(+), 147 deletions(-)
+ tools/launcher/core/src/pool.rs      | 807 ++++++++++++++++++++++-----
+ 4 files changed, 697 insertions(+), 147 deletions(-)
 
 diff --git a/tools/launcher/core/src/devdelete.rs b/tools/launcher/core/src/devdelete.rs
 index 6df874f..12eae0b 100644
@@ -156,7 +158,7 @@ index 879e0f3..690a966 100644
          .env("X86SIM_METAL", &s.metal)
          .env("A64_JOBS", &s.jobs)
 diff --git a/tools/launcher/core/src/pool.rs b/tools/launcher/core/src/pool.rs
-index 78854f8..f596fc8 100644
+index 78854f8..be622d8 100644
 --- a/tools/launcher/core/src/pool.rs
 +++ b/tools/launcher/core/src/pool.rs
 @@ -82,6 +82,10 @@ pub struct Lease {
@@ -516,7 +518,7 @@ index 78854f8..f596fc8 100644
      let data = dst.join("data");
      for x in ["var/log", "var/run", "tmp"] {
          let _ = std::fs::remove_dir_all(data.join(x));
-@@ -678,6 +779,79 @@ fn wait_gone(dev: &Path, secs: u64) -> Result<()> {
+@@ -678,6 +779,84 @@ fn wait_gone(dev: &Path, secs: u64) -> Result<()> {
      bail!("{}: {} process(es) still run after its stop", dev.display(), crate::devlife::data_procs(dev))
  }
  
@@ -540,11 +542,16 @@ index 78854f8..f596fc8 100644
 +    ]
 +}
 +
-+/// Removes one path of [`erase_paths`], if it is there (the prefix's work folder holds root's files: crate::devdelete)
++/// Removes one path of [`erase_paths`], if it is there. The prefix's work folder is overlayfs's, with a folder of
++/// root's in it, empty between mounts (nothing of the holder) and emptied by the next mount: one this Darling cannot
++/// remove without privileges is left, as `x86sim device delete` leaves it (crate::devdelete).
 +fn remove(p: PathBuf) -> Result<()> {
 +    let Ok(meta) = p.symlink_metadata() else { return Ok(()) };
 +    if meta.is_dir() && p.extension().is_some_and(|x| x == "workdir") {
-+        return crate::devdelete::remove_workdir(&p, false);
++        if let Err(e) = crate::devdelete::remove_workdir(&p, false) {
++            tracing::warn!(component = "pool", "{e:#}");
++        }
++        return Ok(());
 +    }
 +    if meta.is_dir() { std::fs::remove_dir_all(&p) } else { std::fs::remove_file(&p) }.with_context(|| format!("removing {}", p.display()))
 +}
@@ -596,7 +603,7 @@ index 78854f8..f596fc8 100644
  /// Boots the pool's template once to its home screen and stops it: clones start from a phone that booted
  pub fn prepare_template(tpl: &Instance, log: &mut dyn FnMut(&str)) -> Result<()> {
      if instance::home_marker(&tpl.dir).exists() {
-@@ -781,17 +955,52 @@ pub fn up(pool: &str, n: usize, o: &UpOpts, log: &mut dyn FnMut(&str)) -> Result
+@@ -781,17 +960,52 @@ pub fn up(pool: &str, n: usize, o: &UpOpts, log: &mut dyn FnMut(&str)) -> Result
      for i in 1..=n {
          let name = format!("{pool}-{i}");
          let id = format!("device-a64-{name}");
@@ -659,7 +666,7 @@ index 78854f8..f596fc8 100644
          }
      }
      // boot those that are off, one at a time, within memory
-@@ -805,6 +1014,11 @@ pub fn up(pool: &str, n: usize, o: &UpOpts, log: &mut dyn FnMut(&str)) -> Result
+@@ -805,6 +1019,11 @@ pub fn up(pool: &str, n: usize, o: &UpOpts, log: &mut dyn FnMut(&str)) -> Result
      let mut up = vec![];
      for i in 1..=n {
          let id = format!("device-a64-{pool}-{i}");
@@ -671,7 +678,7 @@ index 78854f8..f596fc8 100644
          let lv = live();
          if lv.get(&id).is_some_and(|s| s.state != "off") {
              let watch = with_state(pool, |st| Ok(st.members.get(&id).and_then(|m| m.watch.clone())))?;
-@@ -932,9 +1146,11 @@ pub struct Taken {
+@@ -932,9 +1151,11 @@ pub struct Taken {
  /// booted too (a free phone without one gets one, made and booted while it is held). A take waits in the pool's
  /// queue (crate::queue): free phones go to those ahead first. The first in line with none free is given a parked
  /// one (reset, then handed over) or, when it waits, has a member that is off booted for it (through the host's own
@@ -686,7 +693,7 @@ index 78854f8..f596fc8 100644
  pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
      let reset = if o.reset.is_empty() { "apps".to_string() } else { o.reset.clone() };
      anyhow::ensure!(RESETS.contains(&reset.as_str()), "reset: one of {}", RESETS.join(", "));
-@@ -963,6 +1179,8 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
+@@ -963,6 +1184,8 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
          }
          crate::idle::test_stop("take-held");
          with_state(pool, |st| {
@@ -695,7 +702,7 @@ index 78854f8..f596fc8 100644
              for (_, boot, i) in &held {
                  anyhow::ensure!(crate::idle::up(i), "{} was stopped during the take", i.name);
                  anyhow::ensure!(crate::idle::boot(i) == Some(*boot), "{} was restarted during the take", i.name);
-@@ -970,6 +1188,7 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
+@@ -970,6 +1193,7 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
              let m = st.members.get_mut(&t.id).filter(|m| mine(m)).context("the phone was taken away during the take")?;
              let l = m.lease.as_mut().context("no lease")?;
              (l.holder_pid, l.holder_start) = (o.holder_pid, holder_start);
@@ -703,7 +710,7 @@ index 78854f8..f596fc8 100644
              l.expires = now() + ttl;
              if l.held {
                  queue::renew(&t.path, ttl)?;
-@@ -998,6 +1217,8 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
+@@ -998,6 +1222,8 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
      let t0 = Instant::now();
      let mut until = o.wait_s as f64;
      loop {
@@ -712,7 +719,7 @@ index 78854f8..f596fc8 100644
          let lv: BTreeMap<String, instance::Summary> = live().into_iter().filter(|(id, _)| !tried.contains(id)).collect();
          // a phone made ready here while it is held: its watch (re)made, or booted because it was off
          let mut setup: Option<String> = None;
-@@ -1006,20 +1227,25 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
+@@ -1006,20 +1232,25 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
          // (one that is off: it is its taker's in the queue only once it is up, so its boot waits for a device slot as
          // any other does)
          let mut boots = false;
@@ -742,7 +749,7 @@ index 78854f8..f596fc8 100644
                  None
              } else if o.paired_watch {
                  st.members.values().filter(free).find(|m| watch_ready(m)).map(|m| m.id.clone())
-@@ -1043,13 +1269,11 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
+@@ -1043,13 +1274,11 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
                      let holds = queue::with(|q| q.holds.clone())?;
                      let t = crate::limits::now();
                      let parked = |m: &&Member| m.state == "leased" && m.lease.as_ref().is_some_and(|l| l.held) && ready(lv.get(&m.id)) && holds.get(&hold_key(&m.id)).is_some_and(|h| h.yields(t));
@@ -759,7 +766,7 @@ index 78854f8..f596fc8 100644
                          return Ok(None);
                      }
                      match st.members.values().find(off).filter(|_| o.wait_s > 0).map(|m| m.id.clone()) {
-@@ -1057,13 +1281,21 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
+@@ -1057,13 +1286,21 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
                              boots = true;
                              (id, true)
                          }
@@ -782,7 +789,7 @@ index 78854f8..f596fc8 100644
              let l = Lease {
                  holder: who.holder.clone(),
                  holder_pid: Some(me.0),
-@@ -1071,10 +1303,12 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
+@@ -1071,10 +1308,12 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
                  taken: now(),
                  expires: now() + ttl,
                  reset: reset.clone(),
@@ -797,7 +804,7 @@ index 78854f8..f596fc8 100644
              };
              if boots {
                  queue::release(&dev, None)?;
-@@ -1105,33 +1339,42 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
+@@ -1105,33 +1344,42 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
              }))
          })?;
          anyhow::ensure!(!cancelled, "taken out of the queue of pool {pool}");
@@ -847,7 +854,7 @@ index 78854f8..f596fc8 100644
                          Ok(())
                      })?;
                      if let Some(wi) = wi {
-@@ -1150,7 +1393,7 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
+@@ -1150,7 +1398,7 @@ pub fn take(pool: &str, o: &TakeOpts) -> Result<Taken> {
                  }
                  Err(e) => {
                      with_state(pool, |st| {
@@ -856,7 +863,7 @@ index 78854f8..f596fc8 100644
                              m.free(format!("making it ready for its taker failed: {e:#}"));
                          }
                          Ok(())
-@@ -1239,8 +1482,12 @@ pub fn renew(pool: &str, phone: &str, ttl_s: u64) -> Result<u64> {
+@@ -1239,8 +1487,12 @@ pub fn renew(pool: &str, phone: &str, ttl_s: u64) -> Result<u64> {
  }
  
  /// The reset worker (`x86sim pool _reset`): runs detached, then the member is free again (reap sees the worker gone).
@@ -870,7 +877,7 @@ index 78854f8..f596fc8 100644
      opt_in_ksm();
      let inst = instance::find(id).context("device vanished")?;
      let watch = with_state(pool, |st| Ok(st.members.get(id).and_then(|m| m.watch.clone())))?.and_then(|w| instance::find(&w));
-@@ -1264,22 +1511,42 @@ pub fn reset_worker(pool: &str, id: &str, mode: &str, apps_at_take: &[String], w
+@@ -1264,22 +1516,42 @@ pub fn reset_worker(pool: &str, id: &str, mode: &str, apps_at_take: &[String], w
          let me = std::process::id() as i64;
          queue::hold(&inst.dir, Hold { pool: pool.into(), ttl: 0.0, expires: 0.0, ..Hold::new(Who::pool(pool, Some(me)), 0) })?;
      }
@@ -916,7 +923,7 @@ index 78854f8..f596fc8 100644
          crate::hid::Hid::new(&d.sock).press_for("home", 100);
      };
      match mode {
-@@ -1301,10 +1568,9 @@ pub fn reset_worker(pool: &str, id: &str, mode: &str, apps_at_take: &[String], w
+@@ -1301,10 +1573,9 @@ pub fn reset_worker(pool: &str, id: &str, mode: &str, apps_at_take: &[String], w
                  say("off: apps left; booting instead");
                  bring_up(id, watch.as_ref().map(|w| w.id.as_str()))?;
              }
@@ -930,7 +937,7 @@ index 78854f8..f596fc8 100644
                  uninstall_new(w, watch_apps_at_take);
              }
              say("home");
-@@ -1345,7 +1611,41 @@ pub fn reset_worker(pool: &str, id: &str, mode: &str, apps_at_take: &[String], w
+@@ -1345,7 +1616,41 @@ pub fn reset_worker(pool: &str, id: &str, mode: &str, apps_at_take: &[String], w
          }
          _ => {}
      }
@@ -973,7 +980,7 @@ index 78854f8..f596fc8 100644
  }
  
  // ---- status / down ----
-@@ -1404,18 +1704,6 @@ pub struct PoolStatus {
+@@ -1404,18 +1709,6 @@ pub struct PoolStatus {
      /// device limit)
      pub room_for: usize,
      /// the host limits and their use (crate::limits::status)
@@ -992,7 +999,7 @@ index 78854f8..f596fc8 100644
      #[serde(skip_serializing_if = "Option::is_none")]
      pub limits: Option<crate::limits::Status>,
      pub ksm: Ksm,
-@@ -1442,7 +1730,8 @@ pub fn status(pool: &str) -> Result<PoolStatus> {
+@@ -1442,7 +1735,8 @@ pub fn status(pool: &str) -> Result<PoolStatus> {
                  phone: s.map(|s| s.name.clone()).unwrap_or_else(|| m.id.clone()),
                  id: m.id.clone(),
                  state: m.state.clone(),
@@ -1002,7 +1009,7 @@ index 78854f8..f596fc8 100644
                  hung: s.is_some_and(|s| s.hung),
                  phase: s.map(|s| s.state.clone()).unwrap_or_else(|| "missing".into()),
                  memory_mb: s.map(|s| s.memory_mb).unwrap_or(0.0),
-@@ -1503,31 +1792,50 @@ pub fn pools() -> Vec<String> {
+@@ -1503,31 +1797,50 @@ pub fn pools() -> Vec<String> {
      v
  }
  
@@ -1073,7 +1080,7 @@ index 78854f8..f596fc8 100644
      if delete {
          let mut ids: Vec<String> = st.members.keys().cloned().collect();
          ids.extend(st.members.values().filter_map(|m| m.watch.clone()));
-@@ -1568,16 +1876,6 @@ pub fn down(pool: &str, delete: bool, force: bool, log: &mut dyn FnMut(&str)) ->
+@@ -1568,16 +1881,6 @@ pub fn down(pool: &str, delete: bool, force: bool, log: &mut dyn FnMut(&str)) ->
                  let _ = std::fs::remove_file(e.path());
              }
          }
@@ -1090,7 +1097,7 @@ index 78854f8..f596fc8 100644
      }
      Ok(())
  }
-@@ -1634,12 +1932,198 @@ mod tests {
+@@ -1634,12 +1937,198 @@ mod tests {
          let _ = std::fs::remove_file(&p);
      }
  
@@ -1294,7 +1301,7 @@ index 78854f8..f596fc8 100644
      }
  
      /// Two takes in one process (an MCP server) are two: each changes only the lease it made, until it hands it on
-@@ -1655,4 +2139,36 @@ mod tests {
+@@ -1655,4 +2144,36 @@ mod tests {
          assert!(!is_take(&committed, &a) && !is_take(&committed, ""), "handed on: no take's any more");
          assert!(!is_take(&Member { state: "free".into(), ..m }, &a));
      }
