@@ -317,6 +317,16 @@ Doc's instruction on 2026-12-04: finish everything still open.
       v0.10.2); the table is being written. The erase rework is written (local e5f8ecf): clippy and
       unit tests ran on the lab, the 15 live cases run now, push and the third GPT Sol check follow.
       Both agents' waiters had died with a failed orchestrator turn (devbox disk full); woken by hand.
+    - **Pass three of the five-phone measurement is in (v0.12.0 with the branch series, lab, one pass;
+      third column in BENCHMARKS on the branch, e4c0db4).** All five phones reached Home. CPU at rest,
+      host seconds per minute, stock / main / v0.12.0: five held 557 / 469 / 106, five released
+      520 / 484 / 3.6, one held and four released 402 / 235 / 22. All five frozen 37 to 48 s after a
+      release. Memory left with five phones 6.6 / 4.0 / 9.5 GiB; the first phone costs more (4.0
+      against 2.65 GiB), each extra one less. Five screen reads at once 1.9 / 9.2 / 1.1 s. Disk per
+      phone unchanged (about 1.65 GB after an hour). Not better: booting five from an empty pool took
+      5674 s, and a stopped pool still refuses the fourth phone by load. Found on the way: simyard's
+      check after `pool up` can miss x86Sim's load refusal and then shows the raw "no free phone"
+      error; to fix in `src/pool.ts`.
     - **devbox disk at 4.0 GB free, 2026-12-08 21:00 (floor: 8 GB).** Again not simyard: its data is
       unchanged at 37 GB. The 8 GB went to other projects since noon (an Android emulator image, two
       other repos' build output, 3 GB in `/var/tmp`). Nothing of ours writes to devbox until Doc
