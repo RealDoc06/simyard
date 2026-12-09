@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import {
+	afterFailedTake,
 	bootingAfterUp,
 	poolName,
 	readPoolLeases,
@@ -208,6 +209,59 @@ test("a take that `pool up` could not boot for says the limit `up` named, not th
 		),
 	).toMatch(/^5000 MB available, one more needs/);
 	expect(stoppedAt("pool: se841c81-2: at its home screen\n")).toBeUndefined();
+});
+
+test("a take whose wait for a reset ran out boots the phone `up` must make, once", () => {
+	const pool = (
+		free: number,
+		members: {
+			phone: string;
+			state: string;
+			ready: boolean;
+			dirty?: boolean;
+		}[],
+	) => ({ free, room_for: 3, cost_mb: 3398, mem_available_mb: 12000, members });
+	// The take saw its only phone being reset, so it skipped `up` and waited on the reset...
+	const first = pool(0, [
+		{ phone: "se841c81-1", state: "resetting", ready: false },
+	]);
+	expect(upTo(first.members)).toBe(2);
+	// ...whose worker died: x86Sim erased the phone (missing: free, not ready) and the wait ran out.
+	const erased = pool(0, [
+		{ phone: "se841c81-1", state: "free", ready: false },
+	]);
+	expect(afterFailedTake(erased)).toEqual({ up: 1 });
+	// Dirty and still watched by a viewer: `up` would skip it, so the new clone is aimed at instead.
+	const watched = pool(0, [
+		{ phone: "se841c81-1", state: "free", ready: false, dirty: true },
+		{ phone: "se841c81-2", state: "leased", ready: true },
+	]);
+	expect(afterFailedTake(watched)).toEqual({ up: 3 });
+	// A stopped phone next to the dirty one is booted rather than a new clone.
+	expect(
+		afterFailedTake(
+			pool(0, [
+				{ phone: "se841c81-1", state: "free", ready: false, dirty: true },
+				{ phone: "se841c81-2", state: "free", ready: false },
+				{ phone: "se841c81-3", state: "leased", ready: true },
+			]),
+		),
+	).toEqual({ up: 2 });
+	// A phone free meanwhile: take again, no `up`.
+	expect(
+		afterFailedTake(
+			pool(1, [{ phone: "se841c81-1", state: "free", ready: true }]),
+		),
+	).toEqual({});
+	// Every phone held or still being reset: nothing to boot, the take fails with its own error.
+	expect(
+		afterFailedTake(
+			pool(0, [
+				{ phone: "se841c81-1", state: "leased", ready: true },
+				{ phone: "se841c81-2", state: "resetting", ready: false },
+			]),
+		),
+	).toBeUndefined();
 });
 
 test("a take waits on a phone `pool up` gave up on at its Home deadline, and on nothing else", () => {

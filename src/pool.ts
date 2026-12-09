@@ -31,8 +31,15 @@ const Status = z.object({
 	cost_mb: z.number(),
 	mem_available_mb: z.number(),
 	// `ready`: booted, at its home screen and answering. A free phone that is not ready is off or still booting.
+	// `dirty` (0034): its last reset did not finish; `up` erases and clones it again, unless someone still uses it
+	// (a viewer). An erased one is a missing member: free and not ready, as a stopped one is.
 	members: z.array(
-		z.object({ phone: z.string(), state: z.string(), ready: z.boolean() }),
+		z.object({
+			phone: z.string(),
+			state: z.string(),
+			ready: z.boolean(),
+			dirty: z.boolean().optional(),
+		}),
 	),
 	// x86Sim's host limits (running devices, free memory, load): whether a boot would be let through now
 	limits: z
@@ -300,10 +307,12 @@ export async function take(options: Options) {
 // How many of the pool's phones `pool up` has to cover for a take to find one free phone booted, and no more.
 // `up N` boots every stopped phone among `<pool>-1` to `<pool>-N`, one after the other, and waits for each, so
 // asking for the whole pool makes a take from a stopped pool of three wait for three boots. This is the lowest
-// number among the free phones that are not ready, or one past the last phone (a new clone) when none is free.
+// number among the free phones that are not ready (stopped, or missing after an erase), or one past the last phone
+// (a new clone) when none is. A dirty one is not aimed at: `up` skips it while someone uses it, and covering it
+// with the new clone still lets `up` erase and clone it when nobody does.
 export function upTo(members: z.infer<typeof Status>["members"]) {
 	const waiting = members
-		.filter((m) => m.state === "free" && !m.ready)
+		.filter((m) => m.state === "free" && !m.ready && !m.dirty)
 		.map((m) => Number(m.phone.slice(m.phone.lastIndexOf("-") + 1)));
 	return waiting.length ? Math.min(...waiting) : members.length + 1;
 }
@@ -311,6 +320,18 @@ export function upTo(members: z.infer<typeof Status>["members"]) {
 // A phone being reset (a lease that just ended) is free soon: a take waits for it instead of booting or refusing.
 const resetting = (state: z.infer<typeof Status>) =>
 	state.members.some((m) => m.state === "resetting");
+
+// What a take does once its `x86sim pool take` failed or its wait ran out, from the pool's status read then; at
+// most once, within the take's first deadline. A take that first saw a phone being reset skipped `up`; if that
+// reset's worker died, x86Sim erased the phone, and only `up` makes it again. A free phone now: take again. A
+// member `up` must boot (stopped, missing or dirty; upTo picks the slot): `up` that many, then take again.
+// Otherwise undefined: the take fails with its own error.
+export function afterFailedTake(state: z.infer<typeof Status>) {
+	if (state.free) return {};
+	if (state.members.some((m) => m.state === "free" && !m.ready))
+		return { up: upTo(state.members) };
+	return undefined;
+}
 
 // The limit `pool up` stopped at, from what it said on stderr ("pool: stopping at 0 of 4 devices: host limit
 // reached: load 33.8, ..."; or the memory it keeps free), else undefined. `up` exits 0 when it stops there.
@@ -382,18 +403,13 @@ async function acquire(options: Options, deadline: number) {
 	await mountRuntime(rt.version, rt.build);
 	const id = poolName(model, rt.build);
 	checkPoolPath(id);
-	let state = await status(id);
-	if (!state.free && !resetting(state)) {
-		const leased = state.members.filter((m) => m.state === "leased").length;
-		// x86Sim creates the new clone before its boot-time memory check. Use
-		// its reported room before growing the pool or preparing a template.
-		if (!state.room_for && leased === state.members.length)
-			throw refused(model, state);
+	// `up` to `n` phones (upTo), then the pool as it is after it, or why no phone can boot.
+	const boot = async (n: number) => {
 		if (!leanHome) await configureTemplate(id, model, rt.build);
 		const up = await poolOutput(
 			id,
 			"up",
-			String(upTo(state.members)),
+			String(n),
 			"--model",
 			model,
 			"--os",
@@ -403,34 +419,50 @@ async function acquire(options: Options, deadline: number) {
 			if (!booting) throw error;
 			await waitReady(id, booting, deadline);
 		});
-		state = await status(id);
+		const after = await status(id);
 		const no = refusedAfterUp(
 			model,
-			state,
+			after,
 			up ? stoppedAt(up.stderr) : undefined,
 		);
 		if (no) throw no;
+		return after;
+	};
+	const takeNow = (state: z.infer<typeof Status>) =>
+		pool(
+			id,
+			"take",
+			"--holder",
+			phone ? `simyard:${phone}` : "simyard:",
+			"--wait",
+			// A released phone that is being reset is waited for, within what the lock left of the deadline.
+			resetting(state)
+				? String(
+						Math.min(
+							resetWait,
+							Math.max(0, Math.round((deadline - Date.now()) / 1000)),
+						),
+					)
+				: "0",
+		);
+	const state = await status(id);
+	let ready = state;
+	if (!state.free && !resetting(state)) {
+		const leased = state.members.filter((m) => m.state === "leased").length;
+		// x86Sim creates the new clone before its boot-time memory check. Use
+		// its reported room before growing the pool or preparing a template.
+		if (!state.room_for && leased === state.members.length)
+			throw refused(model, state);
+		ready = await boot(upTo(state.members));
 	}
-	const taken = Taken.parse(
-		JSON.parse(
-			await pool(
-				id,
-				"take",
-				"--holder",
-				phone ? `simyard:${phone}` : "simyard:",
-				"--wait",
-				// A released phone that is being reset is waited for, within what the lock left of the deadline.
-				resetting(state)
-					? String(
-							Math.min(
-								resetWait,
-								Math.max(0, Math.round((deadline - Date.now()) / 1000)),
-							),
-						)
-					: "0",
-			),
-		),
-	);
+	const out = await takeNow(ready).catch(async (error: unknown) => {
+		if (Date.now() >= deadline) throw error;
+		const now = await status(id);
+		const next = afterFailedTake(now);
+		if (!next) throw error;
+		return takeNow(next.up === undefined ? now : await boot(next.up));
+	});
+	const taken = Taken.parse(JSON.parse(out));
 	try {
 		await finishRecording(taken.phone);
 		return taken;
