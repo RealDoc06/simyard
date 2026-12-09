@@ -8,17 +8,17 @@ my own VM 122 again (it does not start on boot). Nothing pushed was lost; phones
 running were. The Musicah emulator did not come back after the restart, so devbox has memory for a phone
 again and the PR #21 proofs run there (the lab stays the fallback).
 
-**devbox disk: 0.8 to 3.5 GB free at 12:40 on 2026-12-09 (floor: 8 GB), 10 of 12 GB swap used.** Mostly
+**devbox disk: 51 GB free again at about 13:30 on 2026-12-09 (not freed by me), so devbox work can resume.
+Before that:** 0.8 to 3.5 GB free at 12:40 (floor: 8 GB), 10 of 12 GB swap used. Mostly
 other projects. simyard's share grew from 37 to 43 GB without us: agents of your other projects (OpenSpot,
 Musicah) take simyard phones here through the MCP server, and each pool costs about 3 GB on this disk (no
 copy-on-write on ext4). One iOS 27.3 phone taken at 07:19 has run since with a lease that ended at 07:49; I
 left it alone. iOS 27.2's pool was touched today too, so deleting 27.2's translated code (5.4 GB) would slow
-someone's next 27.2 boot by about 12 minutes. Nothing of ours builds or boots on devbox until there is room.
-Your call: free space, or tell me to drop the 27.2 translated code and stop the phone nobody holds.
+someone's next 27.2 boot by about 12 minutes. With room back I delete nothing. Still open: may I stop a phone whose lease ended when nobody holds it?
 
-**Two decisions asked on 2026-12-09, no answer yet.** (1) The disk, above. (2) Merge the v0.12.0 bump once
+**One decision asked on 2026-12-09, no answer yet.** Merge the v0.12.0 bump once
 the simplified idle patches compile and pass the live cases, with the remaining review findings tracked as
-issues, instead of waiting for a clean third review. I recommend both; without (2) expect one more day.
+issues, instead of waiting for a clean third review. I recommend it; without it expect one more day.
 
 **Shared machine incident, 2026-12-04 23:42 to 2026-12-05 00:50.** Seven other T3 Code threads ("PQ ...", your
 other projects) ran Rust builds on devbox: about 20 GB in 30 minutes, free space from 21 GB to 0.16 GB, all
@@ -327,6 +327,12 @@ Doc's instruction on 2026-12-04: finish everything still open.
       5674 s, and a stopped pool still refuses the fourth phone by load. Found on the way: simyard's
       check after `pool up` can miss x86Sim's load refusal and then shows the raw "no free phone"
       error; to fix in `src/pool.ts`.
+    - **Erase rework pushed (1468ba5) and run live on the lab: 15 of 15 cases pass**, two of them on
+      a second run (`stale-boot`: the script raced its own setup; `lease-record`: the first recording
+      start after a take took 12.0 s against simyard's 10 s limit, later ones 1.3 to 1.8 s; limit
+      going to 30 s). Erasing a dirty phone took 17 s and held the pool lock 0.5 s at most (the
+      re-make held it 218 to 487 s). Unit tests 27 of 27. Third GPT Sol check started. The speed
+      agent rebases the branch onto main and fixes the two simyard points.
     - **devbox disk at 4.0 GB free, 2026-12-08 21:00 (floor: 8 GB).** Again not simyard: its data is
       unchanged at 37 GB. The 8 GB went to other projects since noon (an Android emulator image, two
       other repos' build output, 3 GB in `/var/tmp`). Nothing of ours writes to devbox until Doc
