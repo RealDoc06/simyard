@@ -5,6 +5,7 @@ import { expect, test } from "vitest";
 import {
 	afterFailedTake,
 	bootingAfterUp,
+	liveLease,
 	poolName,
 	readPoolLeases,
 	refused,
@@ -36,7 +37,7 @@ test("gives each SIMYARD_HOME its own pool IDs", () => {
 	expect(names.every((n) => /^s[0-9a-f]{7}$/.test(n))).toBe(true);
 });
 
-test("readPoolLeases returns only active simyard leases with live holders", async () => {
+test("actions reach only active simyard leases with live holders", async () => {
 	const dir = await mkdtemp(join(tmpdir(), "simyard-pool-"));
 	try {
 		const poolDir = join(dir, "pool");
@@ -110,6 +111,13 @@ test("readPoolLeases returns only active simyard leases with live holders", asyn
 		expect(found).toEqual([
 			{ phone: "s1111111-1", pool: "s1111111", alias: "qa" },
 		]);
+		// an action resolves only to a live lease: by alias or phone name, or the only one without a name
+		expect(liveLease(found, "qa").phone).toBe("s1111111-1");
+		expect(liveLease(found).phone).toBe("s1111111-1");
+		for (const ended of ["expired", "dead", "s1111111-2", "s1111111-5"])
+			expect(() => liveLease(found, ended)).toThrow(
+				`No live lease for ${ended}: it ended or never existed.`,
+			);
 	} finally {
 		await rm(dir, { recursive: true, force: true });
 	}

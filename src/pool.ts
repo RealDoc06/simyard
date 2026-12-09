@@ -257,10 +257,27 @@ export function choosePhone<
 		);
 	return matches[0];
 }
+// The live lease an action is for: named by its alias or phone name, or the only one when no name is given. A
+// phone without a simyard lease right now (released, expired, reaped, never taken, or someone else's x86Sim
+// lease) is refused. Callers that share the user's account are trusted: an alias is a name anyone may use.
+export function liveLease<
+	T extends { phone: string; alias?: string | undefined },
+>(taken: T[], name?: string) {
+	if (name && !taken.some((m) => m.phone === name || m.alias === name))
+		throw new Error(
+			`No live lease for ${name}: it ended or never existed. Take a phone with simyard take.`,
+		);
+	return choosePhone(taken, name);
+}
+// The phone every device action acts on (see liveLease). The check pairs with x86Sim's own (0034 `closed()`,
+// which refuses a phone being reset or left dirty): this one refuses a command that starts after its lease ended,
+// x86Sim's refuses one that raced the end once the reset has begun.
 export async function phoneName(name?: string) {
-	const taken = await leases();
-	if (name) return taken.find((m) => m.alias === name)?.phone ?? name;
-	return choosePhone(taken).phone;
+	return liveLease(await leases(), name).phone;
+}
+// Any phone by its alias or x86Sim name, leased or not: only for read-only listing (ls --phone).
+export async function namedPhone(name: string) {
+	return (await leases()).find((m) => m.alias === name)?.phone ?? name;
 }
 export async function release(name?: string) {
 	const selected = choosePhone(await leases(), name);

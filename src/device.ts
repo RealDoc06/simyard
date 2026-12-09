@@ -8,7 +8,7 @@ import { withoutIsland } from "./bridge.ts";
 import { build } from "./build.ts";
 import { install } from "./install.ts";
 import { listRuntimes, pick } from "./ls.ts";
-import { phoneName, release, take } from "./pool.ts";
+import { namedPhone, phoneName, release, take } from "./pool.ts";
 import {
 	agentAction,
 	deviceUrl,
@@ -325,7 +325,7 @@ export const commands = {
 		async ({ phone, all }) => {
 			const rows = await listRuntimes();
 			if (phone) {
-				const selected = await phoneName(phone);
+				const selected = await namedPhone(phone);
 				const build = (await phones()).find((p) => p.name === selected)?.build;
 				return rows.filter((r) => r.build === build);
 			}
