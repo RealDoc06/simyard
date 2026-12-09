@@ -289,6 +289,19 @@ Doc's instruction on 2026-12-04: finish everything still open.
       the stale-boot case passes; the case that re-makes a running dirty phone ran into its 1800 s
       limit with 4 checks passed and none failed, being looked at. The devbox agent's turn died on a
       provider outage before its report; restarted. Then the GPT Sol re-check.
+    - **Second GPT Sol check (static, at 1ebf2a9), 2026-12-09: 0030 and 0034 still need rework,
+      0035 a small fix.** Of the seven first findings three are closed and four partly. Nine new
+      ones, three high. Most of the new ones come from one decision of mine: re-making a dirty phone
+      under the pool lock holds the pool for minutes, and the code added to make that bearable
+      (lease time given back, a changed renew, a take budget exemption) is where the reviewer found
+      the holes. Decision reversed: a dirty phone is erased (stop, remove, short hold), and
+      upstream's own `pool up` clones the missing member as it already does for a new one. That
+      deletes the re-make, the time given back and the watcher's clean-up pass. Staying to fix: the
+      take's token checked before the paired-watch step, a recording that protects its phone for its
+      whole life, the app list read-back telling "empty" from "could not read", no stop of a dirty
+      phone someone is viewing, the namespace holder when two first boots race. One limit written
+      down and not fixed: a cancelled call in x86Sim's own MCP server can still commit a lease
+      (simyard does not take through it). A third check follows. The devbox switch waits.
       The lab now runs pass three of the five-phone measurement on v0.12.0 with this series (4 h).
       devbox disk 6.0 GB free at 08:20, still under the floor.
     - **devbox disk at 4.0 GB free, 2026-12-08 21:00 (floor: 8 GB).** Again not simyard: its data is
