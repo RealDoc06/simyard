@@ -161,7 +161,13 @@ const hasUserScopes =
 // `env` adds variables for this one command.
 // Runs one of the AppImage's tools and returns its stdout. `tool` is "x86sim" (devices, apps, screen), "aot"
 // (`x86sim aot`: start, stop and status of phones) or "ctl". Throws with x86Sim's stderr when the command fails.
-export async function run(
+export async function run(...a: Parameters<typeof runOutput>) {
+	return (await runOutput(...a)).stdout;
+}
+
+// `run`, returning stderr too: what a tool says there when it succeeds (`pool up` names the host limit it
+// stopped at there and still exits 0).
+export async function runOutput(
 	tool: Exclude<ToolName, "mcp">,
 	args: readonly string[],
 	options: {
@@ -199,15 +205,10 @@ export async function run(
 				}
 			: direct;
 	try {
-		const { stdout } = await promisify(execFile)(
-			resolved.command,
-			resolved.args,
-			{
-				env: resolved.env,
-				maxBuffer: 64 * 1024 * 1024,
-			},
-		);
-		return stdout;
+		return await promisify(execFile)(resolved.command, resolved.args, {
+			env: resolved.env,
+			maxBuffer: 64 * 1024 * 1024,
+		});
 	} catch (error) {
 		const e = error as { stderr?: string; message: string };
 		throw new Error(

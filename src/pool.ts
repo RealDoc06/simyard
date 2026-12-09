@@ -21,6 +21,7 @@ import {
 	mountRuntime,
 	poolNames,
 	run,
+	runOutput,
 } from "./x86sim.ts";
 
 const Status = z.object({
@@ -115,12 +116,15 @@ const firstBootLock = join(
 // `up` and `take` can boot phones, so they run in their own scope (see `run`). An `up` whose template has not
 // reached its Home screen yet waits for the first-boot lock.
 async function pool(name: string, ...args: string[]) {
+	return (await poolOutput(name, ...args)).stdout;
+}
+async function poolOutput(name: string, ...args: string[]) {
 	const firstBoot =
 		args[0] === "up" &&
 		!existsSync(
 			join(data, "var", `device-a64-${name}-template`, ".home-reached"),
 		);
-	return run("x86sim", ["pool", ...args, "--pool", name, "--json"], {
+	return runOutput("x86sim", ["pool", ...args, "--pool", name, "--json"], {
 		ownScope: args[0] === "up" || args[0] === "take",
 		...(firstBoot && { lock: firstBootLock }),
 	});
@@ -308,10 +312,26 @@ export function upTo(members: z.infer<typeof Status>["members"]) {
 const resetting = (state: z.infer<typeof Status>) =>
 	state.members.some((m) => m.state === "resetting");
 
+// The limit `pool up` stopped at, from what it said on stderr ("pool: stopping at 0 of 4 devices: host limit
+// reached: load 33.8, ..."; or the memory it keeps free), else undefined. `up` exits 0 when it stops there.
+export function stoppedAt(stderr: string) {
+	return /^pool: stopping at \d+ of \d+ devices: (?:host limit reached: )?(.+)$/m.exec(
+		stderr,
+	)?.[1];
+}
+
 // After `pool up`, which stops at a host limit without failing: why the take cannot go on when no phone is free
-// or being reset and no more can boot (the take would only say no device is free), else undefined.
-export function refusedAfterUp(model: string, after: z.infer<typeof Status>) {
+// or being reset and no more can boot (the take would only say no device is free), else undefined. `stopped` is
+// the limit `up` itself named (stoppedAt): the status read after it may no longer show it (a load just under the
+// limit again), so it comes first.
+export function refusedAfterUp(
+	model: string,
+	after: z.infer<typeof Status>,
+	stopped?: string,
+) {
 	if (after.free || resetting(after)) return undefined;
+	if (stopped)
+		return new Error(`x86Sim is not booting another ${model} now: ${stopped}.`);
 	if (!after.room_for || after.limits?.can_boot === false)
 		return refused(model, after);
 	return undefined;
@@ -370,7 +390,7 @@ async function acquire(options: Options, deadline: number) {
 		if (!state.room_for && leased === state.members.length)
 			throw refused(model, state);
 		if (!leanHome) await configureTemplate(id, model, rt.build);
-		await pool(
+		const up = await poolOutput(
 			id,
 			"up",
 			String(upTo(state.members)),
@@ -384,7 +404,11 @@ async function acquire(options: Options, deadline: number) {
 			await waitReady(id, booting, deadline);
 		});
 		state = await status(id);
-		const no = refusedAfterUp(model, state);
+		const no = refusedAfterUp(
+			model,
+			state,
+			up ? stoppedAt(up.stderr) : undefined,
+		);
 		if (no) throw no;
 	}
 	const taken = Taken.parse(

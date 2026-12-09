@@ -8,6 +8,7 @@ import {
 	readPoolLeases,
 	refused,
 	refusedAfterUp,
+	stoppedAt,
 	upTo,
 } from "./pool.ts";
 import { defaultHome } from "./x86sim.ts";
@@ -171,6 +172,42 @@ test("a take after `pool up` waits for a phone being reset instead of refusing",
 			members: [{ phone: "s41120f3-1", state: "leased", ready: true }],
 		})?.message,
 	).toMatch(/^No room to boot another iPhone 17 Pro/);
+});
+
+test("a take that `pool up` could not boot for says the limit `up` named, not that no phone is free", () => {
+	// Pass three on the lab: `up 4` stopped at the load limit (exit 0, nothing booted), and the status read just
+	// after it found the load under the limit again, so only `up`'s own words say why no phone is free.
+	const stderr =
+		"pool: stopping at 0 of 4 devices: host limit reached: load 33.8, a boot needs it under 32.0 (X86SIM_MAX_LOAD=2x, 16 CPUs)\n";
+	const stopped = stoppedAt(stderr);
+	expect(stopped).toBe(
+		"load 33.8, a boot needs it under 32.0 (X86SIM_MAX_LOAD=2x, 16 CPUs)",
+	);
+	const after = {
+		free: 0,
+		room_for: 2,
+		cost_mb: 3398,
+		mem_available_mb: 9723,
+		members: [
+			{ phone: "se841c81-1", state: "leased", ready: true },
+			{ phone: "se841c81-4", state: "free", ready: false },
+		],
+		limits: { can_boot: true, reasons: [] },
+	};
+	expect(refusedAfterUp("iPhone 17 Pro", after, stopped)?.message).toBe(
+		"x86Sim is not booting another iPhone 17 Pro now: load 33.8, a boot needs it under 32.0 (X86SIM_MAX_LOAD=2x, 16 CPUs).",
+	);
+	// A phone free after all (another take released one meanwhile): the take goes on.
+	expect(
+		refusedAfterUp("iPhone 17 Pro", { ...after, free: 1 }, stopped),
+	).toBeUndefined();
+	// The memory `up` keeps free is named the same way; an `up` that booted everything says nothing.
+	expect(
+		stoppedAt(
+			"pool: booting se841c81-2 (9000 MB available, ~3398 MB per device)\npool: stopping at 1 of 3 devices: 5000 MB available, one more needs ~3398 MB and 3072 MB stay free (--reserve-mb / --force)\n",
+		),
+	).toMatch(/^5000 MB available, one more needs/);
+	expect(stoppedAt("pool: se841c81-2: at its home screen\n")).toBeUndefined();
 });
 
 test("a take waits on a phone `pool up` gave up on at its Home deadline, and on nothing else", () => {
