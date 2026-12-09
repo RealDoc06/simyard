@@ -1306,7 +1306,7 @@ fields in a new contact, tap on the second returned in 2.8 s with it focused and
 fresh boot (105 s) the tap on Settings' search field returned after 17.2 s with the keyboard up and `type` took
 2.7 s; 5 CLI taps on Counter's button 2.06 to 2.32 s.
 
-## Five phones on one server (2026-12-08)
+## Five phones on one server (2026-12-08, third column 2026-12-09)
 
 **Machine:** the lab VM.
 - Debian 13 on kernel 6.12.118.
@@ -1322,32 +1322,38 @@ fresh boot (105 s) the tap on Settings' search field returned after 17.2 s with 
 - **stock:** `scripts/apply-patches.sh revert`.
 - **main:** `scripts/apply-patches.sh apply`, patch set cbdb5432. The shim patch 0061 was skipped because that home has no iOS toolchain.
 - stock ran 19:15 to 22:10, main 22:25 to 01:45 (lab time). No other agent worked on the lab during either pass.
-- Both passes started at a 5-minute load under 4. All later load is the phones' own, from homed, diagnosticd and darlingserver on every phone (`host.log` samples the top processes every 30 s).
+- **v0.12.0 + branch series** (third column): x86Sim v0.12.0 with this branch's patch set at 1ebf2a9 (779df42c; 0060 and 0061 skipped, no iOS toolchain), on home b (pool se841c81), same runtime, model and machine. It ran 07:24 to 10:35 on 2026-12-09 with no other agent on the lab, driven by `pass3.sh` (method below).
+- All three passes started at a 5-minute load under 4. All later load is the phones' own, from homed, diagnosticd and darlingserver on every phone (`host.log` samples the top processes every 30 s).
 
-**Raw data:** the samples, logs and scripts are in `~/.local/share/simyard/bench/five-phones/` on devbox. The scripts are `pass.sh`, `mem.mjs`, `hostcpu.mjs` and `summary.mjs`, plus `scripts/bench-rest.ts`.
+**Raw data:** the samples, logs and scripts are in `~/.local/share/simyard/bench/five-phones/` on devbox. The scripts are `pass.sh`, `mem.mjs`, `hostcpu.mjs` and `summary.mjs`, plus `scripts/bench-rest.ts`; pass three adds `pass3.sh`, `run3.sh`, `mem3.mjs` and `state.mjs`, its data in `v012/`.
 
-| | stock | main |
-|---|---|---|
-| **RAM** (GiB) after 1 / 2 / 3 / 4 / 5 phones at Home: phones' PSS | 1.9 / 3.0 / 4.3 / 7.9 / 10.1 | 1.8 / 3.3 / 6.3 / 7.7 / 12.0 |
-| shared GPU helper (mtlvk) PSS | 0.7 / 1.0 / 1.1 / 1.3 / 1.8 | 0.9 / 1.0 / 1.3 / 1.5 / 2.7 |
-| host `MemAvailable` (20.4 / 20.2 with no phone) | 17.5 / 15.6 / 14.0 / 10.3 / 6.6 | 17.0 / 14.5 / 11.4 / 9.0 / 4.0 |
-| first phone (its PSS + mtlvk) | 2.65 | 2.65 |
-| each extra phone (drop in `MemAvailable`) | 1.9 / 1.6 / 3.7 / 3.7 | 2.5 / 3.1 / 2.4 / 5.0 |
-| five phones' cgroups: `memory.current` (anon + file) | 15.0 (9.7 + 3.9) | 14.7 (10.4 + 2.5) |
-| swap used | none (no swap) | none (no swap) |
-| **CPU at rest**, host busy, s/min (phones / mtlvk): four held, one free | 557 (533 / 20) | 469 (451 / 10) |
-| five released | 520 (492 / 26) | 484 (410 / 66) |
-| one held, four released | 402 (400 / 5) | 235 (232 / 0.3) |
-| iowait in those three windows, s/min | 141 / 197 / 18 | 266 / 289 / 18 |
-| **Use**, five held: screen read, one phone after the other, s | 8.0 (failed) / 6.4 / 4.9 / 3.3 / 2.8 | 10.0 / 3.1 / 1.9 / 6.1 / 13.0 (failed) |
-| tap (status bar), one after the other, s | 28.4 / 9.9 / 7.3 / 8.9 / 4.7 | 29.1 / 10.3 / 12.5 / 5.4 / 11.5 |
-| five screen reads at once: wall s (host CPU s) | 1.9 (17) | 9.2 (71) |
-| five taps at once: wall s (host CPU s) | 4.1 (34) | 10.0 (81), one tap had no screen after it |
-| **Disk** (decimal units) a new phone adds at take, MB | 617 / 631 / 726 / 1106 / not measured (take failed) | 582 / 581 / 582 / 659 / not measured (take failed) |
-| per phone about an hour on, GB | 1.73 / 1.75 / 1.74 / 1.71 / 1.66 | 1.79 / 1.76 / 1.82 / 1.73 / 1.60 |
-| fixed part, GB: runtime / translated code / launcher / tools / template | 8.93 / 1.84 / 1.20 / 0.25 / 0.64 | 8.93 / 1.85 / 1.33 / 0.25 / 0.60 |
-| **Boot**, empty pool: phone 1 / 2 / 3 / 4 / 5 at Home, s after the first take began | 971 / 1708 / 2541 / 3976 / not reached in the take's 1200 s | 739 / 1420 / 2646 / 4054 / not reached in the take's 1200 s |
-| stopped pool, same | 228 / 572 / 883 / refused / not tried | 204 / 516 / 774 / 1096 / refused |
+| | stock | main | v0.12.0 + branch series |
+|---|---|---|---|
+| **RAM** (GiB) after 1 / 2 / 3 / 4 / 5 phones at Home: phones' PSS | 1.9 / 3.0 / 4.3 / 7.9 / 10.1 | 1.8 / 3.3 / 6.3 / 7.7 / 12.0 | 3.1 / 3.8 / 4.4 / 6.3 / 7.5 |
+| shared GPU helper (mtlvk) PSS | 0.7 / 1.0 / 1.1 / 1.3 / 1.8 | 0.9 / 1.0 / 1.3 / 1.5 / 2.7 | 0.8 / 1.0 / 1.2 / 1.4 / 1.7 |
+| host `MemAvailable` (20.4 / 20.2 / 20.6 with no phone) | 17.5 / 15.6 / 14.0 / 10.3 / 6.6 | 17.0 / 14.5 / 11.4 / 9.0 / 4.0 | 16.3 / 15.4 / 13.7 / 11.4 / 9.5 |
+| first phone (its PSS + mtlvk) | 2.65 | 2.65 | 4.0 |
+| each extra phone (drop in `MemAvailable`) | 1.9 / 1.6 / 3.7 / 3.7 | 2.5 / 3.1 / 2.4 / 5.0 | 0.9 / 1.7 / 2.3 / 1.9 |
+| five phones' cgroups: `memory.current` (anon + file) | 15.0 (9.7 + 3.9) | 14.7 (10.4 + 2.5) | 14.0 (6.9 + 5.4) |
+| swap used | none (no swap) | none (no swap) | none (no swap) |
+| five phones 30 min after the fifth reached Home: PSS / mtlvk / `MemAvailable` / `memory.current` (anon + file) | not taken | not taken | 8.4 / 1.5 / 9.0 / 14.5 (7.2 + 5.5) |
+| **CPU at rest**, host busy, s/min (phones / mtlvk): four held, one free (third column: five held) | 557 (533 / 20) | 469 (451 / 10) | 106 (103 / 5) |
+| five released | 520 (492 / 26) | 484 (410 / 66) | 3.6 (0 / 0) |
+| one held, four released | 402 (400 / 5) | 235 (232 / 0.3) | 22 (17 / 1.1) |
+| iowait in those three windows, s/min | 141 / 197 / 18 | 266 / 289 / 18 | 31 / 0.8 / 1.9 |
+| seconds from a release until all five are frozen (and until every reset ended) | stock does not freeze | not measured (four not frozen in 16 min) | 38.4 / 48.3 / 37.1 (6.4 / 5.8 / 5.2) |
+| **Use**, five held: screen read, one phone after the other, s | 8.0 (failed) / 6.4 / 4.9 / 3.3 / 2.8 | 10.0 / 3.1 / 1.9 / 6.1 / 13.0 (failed) | 10.5 (failed) / 7.0 / 8.0 / 2.0 / 2.0 |
+| tap (status bar), one after the other, s | 28.4 / 9.9 / 7.3 / 8.9 / 4.7 | 29.1 / 10.3 / 12.5 / 5.4 / 11.5 | 9.4 / 6.8 / 5.5 / 3.1 / 2.6 |
+| five screen reads at once: wall s (host CPU s) | 1.9 (17) | 9.2 (71) | 1.1 (6) |
+| five taps at once: wall s (host CPU s) | 4.1 (34) | 10.0 (81), one tap had no screen after it | 3.0 (13) |
+| just thawed (all five frozen, taken back, used at once): screen reads / taps, wall s (host CPU s) | not run | not run | 1.0 (6) / 2.6 (12) |
+| major page faults in the five phones during those four rounds (held screen, held tap, thawed screen, thawed tap) | not recorded | not recorded | 0 / 1 / 0 / 0 |
+| **Disk** (decimal units) a new phone adds at take, MB | 617 / 631 / 726 / 1106 / not measured (take failed) | 582 / 581 / 582 / 659 / not measured (take failed) | 651 / 744 / 645 / 642 / 906 |
+| per phone about an hour on, GB | 1.73 / 1.75 / 1.74 / 1.71 / 1.66 | 1.79 / 1.76 / 1.82 / 1.73 / 1.60 | 1.66 / 1.65 / 1.64 / 1.63 / 1.68 |
+| fixed part, GB: runtime / translated code / launcher / tools / template | 8.93 / 1.84 / 1.20 / 0.25 / 0.64 | 8.93 / 1.85 / 1.33 / 0.25 / 0.60 | 8.93 / 6.26 / 2.56 / 0.28 / 0.63 (not comparable, see below) |
+| **Boot**, empty pool: phone 1 / 2 / 3 / 4 / 5 at Home, s after the first take began | 971 / 1708 / 2541 / 3976 / not reached in the take's 1200 s | 739 / 1420 / 2646 / 4054 / not reached in the take's 1200 s | 1242 / 2253 / 3176 / 4280 / 5674 |
+| each take from its start until its phone was at Home, s | 970 / 432 / 508 / 766 / gave up at 1262 | 739 / 379 / 919 / 1084 / gave up at 1346 | 1242 (template 1004 of it) / 711 / 623 / 803 / 1093 |
+| stopped pool, same | 228 / 572 / 883 / refused / not tried | 204 / 516 / 774 / 1096 / refused | 160 / 367 / 689 / refused (see below) / not tried |
 
 **How each row was measured:**
 - **RAM:**
@@ -1377,13 +1383,27 @@ fresh boot (105 s) the tap on Settings' search field returned after 17.2 s with 
   - The fifth take gave up at 1262 s (stock) and 1346 s (main) with "still booting". That phone reached Home later, at a time not recorded.
   - Stopped pool: x86Sim's admission refused the next boot at load 32.4 (stock) and 35.0 (main), against `X86SIM_MAX_LOAD=2x` (32 on 16 CPUs). The memory check never refused.
 
+**Third column: how it differs.** Pass three used the method agreed after the first two, so these cells are not comparable one to one:
+- RAM after five phones is a true 5-minute sample here (stock and main: a later one, see above). The fifth phone's sample came 7 min after its Home, not 5: the disk count after its take ran slowly at load 41. The cgroups row uses that sample too.
+- "Held" at rest is five held here, four held and one free before.
+- The take was followed past simyard's 1200 s if a phone was still booting (it was not needed: every take finished within 1200 s).
+- The use test started after a fixed 5 min settle (stock and main: right after the takes), and the releases waited for every reset to end before the 10 min settle.
+- Home b is not a fresh home: `cache/jc-24C5049d` also holds the translations of its earlier work on v0.10.2 and v0.12.0, and `data/app` holds both x86Sim versions. The fixed part's translated code and launcher cells are not comparable.
+- Disk "about an hour on" is 68 min after the fifth phone reached Home.
+- Disk reads per phone could not be measured: the lab's user cgroups have no `io` controller (`cpu memory pids` only). Major faults come from each phone's `memory.stat`.
+- The stopped-pool fourth take started at load 33.8. x86Sim's `pool up` booted nothing (no boot log for phone 4 after 08:39). simyard's check after it read the load back under 32 (31.6) and went on to `x86sim pool take`, which gave up after 11.8 s with no free phone; the end of its message was cut by the pass log. The same load refusal as in the first two passes, reached by another path.
+- The idle watcher's new skip line shows booting phones held back ("its CPU not measured long enough yet"); none was frozen mid-boot.
+
 **What the numbers point at:**
 - Five iOS 27.3 phones on x86Sim v0.10.2 saturate this host at rest, stock or main. Every phone's homed and diagnosticd keep running, and #61 (x86Sim v0.12.0) fixes homed.
 - On main, the idle watcher froze booting phones: phone 2 at 362 s, phone 3 at 393 s, phone 5 at 2154 s, mid-boot. That bug is fixed on #61's branch (7cbc7e5), not on main.
-- The released phones that were never frozen are the open question.
+- On main, four released phones were held back by their resets and the watcher's busy and health rules on a saturated host; with x86Sim v0.12.0 and the branch series every reset ended in about 6 s and all five phones were frozen 37 to 48 s after a release, at 0 CPU.
+- With v0.12.0 and the branch series, five held phones cost 106 s/min of host CPU at rest instead of 469 to 557, and five released cost 3.6.
 
 **Not covered:**
-- Five phones at Home 5 minutes after the fifth boot, because the fifth take gave up in both passes.
-- The fifth phone's boot time and its disk at take.
+- Five phones at Home 5 minutes after the fifth boot in stock and main, because the fifth take gave up in both passes.
+- The fifth phone's boot time and its disk at take, in stock and main.
+- Per-phone disk reads (no `io` controller in the user cgroups).
+- A stopped-pool boot past the third phone in pass three (load refusal, see above).
 - A stopped-pool boot past the third (stock) or fourth (main) phone, because admission refused it.
-- One pass each, on a rotating disk: boots and iowait would differ on an SSD.
+- One pass of each, on a rotating disk: boots and iowait would differ on an SSD.
