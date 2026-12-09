@@ -347,6 +347,14 @@ Doc's instruction on 2026-12-04: finish everything still open.
       running: fixes, three kill cases, the 15 live cases, a fourth check held to that caller model.
       PR #61 is rebased and green (fd7cd80), with the load-refusal message and the recording start
       limit (10 to 30 s) fixed.
+    - **Audit of simyard's own lease checks (2026-12-09): the CLI and MCP checked nothing.** Any
+      action given a phone name reached that phone, lease or not, and a recording outlived its lease
+      (it could write the next holder's screen into the old caller's file). On `main` today as well.
+      Being fixed on the bump's branch: no action without a live simyard lease, and a recording
+      stops with its lease. Callers on Doc's account stay cooperative (no caller identity): written
+      limit. The gateway's four lease gaps are issue #65 (it is off unless started by hand).
+      The patch design is confirmed against x86Sim's source: only `pool up` erases and clones,
+      takes no longer do; a take killed anywhere leaves the phone dirty.
     - **devbox disk at 4.0 GB free, 2026-12-08 21:00 (floor: 8 GB).** Again not simyard: its data is
       unchanged at 37 GB. The 8 GB went to other projects since noon (an Android emulator image, two
       other repos' build output, 3 GB in `/var/tmp`). Nothing of ours writes to devbox until Doc
