@@ -114,7 +114,7 @@ busy() { flock -n -E 9 "$V/pool/$P.lock" true; [[ $? == 9 ]]; }
 if [[ $case == nowatch || $case == spare ]]; then
     # x86Sim's own take, waiting (simyard's would run `pool up` first, which makes it again too)
     [[ $case == nowatch ]] && x86 x86sim pool renew "$other" --pool $P --ttl 8 > /dev/null 2>&1
-    x86 x86sim pool take --pool $P --holder simyard:dirty-proof --wait 120 --json > "$O/take2.out" 2> "$O/take2.err" &
+    x86 x86sim pool take --pool $P --holder simyard:dirty-proof --wait 600 --json > "$O/take2.out" 2> "$O/take2.err" &
     tk=$!
     if [[ $case == nowatch ]]; then
         for _ in {1..300}; do busy && break; sleep 0.1; done
@@ -126,13 +126,10 @@ if [[ $case == nowatch || $case == spare ]]; then
         x86 x86sim pool renew "$other" --pool $P --ttl 600 > "$O/renew.log" 2>&1
         rr=$?
         r1=$(date +%s.%N)
-    fi
-    wait $tk
-    q=$(sed -n '/^{/,$p' "$O/take2.out" | jq -r .phone)
-    if [[ $case == nowatch ]]; then
-        wait
+        # (told now: the take goes on to boot the clone, minutes on a loaded disk)
+        for _ in {1..50}; do [[ -s $O/lock-free ]] && break; sleep 0.1; done
         say "the pool's lock held $(awk -v a="$l0" -v b="$(cat "$O/lock-free")" 'BEGIN { printf "%.1f", b - a }') s by the take that made $ph again (stop and clone)"
-        say "pool status meanwhile: longest wait $(awk '{ d = $2 - $1; if (d > m) m = d } END { printf "%.1f", m }' "$O/status-waits.txt") s over $(wc -l < "$O/status-waits.txt") calls"
+        say "pool status meanwhile: longest wait $(awk '{ d = $2 - $1; if (d > m) m = d } END { printf "%.1f", m }' "$O/status-waits.txt") s"
         waited=$(awk -v a="$r0" -v b="$r1" 'BEGIN { printf "%.1f", b - a }')
         state=$(jq -r --arg i "device-a64-$other" '.members[$i].state' "$V/pool/$P.json")
         if [[ $rr == 0 && $state == leased ]]; then
@@ -142,6 +139,9 @@ if [[ $case == nowatch || $case == spare ]]; then
             bad "the renew of $other: rc $rr, $state after waiting $waited s: $(tail -n 1 "$O/renew.log")"
         fi
     fi
+    wait $tk
+    q=$(sed -n '/^{/,$p' "$O/take2.out" | jq -r .phone)
+    wait
 else
     q=$(bin/simyard take --json 2> "$O/take2.err" | jq -r .phone)
 fi
