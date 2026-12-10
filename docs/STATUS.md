@@ -16,9 +16,14 @@ copy-on-write on ext4). One iOS 27.3 phone taken at 07:19 has run since with a l
 left it alone. iOS 27.2's pool was touched today too, so deleting 27.2's translated code (5.4 GB) would slow
 someone's next 27.2 boot by about 12 minutes. With room back I delete nothing. Still open: may I stop a phone whose lease ended when nobody holds it?
 
-**One decision asked on 2026-12-09, no answer yet.** Merge the v0.12.0 bump once
-the simplified idle patches compile and pass the live cases, with the remaining review findings tracked as
-issues, instead of waiting for a clean third review. I recommend it; without it expect one more day.
+**Two decisions for Doc (2026-12-10).**
+1. Merge the v0.12.0 bump once nothing in it is worse than `main` and the live cases pass, although the
+   reviewer still says "do not merge" (its remaining findings also hold for `main` or for unpatched x86Sim and
+   go into one tracking issue). I recommend yes. I will not merge before your answer.
+2. What "a clean phone" means. Today, and upstream: between holders the installed apps are removed (about 6 s),
+   other data stays (Safari history, Settings, data of built-in apps). Full isolation means a fresh copy of the
+   phone per lease, which costs a boot (minutes) each time. I recommend keeping the fast reset as default,
+   saying so in the README, and adding a fresh phone as an opt-in.
 
 **Shared machine incident, 2026-12-04 23:42 to 2026-12-05 00:50.** Seven other T3 Code threads ("PQ ...", your
 other projects) ran Rust builds on devbox: about 20 GB in 30 minutes, free space from 21 GB to 0.16 GB, all
@@ -365,6 +370,17 @@ Doc's instruction on 2026-12-04: finish everything still open.
       Known and unchanged: a lease lasts 30 minutes from the take, actions do not extend it.
       Fourth GPT Sol check: the first try was stopped by the provider's content filter (the task
       text read like security work); restarted with the same content in plain reliability wording.
+    - **Fourth GPT Sol check (static, 6e67bfe), 2026-12-10: do not merge, 12 findings again.** By my
+      reading (being verified against the source), most are equally true of `main` or of unpatched
+      x86Sim: the default reset between holders removes installed apps but not other data (Safari,
+      Settings), state files are not synced against power loss, host-limit reclaim and the boot
+      watchdog ignore a phone in use, the gateway takes outside the take lock. New on the branch and
+      being fixed: erasing a phone can remove the GPU helper's socket another phone uses, erase
+      waives too many clean-up errors, growing the pool when a dirty slot could be rebuilt.
+      Decision of mine, open to Doc's veto: the bar for merging the bump is "no worse than `main`
+      anywhere, proven live", not "the reviewer finds nothing"; four rounds showed that review of
+      x86Sim's pool has no bottom. What stays open goes into one tracking issue. No fifth review
+      before the merge decision.
     - **devbox disk at 4.0 GB free, 2026-12-08 21:00 (floor: 8 GB).** Again not simyard: its data is
       unchanged at 37 GB. The 8 GB went to other projects since noon (an Android emulator image, two
       other repos' build output, 3 GB in `/var/tmp`). Nothing of ours writes to devbox until Doc
