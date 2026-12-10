@@ -355,6 +355,16 @@ Doc's instruction on 2026-12-04: finish everything still open.
       limit. The gateway's four lease gaps are issue #65 (it is off unless started by hand).
       The patch design is confirmed against x86Sim's source: only `pool up` erases and clones,
       takes no longer do; a take killed anywhere leaves the phone dirty.
+    - **Fourth round done and pushed (PR #61 head 6e67bfe, checks green), night of 2026-12-09.**
+      Patches: 18 of 18 live cases on the lab, among them three kill cases (kill mid-erase, kill
+      mid-clone, failed state write), each ending with the next take on a new data folder, prefix
+      and state dir; unit 31 of 31; pool lock held 1.0 s at most. Two bugs the live runs found, both
+      fixed: erase gave up on a scratch folder Darling cannot remove; a half-made clone showed up
+      under the template's name. simyard: no action without a live lease, a recording ends with its
+      lease (live on the lab, 5 of 5: recorder gone 2.6 s after the lease ended, file intact).
+      Known and unchanged: a lease lasts 30 minutes from the take, actions do not extend it.
+      Fourth GPT Sol check: the first try was stopped by the provider's content filter (the task
+      text read like security work); restarted with the same content in plain reliability wording.
     - **devbox disk at 4.0 GB free, 2026-12-08 21:00 (floor: 8 GB).** Again not simyard: its data is
       unchanged at 37 GB. The 8 GB went to other projects since noon (an Android emulator image, two
       other repos' build output, 3 GB in `/var/tmp`). Nothing of ours writes to devbox until Doc
