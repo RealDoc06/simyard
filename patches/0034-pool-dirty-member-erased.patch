@@ -73,8 +73,8 @@ re-clone in place and keep the prefix and state dir.
  tools/launcher/core/src/devdelete.rs |   4 +-
  tools/launcher/core/src/idle.rs      |  33 +-
  tools/launcher/core/src/instance.rs  |   2 +
- tools/launcher/core/src/pool.rs      | 893 ++++++++++++++++++++++-----
- 4 files changed, 783 insertions(+), 149 deletions(-)
+ tools/launcher/core/src/pool.rs      | 938 +++++++++++++++++++++++----
+ 4 files changed, 828 insertions(+), 149 deletions(-)
 
 diff --git a/tools/launcher/core/src/devdelete.rs b/tools/launcher/core/src/devdelete.rs
 index 6df874f..863de3b 100644
@@ -175,7 +175,7 @@ index 879e0f3..690a966 100644
          .env("X86SIM_METAL", &s.metal)
          .env("A64_JOBS", &s.jobs)
 diff --git a/tools/launcher/core/src/pool.rs b/tools/launcher/core/src/pool.rs
-index 78854f8..52ed74c 100644
+index 78854f8..21bdeee 100644
 --- a/tools/launcher/core/src/pool.rs
 +++ b/tools/launcher/core/src/pool.rs
 @@ -36,6 +36,7 @@
@@ -1166,7 +1166,7 @@ index 78854f8..52ed74c 100644
      }
      Ok(())
  }
-@@ -1634,12 +1978,241 @@ mod tests {
+@@ -1634,12 +1978,286 @@ mod tests {
          let _ = std::fs::remove_file(&p);
      }
  
@@ -1227,7 +1227,16 @@ index 78854f8..52ed74c 100644
 +        let d = std::env::temp_dir().join(format!("x86sim-helper-{}", std::process::id()));
 +        std::fs::create_dir_all(d.join("sub")).unwrap();
 +        std::fs::copy("/bin/sleep", d.join("mtlvk")).unwrap();
-+        let mut helper = Command::new(d.join("mtlvk")).arg("30").spawn().unwrap();
++        // (another test's fork can hold the copy's write handle until its exec: "text file busy" for a moment)
++        let mut helper = (0..50)
++            .find_map(|_| match Command::new(d.join("mtlvk")).arg("30").spawn() {
++                Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
++                    std::thread::sleep(Duration::from_millis(20));
++                    None
++                }
++                r => Some(r.unwrap()),
++            })
++            .expect("the copy stays busy");
 +        for (f, v) in [("mtlvk.pid", helper.id().to_string()), ("mtlvk.sock", String::new()), ("launchd.log", "x".into()), ("idle.hot", "x".into())] {
 +            std::fs::write(d.join(f), v).unwrap();
 +        }
@@ -1325,6 +1334,42 @@ index 78854f8..52ed74c 100644
 +        assert!(dirty.as_ref().is_err_and(|e| format!("{e:#}").contains("pool up")), "{dirty:?}");
 +    }
 +
++    /// A take that finds only members `up` must make (one dirty, one missing) is refused at once, even one that
++    /// would wait: it takes nothing and touches no member, its folder or its state
++    #[test]
++    fn a_take_of_only_dirty_or_missing_members_needs_up() {
++        let pool = format!("n{}", std::process::id() % 100000);
++        let (dirty, missing) = (format!("device-a64-{pool}-1"), format!("device-a64-{pool}-2"));
++        let dev = var_dir(&dirty);
++        std::fs::create_dir_all(&dev).unwrap();
++        std::fs::write(dev.join("sim.env"), "").unwrap();
++        let note = "released; reset apps; the reset did not finish: to be erased";
++        with_state(&pool, |st| {
++            st.members.insert(dirty.clone(), Member { id: dirty.clone(), state: "free".into(), dirty: true, note: note.into(), ..Default::default() });
++            st.members.insert(missing.clone(), Member { id: missing.clone(), state: "free".into(), ..Default::default() });
++            Ok(())
++        })
++        .unwrap();
++        let members = || serde_json::to_value(&saved(&pool).members).unwrap();
++        let before = members();
++        let t0 = Instant::now();
++        let r = take(&pool, &TakeOpts { holder: "t".into(), wait_s: 60, ..Default::default() });
++        let secs = t0.elapsed().as_secs_f64();
++        let after = members();
++        let kept = dev.join("sim.env").exists() && !var_dir(&missing).exists();
++        // (with_state parks each free member in the host's queue)
++        let _ = queue::with(|q| [&dirty, &missing].map(|m| q.holds.remove(&hold_key(m))));
++        for f in ["json", "lock"] {
++            let _ = std::fs::remove_file(dir().join(format!("{pool}.{f}")));
++        }
++        let _ = std::fs::remove_dir_all(&dev);
++        let e = r.as_ref().err().map(|e| format!("{e:#}")).unwrap_or_default();
++        assert!(e.contains("needs pool up") && e.contains(&dirty) && e.contains(&missing), "{:?}", r.map(|t| t.phone));
++        assert!(secs < 10.0, "refused after {secs:.1} s, not at once");
++        assert_eq!(before, after, "no member changed");
++        assert!(kept, "the dirty member's folder is as it was, the missing one is not made");
++    }
++
 +    /// A take that lost its lease meanwhile (`down`, then another take) sets up no watch for the phone: nothing is
 +    /// written, made or paired for it
 +    #[test]
@@ -1413,7 +1458,7 @@ index 78854f8..52ed74c 100644
      }
  
      /// Two takes in one process (an MCP server) are two: each changes only the lease it made, until it hands it on
-@@ -1655,4 +2228,36 @@ mod tests {
+@@ -1655,4 +2273,36 @@ mod tests {
          assert!(!is_take(&committed, &a) && !is_take(&committed, ""), "handed on: no take's any more");
          assert!(!is_take(&Member { state: "free".into(), ..m }, &a));
      }
