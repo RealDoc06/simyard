@@ -30,15 +30,15 @@ const Status = z.object({
 	room_for: z.number(),
 	cost_mb: z.number(),
 	mem_available_mb: z.number(),
-	// `ready`: booted, at its home screen and answering. A free phone that is not ready is off or still booting.
-	// `dirty` (0034): its last reset did not finish; `up` erases and clones it again, unless someone still uses it
-	// (a viewer). An erased one is a missing member: free and not ready, as a stopped one is.
+	// `ready`: booted, at its home screen and answering. A free phone that is not ready is off, still booting,
+	// missing, or dirty (0034: its last reset did not finish; status shows it only as free and not ready). `up`
+	// erases and clones a dirty or missing one, unless someone still uses it: then `note` says "in use".
 	members: z.array(
 		z.object({
 			phone: z.string(),
 			state: z.string(),
 			ready: z.boolean(),
-			dirty: z.boolean().optional(),
+			note: z.string().optional(),
 		}),
 	),
 	// x86Sim's host limits (running devices, free memory, load): whether a boot would be let through now
@@ -414,12 +414,14 @@ export async function take(options: Options) {
 // How many of the pool's phones `pool up` has to cover for a take to find one free phone booted, and no more.
 // `up N` boots every stopped phone among `<pool>-1` to `<pool>-N`, one after the other, and waits for each, so
 // asking for the whole pool makes a take from a stopped pool of three wait for three boots. This is the lowest
-// number among the free phones that are not ready (stopped, or missing after an erase), or one past the last phone
-// (a new clone) when none is. A dirty one is not aimed at: `up` skips it while someone uses it, and covering it
-// with the new clone still lets `up` erase and clone it when nobody does.
+// number among the free phones that are not ready (stopped, or dirty or missing, which `up` makes again in place),
+// or one past the last phone (a new clone) only when none is: a new clone next to a slot `up` rebuilds anyway costs
+// a phone's disk for nothing. A dirty one that `up` said it left because someone uses it is not aimed at.
 export function upTo(members: z.infer<typeof Status>["members"]) {
 	const waiting = members
-		.filter((m) => m.state === "free" && !m.ready && !m.dirty)
+		.filter(
+			(m) => m.state === "free" && !m.ready && !m.note?.includes("in use"),
+		)
 		.map((m) => Number(m.phone.slice(m.phone.lastIndexOf("-") + 1)));
 	return waiting.length ? Math.min(...waiting) : members.length + 1;
 }

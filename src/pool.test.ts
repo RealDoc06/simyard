@@ -276,7 +276,7 @@ test("a take whose wait for a reset ran out boots the phone `up` must make, once
 			phone: string;
 			state: string;
 			ready: boolean;
-			dirty?: boolean;
+			note?: string;
 		}[],
 	) => ({ free, room_for: 3, cost_mb: 3398, mem_available_mb: 12000, members });
 	// The take saw its only phone being reset, so it skipped `up` and waited on the reset...
@@ -289,17 +289,24 @@ test("a take whose wait for a reset ran out boots the phone `up` must make, once
 		{ phone: "se841c81-1", state: "free", ready: false },
 	]);
 	expect(afterFailedTake(erased)).toEqual({ up: 1 });
-	// Dirty and still watched by a viewer: `up` would skip it, so the new clone is aimed at instead.
+	// Dirty (free, not ready) next to a held phone: `up` rebuilds that slot; no new clone on a tight disk.
+	const dirty = pool(0, [
+		{ phone: "se841c81-1", state: "free", ready: false },
+		{ phone: "se841c81-2", state: "leased", ready: true },
+	]);
+	expect(afterFailedTake(dirty)).toEqual({ up: 1 });
+	// ...but a viewer still used it, so `up` left it and said so: only now the new clone.
+	const inUse = "its last reset did not finish; in use: erased once it is not";
 	const watched = pool(0, [
-		{ phone: "se841c81-1", state: "free", ready: false, dirty: true },
+		{ phone: "se841c81-1", state: "free", ready: false, note: inUse },
 		{ phone: "se841c81-2", state: "leased", ready: true },
 	]);
 	expect(afterFailedTake(watched)).toEqual({ up: 3 });
-	// A stopped phone next to the dirty one is booted rather than a new clone.
+	// A stopped phone next to the one in use is booted rather than a new clone.
 	expect(
 		afterFailedTake(
 			pool(0, [
-				{ phone: "se841c81-1", state: "free", ready: false, dirty: true },
+				{ phone: "se841c81-1", state: "free", ready: false, note: inUse },
 				{ phone: "se841c81-2", state: "free", ready: false },
 				{ phone: "se841c81-3", state: "leased", ready: true },
 			]),
