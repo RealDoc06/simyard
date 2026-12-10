@@ -21,12 +21,13 @@
 #   helper   two phones, one hosting the GPU helper (mtlvk) the other renders through: the host is made dirty and
 #            erased (`up` stopped after its clone, before the boot). The helper lives, its files stay, the rest of the
 #            host's state dir is gone; the other phone still gives a screenshot and a new screen read; then the host's
-#            new clone and a third phone boot and give screenshots
+#            new clone boots, draws and renders through that same helper
 # After the dirty phone is made again (by the take's `pool up`, or by an `up` run here when the take got another phone):
-# a new data folder, Darling prefix and state dir, no Counter, not dirty, and when the take got it, its lease's apps at
-# take are the new clone's. Also told: the longest the pool's lock was held during the take. The phone simyard's take
+# a new data folder, Darling prefix and state dir (or, when a live GPU helper is hosted there, the same dir with none of
+# its other old entries), no Counter, not dirty, and when the take got it, its lease's apps at take are the new clone's.
+# Also told: the longest the pool's lock was held during the take. The phone simyard's take
 # gives (SIMYARD_HOME's default model and newest runtime). Run from a simyard checkout.
-# Output: OUTPUT_DIR/result.txt; exits 1 on a FAIL.
+# Output: OUTPUT_DIR/result.txt; exits 1 on a FAIL, 3 when the two phones a case needs cannot be taken (not run).
 case=${1:?Usage: dirty-proof.sh down|exit|kill|crash|nowatch|spare|erasekill|clonekill|statefail|helper OUTPUT_DIR}
 O=$(realpath -m "${2:?}"); mkdir -p "$O"; : > "$O/result.txt"
 SIMYARD=$(pwd)
@@ -46,6 +47,8 @@ counter() { ls "$V"/device-a64-$ph/data/Containers/Bundle/Application/*/ 2> /dev
 ident() { stat -c "%i:%W" "$1" 2> /dev/null || echo -; }
 # the phone's data folder, its own Darling prefix and its state dir
 dirs() { echo "$(ident "$V/device-a64-$ph/data")|$(ident "$cache/a64prefix-$ph")|$(ident "$V/run-a64-$ph")"; }
+# the state dir's entries other than a GPU helper's files, as name:inode:birth (an erase keeps the dir of a live helper)
+rest() { local f; for f in "$V/run-a64-$ph"/*; do [[ -e $f && ${f##*/} != mtlvk* ]] && echo "${f##*/}:$(ident "$f")"; done; }
 worker() { pgrep -f "pool _reset $P device-a64-$ph " | head -n 1; }
 # the longest the pool's lock is held while $1 (a pid) runs, in s, into $2
 lockwatch() {
@@ -78,9 +81,13 @@ release_in_unit() {
 # the pid of the live GPU helper whose files are in phone $1's state dir, if any
 helper_of() { local f; for f in "$V"/run-a64-$1/mtlvk*.pid; do [[ -e $f && $(cat "/proc/$(cat "$f")/comm" 2> /dev/null) == mtlvk ]] && cat "$f"; done; }
 shot() { x86 x86sim --phone "$1" screenshot "$O/$1.png" > /dev/null 2>&1 && [[ -s $O/$1.png ]]; }
+# phone $1 gives a screenshot within $2 s (frames while it boots count)
+draws() { local t; for ((t = 0; t < $2; t += 10)); do shot "$1" && return 0; sleep 10; done; return 1; }
+# the GPU helper socket phone $1's boot renders through (A64_MTLVK_SOCKET of its processes)
+sock_of() { local q; for q in $(pgrep -f "device-a64-$1( |/|$)"); do tr '\0' '\n' < "/proc/$q/environ" 2> /dev/null | sed -n 's/^A64_MTLVK_SOCKET=//p'; done | sort -u | head -n 1; }
 if [[ $case == helper ]]; then
     a=$(bin/simyard take --json 2> "$O/take-a.err" | jq -r .phone); b=$(bin/simyard take --json 2> "$O/take-b.err" | jq -r .phone)
-    [[ -n $a && -n $b ]] || { bad "two phones: ${a:-none} ${b:-none}: $(tail -n 1 "$O/take-b.err")"; exit 1; }
+    [[ -n $a && -n $b ]] || { bad "two phones (the case is not run): ${a:-none} ${b:-none}: $(tail -n 1 "$O/take-b.err")"; for x in $a $b; do bin/simyard release --phone "$x" > /dev/null 2>&1; done; exit 3; }
     P=${a%-*}; ha=$(helper_of "$a"); hb=$(helper_of "$b")
     if [[ -n $ha && -z $hb ]]; then ph=$a guest=$b hp=$ha; elif [[ -z $ha && -n $hb ]]; then ph=$b guest=$a hp=$hb; else bad "not one shared helper: $a ${ha:-none}, $b ${hb:-none}"; exit 1; fi
     ok "$ph hosts the GPU helper (pid $hp), $guest renders through it"
@@ -95,13 +102,20 @@ if [[ $case == helper ]]; then
     [[ -n $left && -z $(ls -A "$V/run-a64-$ph" | grep -v '^mtlvk') ]] && ok "the host's state dir keeps only the helper's files: $left" || bad "the host's state dir: $left"
     shot "$guest" && ok "$guest gives a screenshot" || bad "$guest gives no screenshot"
     screen=$(bin/simyard screen --phone "$guest" 2>&1) && ok "$guest gives a new screen read: $(head -n 1 <<< "$screen")" || bad "$guest screen read: $(head -n 1 <<< "$screen")"
-    kill -CONT "$u"; wait $upjob; rc=$?
-    (( rc == 0 )) && ! dirty && ok "$ph made again and booted: $(member)" || bad "pool up after the stop: rc $rc, $(member), $(tail -n 1 "$O/up-made-again.log")"
+    # (one `up` boots one phone at a time: each phone is passed once it draws, not at its Home screen)
+    kill -CONT "$u"
+    for _ in {1..120}; do dirty || break; sleep 1; done
+    ! dirty && ok "$ph made again: $(member)" || bad "$ph still dirty after its clone: $(member)"
     (( $(counter) == 0 )) && ok "no Counter on $ph" || bad "Counter is still on $ph"
     IFS='|' read -r d0 _ _ <<< "$dirs0"; IFS='|' read -r d1 _ _ <<< "$(dirs)"
     [[ $d1 != "$d0" && $d1 != - ]] && ok "a new data folder" || bad "the same data folder"
-    shot "$ph" && ok "$ph (its new clone) gives a screenshot" || bad "$ph gives no screenshot"
-    x86 x86sim pool up 3 --pool $P > "$O/up-3.log" 2>&1 && shot "$P-3" && ok "a third phone $P-3 booted and gives a screenshot (helper pid $hp $(kill -0 "$hp" 2> /dev/null && echo alive || echo gone))" || bad "the third phone: $(tail -n 1 "$O/up-3.log")"
+    # the new clone is the phone booted after the erase (a third phone does not fit next to two on the lab): it must
+    # find the helper that outlived the erase and render through it
+    draws "$ph" 900 && ok "$ph (its new clone) boots and draws" || bad "$ph drew nothing in 900 s"
+    s1=$(sock_of "$ph")
+    [[ $s1 == "$V/run-a64-$ph/"mtlvk* ]] && kill -0 "$hp" 2> /dev/null && ok "it renders through the helper that outlived the erase (pid $hp, $s1)" || bad "its helper socket: ${s1:-none} (helper pid $hp $(kill -0 "$hp" 2> /dev/null && echo alive || echo gone))"
+    shot "$guest" && ok "$guest still gives a screenshot" || bad "$guest gives no screenshot after the new clone's boot"
+    pkill -f "x86sim pool up .*--pool $P" 2> /dev/null; wait
     bin/simyard release --phone "$guest" > /dev/null 2>&1
     sleep 30
     x86 x86sim pool down --pool $P --force > /dev/null 2>&1
@@ -120,7 +134,8 @@ other=
 held_other() { [[ $case == nowatch || $case == spare || $case == *kill || $case == statefail ]]; }
 if held_other; then
     other=$(bin/simyard take --json 2> "$O/take-other.err" | jq -r .phone)
-    [[ -n $other ]] && say "the pool's other phone held: $other" || { bad "the other phone: $(tail -n 1 "$O/take-other.err")"; }
+    # without it the case proves something else: stop before anything is made dirty (exit 3: not run)
+    [[ -n $other ]] && say "the pool's other phone held: $other" || { bad "the other phone (the case is not run): $(tail -n 1 "$O/take-other.err")"; bin/simyard release --phone "$p" > /dev/null 2>&1; exit 3; }
 fi
 if [[ $case == spare && -n $other ]]; then
     bin/simyard release --phone "$other" > /dev/null 2>&1
@@ -130,7 +145,7 @@ if [[ $case == spare && -n $other ]]; then
 fi
 bin/simyard install --phone "$p" --path "$APP" > /dev/null 2>&1
 (( $(counter) == 1 )) && ok "taken $p, Counter installed" || { bad "Counter not installed"; exit 1; }
-dirs0=$(dirs)
+dirs0=$(dirs); rest0=$(rest)
 case $case in
 down)
     bin/simyard release --phone "$p" > /dev/null; sleep 2; say "released: $(member)"
@@ -218,7 +233,10 @@ else
     IFS='|' read -r d1 p1 s1 <<< "$now"
     [[ $d1 != "$d0" && $d1 != - ]] && ok "a new data folder" || bad "the same data folder: $dirs0 -> $now"
     [[ $p1 != "$p0" || $p0 == - ]] && ok "a new Darling prefix ($p0 -> $p1)" || bad "the same Darling prefix: $p0"
-    [[ $s1 != "$s0" || $s0 == - ]] && ok "a new state dir ($s0 -> $s1)" || bad "the same state dir: $s0"
+    if [[ $s1 != "$s0" || $s0 == - ]]; then ok "a new state dir ($s0 -> $s1)"
+    elif hp=$(helper_of "$ph"); [[ -n $hp && -z $(comm -12 <(sort <<< "$rest0") <(rest | sort)) ]]; then
+        ok "the state dir kept for the GPU helper (pid $hp) another phone renders through; none of its other entries is the old one"
+    else bad "the same state dir: $s0 (helper ${hp:-none}; old entries left: $(comm -12 <(sort <<< "$rest0") <(rest | sort) | tr '\n' ' '))"; fi
     ! dirty && ok "no longer dirty: $(member)" || bad "still dirty: $(member)"
     if [[ $case == statefail ]]; then
         IFS='|' read -r dm pm sm <<< "$dmid"
