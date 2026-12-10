@@ -381,6 +381,10 @@ Doc's instruction on 2026-12-04: finish everything still open.
       anywhere, proven live", not "the reviewer finds nothing"; four rounds showed that review of
       x86Sim's pool has no bottom. What stays open goes into one tracking issue. No fifth review
       before the merge decision.
+      Classification confirmed against the source by the devbox agent: new on the branch are 8 (GPU
+      helper's socket), the blanket waiver in 11, a left-over copy writing into a rebuild (5) and
+      paired watches (9, simyard pools have none). Those are being fixed (9: header text only). The
+      rest is issue #66, grouped as owner's decision, simyard, and x86Sim's own behaviour.
     - **devbox disk at 4.0 GB free, 2026-12-08 21:00 (floor: 8 GB).** Again not simyard: its data is
       unchanged at 37 GB. The 8 GB went to other projects since noon (an Android emulator image, two
       other repos' build output, 3 GB in `/var/tmp`). Nothing of ours writes to devbox until Doc
