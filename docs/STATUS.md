@@ -385,6 +385,17 @@ Doc's instruction on 2026-12-04: finish everything still open.
       helper's socket), the blanket waiver in 11, a left-over copy writing into a rebuild (5) and
       paired watches (9, simyard pools have none). Those are being fixed (9: header text only). The
       rest is issue #66, grouped as owner's decision, simyard, and x86Sim's own behaviour.
+    - **Round five pushed (PR #61 head 85cd898, checks green), 2026-12-11: the bump is ready to merge
+      under the "no worse than main" bar, waiting for Doc's yes.** The three regressions are fixed:
+      erase keeps a live GPU helper's files (two-phone case on the lab 26 of 26: the helper survived
+      the erase of the phone hosting it, the other phone still gave a screenshot and a screen read,
+      the rebuilt phone drew through the same helper), erase waives only the one known clean-up
+      error, `up` waits for a left-over copy before it erases. Live: 9 of 10 cases pass (the three
+      kill cases, the four dirty cases, spare, helper); the tenth, x86Sim's own take refusing with
+      "needs pool up", did not get its second phone to Home in time on the lab; it passed live in
+      round four and gets a unit test. Unit 33 of 33. simyard side: a slot that needs rebuilding is
+      rebuilt before the pool grows (7be0c22). Not rerun this round: the taker, stale and lease
+      cases (the patches changed in erase only).
     - **devbox disk at 4.0 GB free, 2026-12-08 21:00 (floor: 8 GB).** Again not simyard: its data is
       unchanged at 37 GB. The 8 GB went to other projects since noon (an Android emulator image, two
       other repos' build output, 3 GB in `/var/tmp`). Nothing of ours writes to devbox until Doc
