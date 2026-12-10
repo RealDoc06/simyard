@@ -18,12 +18,16 @@
 #   clonekill  the same, `up` killed in its clone, right after the copy (the template's paths and identity still)
 #   statefail  the same, `up`'s last write of the pool's state (dirty off, once the clone is complete) fails: var/pool
 #            is made read-only right before it. Still dirty, and the next `up` erases that clone and clones again
+#   helper   two phones, one hosting the GPU helper (mtlvk) the other renders through: the host is made dirty and
+#            erased (`up` stopped after its clone, before the boot). The helper lives, its files stay, the rest of the
+#            host's state dir is gone; the other phone still gives a screenshot and a new screen read; then the host's
+#            new clone and a third phone boot and give screenshots
 # After the dirty phone is made again (by the take's `pool up`, or by an `up` run here when the take got another phone):
 # a new data folder, Darling prefix and state dir, no Counter, not dirty, and when the take got it, its lease's apps at
 # take are the new clone's. Also told: the longest the pool's lock was held during the take. The phone simyard's take
 # gives (SIMYARD_HOME's default model and newest runtime). Run from a simyard checkout.
 # Output: OUTPUT_DIR/result.txt; exits 1 on a FAIL.
-case=${1:?Usage: dirty-proof.sh down|exit|kill|crash|nowatch|spare|erasekill|clonekill|statefail OUTPUT_DIR}
+case=${1:?Usage: dirty-proof.sh down|exit|kill|crash|nowatch|spare|erasekill|clonekill|statefail|helper OUTPUT_DIR}
 O=$(realpath -m "${2:?}"); mkdir -p "$O"; : > "$O/result.txt"
 SIMYARD=$(pwd)
 APP=$SIMYARD/examples/Counter/xtool/Counter.app
@@ -58,6 +62,52 @@ lockwatch() {
     printf "%.1f\n" "$m" > "$2"
 }
 
+# the x86sim process of a `pool up` stopped at a test step (state T)
+stopped_up() { for u in $(pgrep -f "x86sim pool up .*--pool $P"); do [[ $(awk '{ print $3 }' "/proc/$u/stat" 2> /dev/null) == T ]] && echo "$u"; done | head -n 1; }
+# `pool up` with X86SIM_IDLE_TEST_STOP=$1, until it stops there (up to $2 s); its pid in $u
+up_to() {
+    X86SIM_IDLE_TEST_STOP=$1 x86 x86sim pool up "${ph##*-}" --pool $P > "$O/up-$1.log" 2>&1 &
+    upjob=$!
+    for _ in $(seq "$2"); do u=$(stopped_up); [[ -n $u ]] && break; sleep 1; done
+    [[ -n $u ]] || { bad "pool up did not reach $1: $(tail -n 1 "$O/up-$1.log")"; exit 1; }
+}
+release_in_unit() {
+    systemd-run --user --wait --collect --unit=dirty-proof-release --setenv=PATH="$PATH" --setenv=HOME="$HOME" --setenv=SIMYARD_HOME="${SIMYARD_HOME:-}" \
+        --setenv=X86SIM_IDLE_FREEZE="${X86SIM_IDLE_FREEZE:-free}" bash -c "cd $SIMYARD && bin/simyard release --phone $1 > /dev/null; sleep 2" > /dev/null 2>&1
+}
+# the pid of the live GPU helper whose files are in phone $1's state dir, if any
+helper_of() { local f; for f in "$V"/run-a64-$1/mtlvk*.pid; do [[ -e $f && $(cat "/proc/$(cat "$f")/comm" 2> /dev/null) == mtlvk ]] && cat "$f"; done; }
+shot() { x86 x86sim --phone "$1" screenshot "$O/$1.png" > /dev/null 2>&1 && [[ -s $O/$1.png ]]; }
+if [[ $case == helper ]]; then
+    a=$(bin/simyard take --json 2> "$O/take-a.err" | jq -r .phone); b=$(bin/simyard take --json 2> "$O/take-b.err" | jq -r .phone)
+    [[ -n $a && -n $b ]] || { bad "two phones: ${a:-none} ${b:-none}: $(tail -n 1 "$O/take-b.err")"; exit 1; }
+    P=${a%-*}; ha=$(helper_of "$a"); hb=$(helper_of "$b")
+    if [[ -n $ha && -z $hb ]]; then ph=$a guest=$b hp=$ha; elif [[ -z $ha && -n $hb ]]; then ph=$b guest=$a hp=$hb; else bad "not one shared helper: $a ${ha:-none}, $b ${hb:-none}"; exit 1; fi
+    ok "$ph hosts the GPU helper (pid $hp), $guest renders through it"
+    bin/simyard install --phone "$ph" --path "$APP" > /dev/null 2>&1
+    (( $(counter) == 1 )) && ok "Counter installed on $ph" || bad "Counter not installed"
+    dirs0=$(dirs)
+    release_in_unit "$ph"; x86 x86sim pool status --pool $P --json > /dev/null 2>&1
+    dirty && ok "$ph dirty: $(member)" || { bad "$ph not dirty: $(member)"; exit 1; }
+    up_to made-again 900
+    kill -0 "$hp" 2> /dev/null && ok "erased and cloned, before its boot: the helper (pid $hp) lives" || bad "the helper died with the erase"
+    left=$(ls -A "$V/run-a64-$ph" 2> /dev/null | tr '\n' ' ')
+    [[ -n $left && -z $(ls -A "$V/run-a64-$ph" | grep -v '^mtlvk') ]] && ok "the host's state dir keeps only the helper's files: $left" || bad "the host's state dir: $left"
+    shot "$guest" && ok "$guest gives a screenshot" || bad "$guest gives no screenshot"
+    screen=$(bin/simyard screen --phone "$guest" 2>&1) && ok "$guest gives a new screen read: $(head -n 1 <<< "$screen")" || bad "$guest screen read: $(head -n 1 <<< "$screen")"
+    kill -CONT "$u"; wait $upjob; rc=$?
+    (( rc == 0 )) && ! dirty && ok "$ph made again and booted: $(member)" || bad "pool up after the stop: rc $rc, $(member), $(tail -n 1 "$O/up-made-again.log")"
+    (( $(counter) == 0 )) && ok "no Counter on $ph" || bad "Counter is still on $ph"
+    IFS='|' read -r d0 _ _ <<< "$dirs0"; IFS='|' read -r d1 _ _ <<< "$(dirs)"
+    [[ $d1 != "$d0" && $d1 != - ]] && ok "a new data folder" || bad "the same data folder"
+    shot "$ph" && ok "$ph (its new clone) gives a screenshot" || bad "$ph gives no screenshot"
+    x86 x86sim pool up 3 --pool $P > "$O/up-3.log" 2>&1 && shot "$P-3" && ok "a third phone $P-3 booted and gives a screenshot (helper pid $hp $(kill -0 "$hp" 2> /dev/null && echo alive || echo gone))" || bad "the third phone: $(tail -n 1 "$O/up-3.log")"
+    bin/simyard release --phone "$guest" > /dev/null 2>&1
+    sleep 30
+    x86 x86sim pool down --pool $P --force > /dev/null 2>&1
+    say "done (failed=$failed)"
+    exit $failed
+fi
 if [[ $case == nowatch ]]; then
     export X86SIM_IDLE_FREEZE=0
     for w in $(pgrep -f "$data/app/.*x86sim ctl idle watch"); do kill "$w"; done
@@ -87,8 +137,7 @@ down)
     x86 x86sim pool down --pool $P --force > "$O/down.log" 2>&1; say "pool down --force: $(member)"
     ;;
 exit | nowatch | spare | erasekill | clonekill | statefail)
-    systemd-run --user --wait --collect --unit=dirty-proof-release --setenv=PATH="$PATH" --setenv=HOME="$HOME" --setenv=SIMYARD_HOME="${SIMYARD_HOME:-}" \
-        --setenv=X86SIM_IDLE_FREEZE="${X86SIM_IDLE_FREEZE:-free}" bash -c "cd $SIMYARD && bin/simyard release --phone $p > /dev/null; sleep 2" > /dev/null 2>&1
+    release_in_unit "$p"
     say "the release's unit ended: $(member)"
     ;;
 kill)
@@ -124,15 +173,6 @@ if [[ $case == nowatch ]]; then
     grep -q "needs pool up" "$O/take-raw.err" && (( $(date +%s) - a < 30 )) && ok "refused at once: needs pool up" || bad "not refused at once with needs pool up"
     [[ $(dirs) == "$dirs0" ]] && dirty && ok "the dirty $ph is as it was (same folders, dirty)" || bad "the take touched $ph: $(dirs) $(member)"
 fi
-# the x86sim process of a `pool up` stopped at a test step (state T)
-stopped_up() { for u in $(pgrep -f "x86sim pool up .*--pool $P"); do [[ $(awk '{ print $3 }' "/proc/$u/stat" 2> /dev/null) == T ]] && echo "$u"; done | head -n 1; }
-# `pool up` with X86SIM_IDLE_TEST_STOP=$1, until it stops there (up to $2 s); its pid in $u
-up_to() {
-    X86SIM_IDLE_TEST_STOP=$1 x86 x86sim pool up "${ph##*-}" --pool $P > "$O/up-$1.log" 2>&1 &
-    upjob=$!
-    for _ in $(seq "$2"); do u=$(stopped_up); [[ -n $u ]] && break; sleep 1; done
-    [[ -n $u ]] || { bad "pool up did not reach $1: $(tail -n 1 "$O/up-$1.log")"; exit 1; }
-}
 case $case in
 erasekill)
     up_to erase-folder-gone 600
