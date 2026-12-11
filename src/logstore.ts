@@ -10,7 +10,8 @@ import { data } from "./x86sim.ts";
 const books = ["Persist", "Special", "Signpost", "HighVolume"];
 
 // What a book keeps: its newest files up to this many bytes, and always the two newest (logd writes to the last).
-export const bookBytes = 64 * 1024 * 1024;
+// The same cap as x86Sim's live trim during a lease, where the patch set has one (patches/0071).
+export const bookBytes = 8 * 1024 * 1024;
 
 // Deletes the oldest files of each book of `store` beyond `keep` bytes. Returns the bytes freed. logd finds its
 // files by listing the folder each time it purges, so a file that is gone is simply not there for it.

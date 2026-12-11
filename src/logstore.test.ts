@@ -1,4 +1,11 @@
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import {
+	mkdir,
+	mkdtemp,
+	readdir,
+	rm,
+	truncate,
+	writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
@@ -32,6 +39,27 @@ test("a book keeps its newest files up to the limit, and the two newest whatever
 		]);
 		expect(await readdir(join(store, "timesync"))).toEqual([file(1)]);
 		expect(await trimLogStore(store, 100)).toBe(0);
+	} finally {
+		await rm(store, { recursive: true });
+	}
+});
+
+test("by default a book keeps 8 MB", async () => {
+	const store = await mkdtemp(join(tmpdir(), "simyard-logstore-"));
+	try {
+		await mkdir(join(store, "Persist"));
+		// four files of 3 MB, sparse: the two newest (6 MB) stay, a third would pass 8 MB
+		const names = [1, 2, 3, 4].map(
+			(n) => `${n.toString(16).padStart(16, "0")}.tracev3`,
+		);
+		for (const name of names) {
+			await writeFile(join(store, "Persist", name), "");
+			await truncate(join(store, "Persist", name), 3 * 1024 * 1024);
+		}
+		expect(await trimLogStore(store)).toBe(2 * 3 * 1024 * 1024);
+		expect((await readdir(join(store, "Persist"))).sort()).toEqual(
+			names.slice(2),
+		);
 	} finally {
 		await rm(store, { recursive: true });
 	}
