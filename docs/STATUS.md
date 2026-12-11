@@ -130,6 +130,7 @@ One switch only you can flip, and two things to know:
     x86Sim copies. Small, no privileges.
   - Neon's estimate for one iOS version and five phones: 21.3 GB today, about 13 GB without sudo, about 9.8 GB
     with the volume. Mostly estimates. Waiting for Doc's go before starting anything.
+
 Doc's instruction on 2026-12-04: finish everything still open.
 - **Safe base merged (PR #15, 2026-12-04 night).** GPT Sol's cautious integration of Neon's four PRs (#10, #11,
   #13, #14, now closed) plus two fixes found while testing it. End-to-end test on devbox: 42 of 42 passed.
