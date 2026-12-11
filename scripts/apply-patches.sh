@@ -325,16 +325,6 @@ build_jit() {
     fi
 }
 
-mkdir -p "$base/tmp"
-build=
-stage=
-shim_tree=
-cleanup() {
-    if [[ -n $build ]]; then rm -rf -- "$build"; fi
-    if [[ -n $stage ]]; then rm -rf -- "$stage"; fi
-    if [[ -n $shim_tree ]]; then rm -rf -- "$shim_tree"; fi
-}
-trap cleanup EXIT
 # Launchers current: only the shims can be due (the toolchain arrived, or they changed)
 if $launchers_current; then
     shim_step
@@ -348,18 +338,18 @@ if [[ $action != revert ]]; then
     build=$(mktemp -d "$base/tmp/patch-build.XXXXXX")
     # Cargo's registry goes with the build folder, unless SIMYARD_CARGO_HOME names one to keep
     export CARGO_HOME="${SIMYARD_CARGO_HOME:-$build/cargo}"
+    sources_into "$build" "${sources[@]}"
+    for patch in "${launcher_patches[@]}"; do
+        git -C "$build" apply --check "$patch"
+        git -C "$build" apply "$patch"
+    done
+    # (after the sources: a clone wants an empty folder)
     if ! command -v cmake >/dev/null; then
         unpack_debs cmake cmake-data libjsoncpp26 librhash1 libarchive13t64
         export LD_LIBRARY_PATH="$build/debs/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
         CMAKE_ROOT=$(printf '%s\n' "$build"/debs/usr/share/cmake-* | tail -n 1)
         export CMAKE_ROOT
     fi
-
-    sources_into "$build" "${sources[@]}"
-    for patch in "${launcher_patches[@]}"; do
-        git -C "$build" apply --check "$patch"
-        git -C "$build" apply "$patch"
-    done
     args=()
     for bin in "${bins[@]}"; do args+=(--bin "$bin"); done
     "$scripts/disk-guard.sh" "$base" env CARGO_TARGET_DIR="$build/target" \
