@@ -1,21 +1,21 @@
 {
 	"x86sim": {
 		"repo": "x86sim/x86sim",
-		"release": "v0.10.2"
+		"release": "v0.12.0"
 	},
 	"darling": {
 		"repo": "x86sim/darling",
 		"branch": "x86sim",
-		"sha": "314f0136a2b48fa408d5928d6f800de86d3a3b29"
+		"sha": "59e616082c598d0c684cd73d83f1fab79e6f4977"
 	},
 	"dynarmic": {
 		"repo": "x86sim/dynarmic",
 		"branch": "x86sim",
-		"sha": "4c0aa65e585cb94cef7cd0a0b77824dcd6a5256b"
+		"sha": "e3ab5d90af011e68dbe6bcca78b95a80d6e8b35c"
 	},
 	"metal2vulkan": {
 		"repo": "x86sim/metal2vulkan",
 		"branch": "x86sim",
-		"sha": "635a4c21ba7813998fc48027b9d60a13b98c8604"
+		"sha": "0d011965f38c64dd85144f88a20e72db312df9d0"
 	}
 }

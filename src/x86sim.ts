@@ -16,6 +16,7 @@ import { promisify } from "node:util";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { type } from "arktype";
+import type { RecordedLease } from "./pool.ts";
 import { parseUpstreamPins } from "./upstream.ts";
 
 // Everything simyard keeps on disk: x86Sim, its data, Apple's runtimes, caches.
@@ -70,8 +71,6 @@ const env = {
 	X86SIM_APPLESIM: join(data, "applesim"),
 	X86SIM_DARLING_MODE: "userns",
 	X86SIM_PREFIX: join(scripts, "userns"),
-	// Older experimental launchers enabled overlays unless explicitly disabled.
-	X86SIM_POOL_OVERLAY: process.env.X86SIM_POOL_OVERLAY ?? "0",
 	// Which phones are frozen while nobody uses them (patches/0030: no CPU, memory kept, thawed by the next use).
 	// "free": pool phones nobody holds, 20 s after their reset. A number of seconds: also a leased phone no
 	// command, recording or viewer has used for that long, which then sleeps between actions (its apps make no
@@ -88,12 +87,8 @@ export const appImageCommand = { file: appImage, env } as const;
 
 type ToolName = "x86sim" | "aot" | "mcp" | "ctl";
 
-const toolBinaryNames: Record<ToolName, string> = {
-	x86sim: "x86sim",
-	aot: "x86sim-aot",
-	mcp: "x86sim-mcp",
-	ctl: "x86sim-ctl",
-};
+// x86Sim is one binary since v0.11: `x86sim aot|ctl|mcp ARGS`. The arguments that pick `tool` in it.
+const subcommand = (tool: ToolName) => (tool === "x86sim" ? [] : [tool]);
 
 // AppRun initializes and repairs the payload. Only bypass it when its pinned
 // userns layout is already active. Setup and builds still run through AppRun.
@@ -105,23 +100,10 @@ export function resolveToolCommand(
 	const dir = override?.appDir ?? appDir;
 	const root = override?.data ?? data;
 	const scratch = override?.cache ?? cache;
-	const bin = join(dir, "tools/launcher/target/release", toolBinaryNames[tool]);
-	// AppRun has an entry for every tool but x86sim-ctl, which is started from AppRun's shell instead (the same
-	// environment, X86SIM_APP included).
-	const fallback =
-		tool === "ctl"
-			? {
-					command: appImage,
-					args: [
-						"shell",
-						"-c",
-						`exec "$X86SIM_APP/tools/launcher/target/release/${toolBinaryNames.ctl}" "$@"`,
-						toolBinaryNames.ctl,
-						...args,
-					],
-					env: { ...env, SHELL: "/bin/sh" },
-				}
-			: { command: appImage, args: [tool, ...args], env };
+	const bin = join(dir, "tools/launcher/target/release/x86sim");
+	const toolArgs = [...subcommand(tool), ...args];
+	// AppRun's `x86sim` entry runs the payload's binary with the rest (it has no entry of its own for ctl).
+	const fallback = { command: appImage, args: ["x86sim", ...toolArgs], env };
 	if (process.env.X86SIM_REFRESH_PAYLOAD || !existsSync(join(dir, ".complete")))
 		return fallback;
 	try {
@@ -151,7 +133,7 @@ export function resolveToolCommand(
 			return fallback;
 		return {
 			command: bin,
-			args: [...args],
+			args: toolArgs,
 			env: {
 				...env,
 				X86SIM_ROOT: root,
@@ -168,8 +150,6 @@ export function resolveToolCommand(
 	}
 }
 
-// Runs one of the AppImage's tools and returns its stdout. `tool` is "x86sim" (devices, apps, screen) or "aot"
-// (x86sim-aot: start, stop and status of phones). Throws with x86Sim's stderr when the command fails.
 // True when a systemd user manager can be asked for a scope (a login session or a service with a user bus).
 const hasUserScopes =
 	existsSync(join(process.env.XDG_RUNTIME_DIR ?? "/nonexistent", "bus")) &&
@@ -180,7 +160,15 @@ const hasUserScopes =
 // helpers outlive the session that started them (an agent's cgroup scope is killed when the agent ends).
 // `lock` is a file the command holds with flock(1) while it runs, waiting for whoever holds it now.
 // `env` adds variables for this one command.
-export async function run(
+// Runs one of the AppImage's tools and returns its stdout. `tool` is "x86sim" (devices, apps, screen), "aot"
+// (`x86sim aot`: start, stop and status of phones) or "ctl". Throws with x86Sim's stderr when the command fails.
+export async function run(...a: Parameters<typeof runOutput>) {
+	return (await runOutput(...a)).stdout;
+}
+
+// `run`, returning stderr too: what a tool says there when it succeeds (`pool up` names the host limit it
+// stopped at there and still exits 0).
+export async function runOutput(
 	tool: Exclude<ToolName, "mcp">,
 	args: readonly string[],
 	options: {
@@ -218,15 +206,10 @@ export async function run(
 				}
 			: direct;
 	try {
-		const { stdout } = await promisify(execFile)(
-			resolved.command,
-			resolved.args,
-			{
-				env: resolved.env,
-				maxBuffer: 64 * 1024 * 1024,
-			},
-		);
-		return stdout;
+		return await promisify(execFile)(resolved.command, resolved.args, {
+			env: resolved.env,
+			maxBuffer: 64 * 1024 * 1024,
+		});
 	} catch (error) {
 		const e = error as { stderr?: string; message: string };
 		throw new Error(
@@ -242,7 +225,7 @@ export function keepAwake(phone: string) {
 	return holdAwake(phone, resolveToolCommand("ctl", ["idle", "hold", phone]));
 }
 
-// Runs `x86sim-ctl idle hold` as given and resolves once it says the phone runs (its first line is exactly
+// Runs `x86sim ctl idle hold` as given and resolves once it says the phone runs (its first line is exactly
 // "ready", printed once the kernel reports the phone thawed); the returned function ends the hold. Throws when it
 // says anything else or ends without saying so. A launcher without the patch has no such tool and freezes
 // nothing: then there is nothing to hold.
@@ -271,7 +254,7 @@ export async function holdAwake(
 		child.kill();
 		if (said.includes('unknown tool "idle"')) return () => {};
 		throw new Error(
-			`Could not wake ${phone}: ${said.trim() || "x86sim-ctl idle hold ended without an answer"}`,
+			`Could not wake ${phone}: ${said.trim() || "x86sim ctl idle hold ended without an answer"}`,
 		);
 	}
 	return () => {
@@ -292,21 +275,24 @@ export async function installedRuntimes() {
 	return dirs.flatMap((d) => parseRuntimeDir(d) ?? []);
 }
 
-// One phone as `x86sim-aot sim status --json` reports it. Only the fields simyard reads.
+// `x86sim aot sim status --json` (x86Sim's "phones" output, docs/JSON.md): every phone. Only the fields simyard
+// reads.
 const Status = type({
-	name: "string",
-	model: "string",
-	// "off" | "starting" | "running" | "stopping" | "unresponsive"
-	state: "string",
-	"input?": "string | null",
-	// PSS of the phone's own processes, without the GPU helper
-	memory_mb: "number",
-	// PSS of the GPU helper (mtlvk), shared by `gpu_shared_by` running phones
-	gpu_memory_mb: "number | null",
-	gpu_shared_by: "number | null",
-	processes: "number",
-	path: "string",
-}).array();
+	phones: type({
+		name: "string",
+		model: "string",
+		// "off" | "starting" | "running" | "stopping" | "unresponsive"
+		state: "string",
+		"input?": "string | null",
+		// PSS of the phone's own processes, without the GPU helper
+		memory_mb: "number",
+		// PSS of the GPU helper (mtlvk), shared by `gpu_shared_by` running phones
+		gpu_memory_mb: "number | null",
+		gpu_shared_by: "number | null",
+		processes: "number",
+		path: "string",
+	}).array(),
+});
 
 export type Phone = Awaited<ReturnType<typeof phones>>[number];
 
@@ -314,11 +300,11 @@ export type Phone = Awaited<ReturnType<typeof phones>>[number];
 // `--sample 0` skips x86Sim's CPU measurement, which simyard does not read and which takes a second
 // (patches/0032; a launcher without the patch ignores the flag and takes that second).
 export async function phones() {
-	const status = Status.assert(
+	const { phones } = Status.assert(
 		JSON.parse(await run("aot", ["sim", "status", "--json", "--sample", "0"])),
 	);
 	return Promise.all(
-		status.map(async (s) => {
+		phones.map(async (s) => {
 			const dir = await readFile(join(s.path, "runtime"), "utf8").catch(
 				() => "",
 			);
@@ -451,15 +437,20 @@ export async function agentAction(name: string, args: Record<string, unknown>) {
 	}
 }
 
-// The AppImage shell sets the same runtime environment as its CLI.
-export async function record(phone: string, path?: string) {
+// Starts a recording of `phone` at `path` for `lease` (it ends with that lease, see record.ts), or with no path
+// stops and finalizes the one it has. The AppImage shell sets the same runtime environment as its CLI.
+export async function record(
+	phone: string,
+	path?: string,
+	lease?: RecordedLease,
+) {
 	const dir = join(home, "recordings");
 	await mkdir(dir, { recursive: true, mode: 0o700 });
 	const worker = fileURLToPath(new URL("./record.ts", import.meta.url));
 	const args = [
 		"shell",
 		"-c",
-		'exec flock --close "$1" "$2" "$3" "$4" "$5" "$6"',
+		'exec flock --close "$1" "$2" "$3" "$4" "$5" "$6" "$7"',
 		"simyard",
 		join(dir, `${phone}.lock`),
 		process.execPath,
@@ -467,6 +458,7 @@ export async function record(phone: string, path?: string) {
 		dir,
 		phone,
 		path ?? "",
+		lease ? JSON.stringify(lease) : "",
 	];
 	const { stdout } = await promisify(execFile)(appImage, args, {
 		env: { ...env, SHELL: "/bin/sh" },

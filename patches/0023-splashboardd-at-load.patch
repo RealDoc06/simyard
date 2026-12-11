@@ -11,14 +11,12 @@ Started this early in a first boot it aborted once in its warm-up
 ("Unable to query displays from server"), so launchd starts it again after a
 crash (KeepAlive SuccessfulExit false).
 ---
- tools/launcher/core/src/mksimdevice.rs | 9 +++++++++
- 1 file changed, 9 insertions(+)
 
 diff --git a/tools/launcher/core/src/mksimdevice.rs b/tools/launcher/core/src/mksimdevice.rs
-index fe65238..a82fb05 100644
+index 7672d31..195b5fe 100644
 --- a/tools/launcher/core/src/mksimdevice.rs
 +++ b/tools/launcher/core/src/mksimdevice.rs
-@@ -604,6 +604,15 @@ fn runtime_job(c: &Ctx, flags: &mut Flags, job: &str, angels: &Path, udid: &str,
+@@ -616,6 +616,15 @@ fn runtime_job(c: &Ctx, flags: &mut Flags, job: &str, angels: &Path, udid: &str,
      if job == "com.apple.SpringBoard" && c.env.is("X86SIM_DELAY_SB", "1") {
          p.remove("RunAtLoad");
      }
@@ -33,4 +31,4 @@ index fe65238..a82fb05 100644
 +    }
      let mut envs: Vec<(String, String)> = vec![];
      if c.env.is("X86SIM_JOBLOG", "1") {
-         p.insert("StandardOutPath".into(), c.log(job));
+         p.insert("StandardOutPath".into(), c.log(job).into());

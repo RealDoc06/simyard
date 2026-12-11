@@ -18,7 +18,7 @@ SHELL=/bin/bash "${app[0]}" shell -c '
     tables="$X86SIM_ROOT/cli/libexec/arm64"
     if [[ ! -s "$tables/placement-$1.txt" ]]; then
         seed="$tables/placement-24B8117.txt"
-        "$X86SIM_APP/tools/launcher/target/release/x86sim-ctl" mkplacement "$X86SIM_CACHE/jc-$1/placement.txt" "$seed"
+        "$X86SIM_APP/tools/launcher/target/release/x86sim" ctl mkplacement "$X86SIM_CACHE/jc-$1/placement.txt" "$seed"
         test -s "$X86SIM_CACHE/jc-$1/placement.txt"
     fi
 ' smoke "$build"

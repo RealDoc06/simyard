@@ -1,15 +1,12 @@
 Subject: [PATCH] boot: run the search knowledge services and dasd on iOS for Settings' progress row
 
 ---
- tools/launcher/core/src/boot/jobs.rs       | 14 ++++++++++++--
- tools/launcher/core/src/services/jetsam.rs |  8 ++++++--
- 2 files changed, 18 insertions(+), 4 deletions(-)
 
 diff --git a/tools/launcher/core/src/boot/jobs.rs b/tools/launcher/core/src/boot/jobs.rs
-index b89d105..c46e85d 100644
+index 1d500b9..8f49d14 100644
 --- a/tools/launcher/core/src/boot/jobs.rs
 +++ b/tools/launcher/core/src/boot/jobs.rs
-@@ -189,6 +189,11 @@ const MIN: &str = "com.apple.cfprefsd.xpc.daemon com.apple.cfprefsd.xpc.daemon.s
+@@ -196,6 +196,11 @@ const MIN: &str = "com.apple.cfprefsd.xpc.daemon com.apple.cfprefsd.xpc.daemon.s
  // the generated default comes first). Without the job the request failed ("cannot get endpoint for mach
  // com.apple.splashboard.launchimage service") and the zoom showed a black card, then a black screen until the app's
  // first frame, where Apple's 27.2 simulator shows the app's snapshot or launch screen (App-prefs: on a warm Settings).
@@ -21,7 +18,7 @@ index b89d105..c46e85d 100644
  const UI: &str = "com.apple.installcoordinationd com.apple.mobiletimerd com.apple.backboardd com.apple.SpringBoard
      com.apple.sleepd com.apple.TextInput.kbd com.apple.FileCoordination com.apple.usernotificationsd
      com.apple.InputUI com.apple.assistantd com.apple.assetsd com.apple.geod com.apple.navd com.apple.Maps.mapssyncd
-@@ -210,7 +215,8 @@ const UI: &str = "com.apple.installcoordinationd com.apple.mobiletimerd com.appl
+@@ -217,7 +222,8 @@ const UI: &str = "com.apple.installcoordinationd com.apple.mobiletimerd com.appl
      com.apple.ScreenTimeAgent com.apple.dmd com.apple.videosubscriptionsd com.apple.managedappdistributiond
      com.apple.shazamd com.apple.backgroundassets.user com.apple.merchantd com.apple.itunescloudd
      com.apple.sensorkitd com.apple.biomed com.apple.WebBookmarks.webbookmarksd com.apple.intelligencecontextd
@@ -31,7 +28,7 @@ index b89d105..c46e85d 100644
  // eligibilityd (iOS since xctest-parity, as visionOS below): runs at boot until it has written
  // /var/db/eligibilityd/eligibility.plist (KeepAlive PathState), then exits, as in Apple's simulators. Without the file
  // every app's (and hosted test's) os_eligibility read logged "[library] load_eligibility_plist: Failed to open
-@@ -250,7 +256,11 @@ fn ours(platform: &str, hostdir: &str, fm: bool, hid: bool) -> Vec<String> {
+@@ -257,7 +263,11 @@ fn ours(platform: &str, hostdir: &str, fm: bool, hid: bool) -> Vec<String> {
      let h = |n: &str| format!("host/{n}/{hostdir}/{n}");
      let mut v = vec![];
      if fm && matches!(platform, "ios" | "xros") {
@@ -45,10 +42,10 @@ index b89d105..c46e85d 100644
      }
      v.push(format!("com.x86sim.openurl={}", h("openurl")));
 diff --git a/tools/launcher/core/src/services/jetsam.rs b/tools/launcher/core/src/services/jetsam.rs
-index a87ef7f..d415053 100644
+index ba5e2b0..5dda19c 100644
 --- a/tools/launcher/core/src/services/jetsam.rs
 +++ b/tools/launcher/core/src/services/jetsam.rs
-@@ -41,8 +41,12 @@ com.apple.MobileAsset.DownloadService.Builtin,siriactionsd,assetsubscriptiond,Ap
+@@ -44,8 +44,12 @@ com.apple.MobileAsset.DownloadService.Builtin,siriactionsd,assetsubscriptiond,Ap
  /// kept although idle-exit-able: relaunched at once by a client (RAM 7, RAM 9), or losing state on a kill (axassetsd's
  /// voice database), or slowing every Settings open (assistantd, Launch 1). splashboardd: SpringBoard waits 2 s for a
  /// launch image (every cold launch, every launch by URL); started again here it took 2.2-2.3 s, the wait ran out and
@@ -63,6 +60,3 @@ index a87ef7f..d415053 100644
  /// reclaimed even while dirty (an XPC transaction nobody ends; RAM 4, RAM 10)
  const DIRTY_OK: &str = "siriactionsd,corespeechd";
  /// system apps and UI angels: never reclaimed, never "the app in front" (Platforms 1/2, RAM 14: visionOS shell apps,
--- 
-2.47.3
-

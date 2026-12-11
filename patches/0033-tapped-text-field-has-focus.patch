@@ -8,22 +8,28 @@ focused text field". An app's own first keyboard keeps its main thread busy for 
 
 - tap on an enabled native text field waits until that field has the focus (asked of its own process and matched
   as type matches it), as a tap on an app icon waits for the app: up to FIRST_FOCUS_WAIT, counted only while the
-  app answers (a "busy" answer is none), 30 s at most, ended when the app is gone. A field that has the focus
-  already, or takes it at once, costs one question.
-- type without a target asks for the focus again for up to FIRST_FOCUS_WAIT while a process on screen has not
+  app answers (a "busy" answer is none), 60 s at most (FIRST_FOCUS_MAX), ended when the app is gone. A field that
+  has the focus already, or takes it at once, costs one question. 60 s is twice the slowest first focus measured
+  on the lab VM (x86Sim v0.10.2 and v0.12.0, 9 boots: 18 to 33 s after a normal take, the first keyboard costing
+  25 to 30 s of CPU in InputUI, the app and kbd); it was 30 s, at the edge of that. Re-measure on slower cores.
+- type without a target asks for the focus again, within the same budget, while a process on screen has not
   answered (or answered busy) or the last snapshot shows a focused field (a tap by coordinates, a tap from another
   command). No process is asked past that limit. When every process answers and none has the focus it fails at
-  once, as before.
+  once, as before. (It used a plain 8 s before: on the lab a type right after a tap that saw the field focused
+  still failed, on v0.10.2 and v0.12.0.)
+
+On x86Sim v0.12.0, whose axact.rs has its own private takes_focus(e, f) (#222: is f the focus of e, for
+fill and type --into), the check for a field a tap focuses is named tap_focuses.
 ---
- tools/launcher/core/src/ax.rs    | 10 ++--
- tools/launcher/core/src/axact.rs | 91 ++++++++++++++++++++++++++++++--
- 2 files changed, 93 insertions(+), 8 deletions(-)
+ tools/launcher/core/src/ax.rs    |  10 ++++--
+ tools/launcher/core/src/axact.rs | 132 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++---
+ 2 files changed, 134 insertions(+), 8 deletions(-)
 
 diff --git a/tools/launcher/core/src/ax.rs b/tools/launcher/core/src/ax.rs
-index f6f0d74..8867f52 100644
+index f731b150..6ef5603b 100644
 --- a/tools/launcher/core/src/ax.rs
 +++ b/tools/launcher/core/src/ax.rs
-@@ -1705,8 +1705,8 @@ pub fn tap(inst: &Instance, target: &str, hold_ms: u64, after: After) -> Result<
+@@ -1749,8 +1749,8 @@ pub fn tap(inst: &Instance, target: &str, hold_ms: u64, after: After) -> Result<
      if inst.platform == "xros" {
          return xr_activate(inst, target, hold_ms, after);
      }
@@ -34,16 +40,16 @@ index f6f0d74..8867f52 100644
          _ => {
              let (mut e, mut snap) = resolve(inst, target)?;
              if e.offscreen {
-@@ -1722,7 +1722,7 @@ pub fn tap(inst: &Instance, target: &str, hold_ms: u64, after: After) -> Result<
+@@ -1766,7 +1766,7 @@ pub fn tap(inst: &Instance, target: &str, hold_ms: u64, after: After) -> Result<
              }
              let sp = snap.space_of(&e);
              let (x, y) = e.center(sp.size);
--            (x, y, format!("@{} {} {}", e.r, e.role, e.label.as_deref().map(quote).unwrap_or_default()), Some(snap), sp)
-+            (x, y, format!("@{} {} {}", e.r, e.role, e.label.as_deref().map(quote).unwrap_or_default()), Some(snap), sp, crate::axact::takes_focus(&e).then(|| e.clone()))
+-            (x, y, e.brief(), Some(snap), sp)
++            (x, y, e.brief(), Some(snap), sp, crate::axact::tap_focuses(&e).then(|| e.clone()))
          }
      };
      anyhow::ensure!(simhid_up(inst), "{}: its touch input (host/indigohid) does not answer (is the device still starting?)", inst.name);
-@@ -1752,6 +1752,10 @@ pub fn tap(inst: &Instance, target: &str, hold_ms: u64, after: After) -> Result<
+@@ -1796,6 +1796,10 @@ pub fn tap(inst: &Instance, target: &str, hold_ms: u64, after: After) -> Result<
                  }
              }
          }
@@ -55,10 +61,22 @@ index f6f0d74..8867f52 100644
      Ok(outcome(inst, did, before, after))
  }
 diff --git a/tools/launcher/core/src/axact.rs b/tools/launcher/core/src/axact.rs
-index 9ca8ef3..1186cca 100644
+index 06527f0f..5c668a8a 100644
 --- a/tools/launcher/core/src/axact.rs
 +++ b/tools/launcher/core/src/axact.rs
-@@ -35,18 +35,99 @@ fn with_pid(mut v: Value, pid: u32) -> Value {
+@@ -21,6 +21,11 @@ pub const FOCUS_WAIT: Duration = Duration::from_secs(2);
+ /// ... and, while nothing has the focus yet, for a first one: the keyboard's first appearance in a process (its
+ /// input system loading under the translator) can take several seconds before the field becomes first responder
+ pub const FIRST_FOCUS_WAIT: Duration = Duration::from_secs(8);
++/// ... and in all, busy answers included: twice the slowest first focus measured. On the lab VM (x86Sim v0.10.2 and
++/// v0.12.0, iOS 27.3, a phone taken from its pool 4 to 6 minutes after the boot began) a tap on a SwiftUI field
++/// had the focus after 18 to 33 s; the first keyboard costs 25 to 30 s of CPU there (InputUI, the app, kbd).
++/// Re-measure on slower cores before changing it.
++const FIRST_FOCUS_MAX: Duration = Duration::from_secs(60);
+ 
+ /// The first responder of one process (simax `focus`), when it has one
+ pub fn focus_of(inst: &Instance, pid: u32) -> Option<Value> {
+@@ -35,18 +40,119 @@ fn with_pid(mut v: Value, pid: u32) -> Value {
  
  /// The focused text input on screen: apps first, SpringBoard (Spotlight, alerts' fields) last
  pub fn focus_any(inst: &Instance) -> Option<Value> {
@@ -101,27 +119,47 @@ index 9ca8ef3..1186cca 100644
 +}
 +
 +/// A native text field: a tap on it gives it the focus (not a web page's field, where the content view has it, nor
-+/// an engine's own, which has no first responder)
-+pub fn takes_focus(e: &El) -> bool {
++/// an engine's own, which has no first responder). Not [`takes_focus`], which checks a focus already given.
++pub fn tap_focuses(e: &El) -> bool {
 +    e.enabled && !e.web && !engine_field(e) && matches!(e.role.as_str(), "textfield" | "securefield" | "searchfield" | "textview")
 +}
 +
 +/// One question to a process, at most
 +const ASK: Duration = Duration::from_millis(1500);
 +
-+/// After a tap on text field `e` ([`takes_focus`]): waits until `e` has the focus (asked of its own process,
-+/// matched as `type` matches it, so another field that had the focus does not end the wait). Measured on a phone
-+/// just booted (Settings' search field, 8-core Ryzen 1700): the app did not answer for 10 s after the touch (the
-+/// first keyboard of the boot loading), then answered without a focus for another 3 to 4 s before the field had it;
-+/// the tap had returned a screen without keyboard and a `type` right after it failed with "no focused text field".
-+/// So FIRST_FOCUS_WAIT is counted only while the app answers (a busy answer is none), 30 s at most in all, and the
-+/// wait ends when the app is gone. A field that is focused already, or takes the focus at once, costs one question.
++/// How long a wait for the first keyboard of a boot may take: FIRST_FOCUS_WAIT of questions a process answered,
++/// FIRST_FOCUS_MAX in all. A question nobody answered, or answered busy, is the keyboard still loading in that app's
++/// main thread and does not count: measured on a phone just booted, the app did not answer for 10 s after the touch and then answered
++/// without a focus for another 3 to 4 s (Settings' search field, 8-core Ryzen 1700). A `type` right after a tap
++/// that saw the focus waits the same way: the keyboard coming up can keep the app busy past a plain 8 s.
++struct FocusBudget {
++    left: Duration,
++    until: Instant,
++}
++
++impl FocusBudget {
++    fn new(now: Instant) -> FocusBudget {
++        FocusBudget { left: FIRST_FOCUS_WAIT, until: now + FIRST_FOCUS_MAX }
++    }
++
++    /// A question asked at `asked` has ended at `now`, `answered` or not: is there time left for another?
++    fn spend(&mut self, asked: Instant, answered: bool, now: Instant) -> bool {
++        if answered {
++            self.left = self.left.saturating_sub(now.saturating_duration_since(asked));
++        }
++        !self.left.is_zero() && now < self.until
++    }
++}
++
++/// After a tap on text field `e` ([`tap_focuses`]): waits until `e` has the focus (asked of its own process,
++/// matched as `type` matches it, so another field that had the focus does not end the wait), within a
++/// [`FocusBudget`]; the wait ends when the app is gone. A field that is focused already, or takes the focus at once,
++/// costs one question.
 +pub fn await_text_focus(inst: &Instance, e: &El) {
-+    let until = Instant::now() + Duration::from_secs(30);
-+    let mut left = FIRST_FOCUS_WAIT;
++    let mut budget = FocusBudget::new(Instant::now());
 +    loop {
 +        let t = Instant::now();
-+        let wait = until.saturating_duration_since(t).min(ASK);
++        let wait = budget.until.saturating_duration_since(t).min(ASK);
 +        if wait.is_zero() || !ax::endpoints(inst).iter().any(|ep| ax::pid_of_sock(&ep.sock) == e.pid) {
 +            return;
 +        }
@@ -132,37 +170,37 @@ index 9ca8ef3..1186cca 100644
 +            Err(_) => false,
 +        };
 +        std::thread::sleep(Duration::from_millis(250));
-+        if answered {
-+            left = left.saturating_sub(t.elapsed());
-+            if left.is_zero() {
-+                return;
-+            }
++        if !budget.spend(t, answered, Instant::now()) {
++            return;
 +        }
 +    }
 +}
 +
-+/// [`focus_any`] for a `type` that follows a tap: asked again for up to FIRST_FOCUS_WAIT while a process on screen
-+/// does not answer, or the last snapshot shows a focused text field that no process confirms yet. The first keyboard
-+/// of a boot keeps the tapped app's main thread busy for 6 to 7 s (measured, Settings' search field and a SwiftUI
-+/// TextField): the tap's own screen then reads "busy (no answer)" or shows the field focused without keys, and `type`
-+/// failed with "no focused text field". When every process answers and none has the focus nothing is waited for.
++/// [`focus_any`] for a `type` that follows a tap: asked again within a [`FocusBudget`] while a process on screen
++/// does not answer, or the last snapshot shows a focused text field that no process confirms yet. The tap's own
++/// screen then reads "busy (no answer)" or shows the field focused without keys, and `type` failed with "no focused
++/// text field". When every process answers and none has the focus nothing is waited for.
 +fn focus_soon(inst: &Instance) -> Option<Value> {
-+    let until = Instant::now() + FIRST_FOCUS_WAIT;
++    let mut budget = FocusBudget::new(Instant::now());
 +    loop {
-+        let (f, all) = focus_asked(inst, Some(until));
++        let t = Instant::now();
++        let (f, all) = focus_asked(inst, Some(budget.until));
 +        if f.is_some() {
 +            return f;
 +        }
 +        let shown = ax::last(inst).is_some_and(|s| s.elements.iter().any(|e| e.focused && !engine_field(e) && matches!(e.role.as_str(), "textfield" | "securefield" | "searchfield" | "textview")));
-+        if (all && !shown) || Instant::now() >= until {
++        if all && !shown {
 +            return None;
 +        }
 +        std::thread::sleep(Duration::from_millis(250));
++        if !budget.spend(t, all, Instant::now()) {
++            return None;
++        }
 +    }
  }
  
  /// One line naming a focused field: `UITextField "Email" (now "a@b.c")`
-@@ -178,7 +259,7 @@ pub fn type_into(inst: &Instance, target: Option<&str>, text: &str, clear: bool,
+@@ -194,7 +300,7 @@ pub fn type_into(inst: &Instance, target: Option<&str>, text: &str, clear: bool,
              let (e, f) = tap_focus(inst, t)?;
              (Some(e), f)
          }
@@ -171,3 +209,26 @@ index 9ca8ef3..1186cca 100644
              Some(f) => (None, f),
              None => {
                  // an engine's own field (Unity's uGUI InputField, read by simax's engine readers) is focused in the
+@@ -891,6 +997,22 @@ mod tests {
+         El { r: "e1".into(), role: "textfield".into(), oid: oid.into(), frame, ..Default::default() }
+     }
+ 
++    #[test]
++    fn a_first_keyboard_wait_counts_answered_questions_only() {
++        let t0 = Instant::now();
++        let s = Duration::from_secs;
++        // busy (no answer) for 20 s: none of the wait is used up, and FIRST_FOCUS_MAX is not reached
++        let mut b = FocusBudget::new(t0);
++        assert!(b.spend(t0, false, t0 + s(20)));
++        // then answered without a focus: FIRST_FOCUS_WAIT of that ends the wait
++        assert!(b.spend(t0 + s(20), true, t0 + s(20) + FIRST_FOCUS_WAIT / 2));
++        assert!(!b.spend(t0 + s(20) + FIRST_FOCUS_WAIT / 2, true, t0 + s(20) + FIRST_FOCUS_WAIT));
++        // never answered: FIRST_FOCUS_MAX in all
++        let mut b = FocusBudget::new(t0);
++        assert!(b.spend(t0, false, t0 + FIRST_FOCUS_MAX - s(1)));
++        assert!(!b.spend(t0 + FIRST_FOCUS_MAX - s(1), false, t0 + FIRST_FOCUS_MAX));
++    }
++
+     #[test]
+     fn focus_matches_the_element_or_a_field_inside_it() {
+         let f = json!({"focused": true, "text_input": true, "oid": "a1", "inside": ["b2", "c3"], "frame": [10.0, 100.0, 200.0, 30.0], "kind": "textfield"});

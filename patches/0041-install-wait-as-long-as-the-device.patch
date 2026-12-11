@@ -7,11 +7,9 @@ busy host, it reported "no answer in 120 s" for an install that then
 finished. The waits are now the Bridge's plus a margin. The answer is also
 looked for every 20 ms at first instead of every 500 ms.
 ---
- tools/launcher/core/src/apps.rs | 12 +++++++++---
- 1 file changed, 9 insertions(+), 3 deletions(-)
 
 diff --git a/tools/launcher/core/src/apps.rs b/tools/launcher/core/src/apps.rs
-index 6fb4b0e..07960ee 100644
+index 6ad5c17..4d81e29 100644
 --- a/tools/launcher/core/src/apps.rs
 +++ b/tools/launcher/core/src/apps.rs
 @@ -33,8 +33,11 @@ fn line_request(data: &Path, line: &str, is_answer: impl Fn(&str) -> bool, timeo
@@ -25,9 +23,9 @@ index 6fb4b0e..07960ee 100644
 +        std::thread::sleep(Duration::from_secs_f64(d));
 +        d = (d * 1.5).min(0.5);
          let Ok(b) = std::fs::read(&log) else { continue };
-         let new = String::from_utf8_lossy(b.get(start as usize..).unwrap_or_default()).into_owned();
+         let new = String::from_utf8_lossy(b.get(start as usize..).unwrap_or_default());
          if let Some(l) = new.lines().find(|l| is_answer(l)) {
-@@ -71,7 +74,9 @@ fn install_app(dev: &Path, app: &Path) -> Result<String> {
+@@ -73,7 +76,9 @@ fn install_app(dev: &Path, app: &Path) -> Result<String> {
      let _ = std::fs::remove_dir_all(stage.join(&base));
      let st = Command::new("cp").arg("-a").arg(app).arg(&stage).status()?;
      anyhow::ensure!(st.success(), "copying {} into the device failed", app.display());
@@ -38,7 +36,7 @@ index 6fb4b0e..07960ee 100644
      let Some(jc) = app_aot_jc(dev) else { return Ok(answer) };
      // the installed copy: the newest container holding it
      let Some(inst) = std::fs::read_dir(data.join("Containers/Bundle/Application"))?
-@@ -110,7 +115,8 @@ pub fn install_at(dev: &Path, input: &str) -> Result<Installed> {
+@@ -112,7 +117,8 @@ pub fn install_at(dev: &Path, input: &str) -> Result<Installed> {
  pub fn uninstall_at(dev: &Path, bundle_id: &str) -> Result<String> {
      crate::simctl::need_booted(&Dev::new(dev))?;
      let data = dev.join("data");
@@ -48,6 +46,3 @@ index 6fb4b0e..07960ee 100644
      let Some(jc) = app_aot_jc(dev).filter(|j| j.join("placement.txt").is_file()) else { return Ok(answer) };
      match aot_update(dev, &jc, &["prune".as_ref(), data.as_os_str()]) {
          Some(l) => Ok(format!("{answer}\n{l}")),
--- 
-2.47.3
-

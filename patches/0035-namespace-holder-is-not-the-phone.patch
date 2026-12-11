@@ -1,0 +1,96 @@
+Subject: [PATCH] devlife: Darling's namespace holder is not the phone that
+ started it
+
+Darling keeps one namespace holder (`sleep 2147483647`) per Darling build.
+It is started by a phone's boot, keeps that boot's A64_DEVICE, and outlives
+the phone, so erase, clone and delete refused that phone ("stop the device
+first") for as long as the runtime stayed mounted. It is told apart by its
+command line and the namespace marker Darling's own script writes for it,
+not by the pid file: two first boots at once both start one, and the one
+whose pid was overwritten lives on all the same.
+
+Known limit: the marker names the namespace, not the holder, so another
+`sleep 2147483647` started inside that namespace with the phone's
+A64_DEVICE is taken for the holder too (out of scope: nothing of simyard
+or x86Sim starts one).
+---
+ tools/launcher/core/src/devlife.rs | 52 +++++++++++++++++++++++++++++-
+ 1 file changed, 51 insertions(+), 1 deletion(-)
+
+diff --git a/tools/launcher/core/src/devlife.rs b/tools/launcher/core/src/devlife.rs
+index 6af96c3..a768d80 100644
+--- a/tools/launcher/core/src/devlife.rs
++++ b/tools/launcher/core/src/devlife.rs
+@@ -75,7 +75,7 @@ pub fn boot_processes(dev: &Path) -> Vec<i64> {
+                     Err(_) => continue,
+                 }
+             }
+-            if realpath(Path::new(&v)) == real {
++            if realpath(Path::new(&v)) == real && !userns_holder(pid) {
+                 out.push(pid);
+             }
+         }
+@@ -86,6 +86,22 @@ pub fn boot_processes(dev: &Path) -> Vec<i64> {
+     out
+ }
+ 
++/// Darling's namespace holder (darling-userns.sh: `sleep 2147483647` in a namespace marked by
++/// /opt/x86sim/.holder-<build>). It keeps the environment of the boot that started it and outlives that phone: it is
++/// not the phone. Known by what it is, not by the pid file: two first boots at once both start one, and the one whose
++/// pid was overwritten lives on as a holder all the same.
++fn userns_holder(pid: i64) -> bool {
++    let cmd = std::fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
++    let marked = || std::fs::read_dir(format!("/proc/{pid}/root/opt/x86sim")).into_iter().flatten().flatten().any(|e| e.file_name().to_string_lossy().starts_with(".holder-"));
++    is_holder_cmdline(&cmd) && marked()
++}
++
++/// The holder's command line (darling-userns.sh: `exec sleep 2147483647`)
++fn is_holder_cmdline(cmd: &[u8]) -> bool {
++    let mut a = cmd.split(|b| *b == 0);
++    a.next().is_some_and(|c| c == b"sleep" || c.ends_with(b"/sleep")) && a.next() == Some(b"2147483647".as_slice())
++}
++
+ /// The exclusive flock on <device>/.lifecycle.lock that erase / clone / save hold while they work: the boot refuses to
+ /// start a device whose lock is held. Let go when dropped.
+ pub struct Lifecycle {
+@@ -216,6 +232,40 @@ mod tests {
+         assert_eq!(realpath(Path::new("/no-such-dir-x86sim/../tmp/x")), std::fs::canonicalize("/tmp").unwrap().join("x"));
+     }
+ 
++    /// Darling's namespace holder is known by its marked namespace and its command line, so one whose pid file names
++    /// another (two first boots at once) is a holder all the same; a plain `sleep` outside it is not
++    #[test]
++    fn an_orphan_holder_is_a_holder() {
++        let o = std::env::temp_dir().join(format!("x86sim-holder-{}", std::process::id()));
++        std::fs::create_dir_all(o.join("x86sim")).unwrap();
++        std::fs::write(o.join("x86sim/.holder-test"), "").unwrap();
++        let mut ns = std::process::Command::new("unshare").args(["-r", "-m", "sh", "-c", "mount --bind \"$1\" /opt && exec sleep 2147483647", "sh"]).arg(&o).spawn().unwrap();
++        let pid = ns.id() as i64;
++        let mut runs = false;
++        for _ in 0..50 {
++            runs = is_holder_cmdline(&std::fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default());
++            if runs || ns.try_wait().is_ok_and(|s| s.is_some()) {
++                break;
++            }
++            std::thread::sleep(std::time::Duration::from_millis(100));
++        }
++        let holder = userns_holder(pid);
++        let _ = ns.kill();
++        let _ = ns.wait();
++        let mut plain = std::process::Command::new("sleep").arg("2147483647").spawn().unwrap();
++        std::thread::sleep(std::time::Duration::from_millis(100));
++        let not = userns_holder(plain.id() as i64);
++        let _ = plain.kill();
++        let _ = plain.wait();
++        std::fs::remove_dir_all(&o).unwrap();
++        if !runs {
++            eprintln!("no unprivileged user namespace here: not tested");
++            return;
++        }
++        assert!(holder, "a holder no pid file names");
++        assert!(!not, "a sleep outside the namespace");
++    }
++
+     #[test]
+     fn slugs() {
+         assert_eq!(slug("My Phone 2"), "my-phone-2");

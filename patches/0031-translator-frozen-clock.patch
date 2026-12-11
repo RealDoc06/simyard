@@ -2,10 +2,6 @@ Subject: [PATCH] arm64jit: mach_absolute_time stands still while the phone is
  frozen (as on a sleeping Mac)
 
 ---
- linux/arm64jit/a64.h        |   1 +
- linux/arm64jit/handlers.cpp | 110 +++++++++++++++++++++++++++++++-----
- linux/arm64jit/jit.cpp      |   5 +-
- 3 files changed, 99 insertions(+), 17 deletions(-)
 
 diff --git a/linux/arm64jit/a64.h b/linux/arm64jit/a64.h
 index 67e6578..63fbaa5 100644

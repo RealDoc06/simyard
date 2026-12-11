@@ -123,7 +123,7 @@ simyard screen --phone tablet
 simyard release --phone tablet
 ```
 
-The optional name is a lease alias. Device actions also accept an explicit x86Sim device name. With one lease, omit `--phone`. x86Sim leases expire after 30 minutes. Release returns the device to the warm pool with x86Sim's app reset. x86Sim's own `pool down --force` drops leases, so use simyard's commands on a pool that is in use. `take` mounts the runtime's image when it is not mounted (after a reboot, for example). x86Sim's own commands (`x86sim pool up`) do not: after a reboot, run `scripts/runtime.sh mount BUILD` before calling x86Sim directly.
+The optional name is a lease alias. Device actions also accept the x86Sim device name of a leased phone. With one lease, omit `--phone`. x86Sim leases expire 30 minutes after the take; actions do not renew them. An action on a phone whose lease ended (released, expired or reaped) is refused: take another. Release returns the device to the warm pool with x86Sim's app reset. x86Sim's own `pool down --force` drops leases, so use simyard's commands on a pool that is in use. `take` mounts the runtime's image when it is not mounted (after a reboot, for example). x86Sim's own commands (`x86sim pool up`) do not: after a reboot, run `scripts/runtime.sh mount BUILD` before calling x86Sim directly.
 
 New default pools boot with Home Screen widgets and live wallpaper enabled. Existing templates have a widget-free layout,
 so the first default `take` after upgrading prepares a fresh template. Set `SIMYARD_LEAN=1` for the CLI, MCP server, or
@@ -171,7 +171,7 @@ that echoes what is typed, and a long list to scroll. Install takes one to two m
 
 ### Screenshots, recordings and MCP
 
-`screenshot --path screen.png` saves a native-size frame. `record_start --path session.mp4` starts a native-size H.264 recording at 30 fps. `record_stop` finalizes the file. The recorder ends automatically after five minutes. Release finalizes an outstanding recording.
+`screenshot --path screen.png` saves a native-size frame. `record_start --path session.mp4` starts a native-size H.264 recording at 30 fps. `record_stop` finalizes the file. The recorder ends automatically after five minutes, and within a few seconds of its lease ending (released, expired or reaped), so it never films the phone's next holder; `record_stop` still returns that file. Release finalizes an outstanding recording.
 
 Start an MCP stdio client with command `/absolute/path/to/bin/simyard` and argument `mcp`. The 17 tools match the CLI commands with a `simyard_` prefix. Screenshots return PNG image content. Use a client timeout of 45 minutes for first-time provisioning. CLI commands accept `--json` and `--help`.
 

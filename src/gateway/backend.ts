@@ -5,7 +5,13 @@ import { join } from "node:path";
 import { z } from "zod";
 import { compareVersions } from "../catalogue.ts";
 import { poolName } from "../pool.ts";
-import { home, installedRuntimes, poolNames, run } from "../x86sim.ts";
+import {
+	finishRecording,
+	home,
+	installedRuntimes,
+	poolNames,
+	run,
+} from "../x86sim.ts";
 
 const varDir = join(home, "x86sim", "data", "var");
 const deviceId = z.string().regex(/^device-a64-[A-Za-z0-9_-]+$/);
@@ -89,9 +95,10 @@ export async function displayFor(phone: string): Promise<Display> {
 }
 
 // Use the same holder format as simyard take and release. A gateway request
-// leases a ready member atomically, without growing a busy pool.
+// leases a ready member atomically, without growing a busy pool. A recording
+// left from the phone's last lease is finalized first, as simyard take does.
 export async function take(offer: Offer, alias: string) {
-	return z
+	const taken = z
 		.object({ phone: z.string(), expires: z.number() })
 		.parse(
 			JSON.parse(
@@ -110,6 +117,13 @@ export async function take(offer: Offer, alias: string) {
 				]),
 			),
 		);
+	try {
+		await finishRecording(taken.phone);
+		return taken;
+	} catch (error) {
+		await run("x86sim", ["pool", "release", taken.phone, "--pool", offer.pool]);
+		throw error;
+	}
 }
 export async function renew(offer: Offer, phone: string, alias: string) {
 	const snapshot = z

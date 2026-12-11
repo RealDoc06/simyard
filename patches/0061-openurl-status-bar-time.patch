@@ -1,8 +1,6 @@
 Subject: [PATCH] openurl: status_bar --time shows a time of day as Apple's simulator does
 
 ---
- host/openurl/devctl.m | 19 +++++++++++++------
- 1 file changed, 13 insertions(+), 6 deletions(-)
 
 diff --git a/host/openurl/devctl.m b/host/openurl/devctl.m
 index 4d6db1d..cf450a6 100644

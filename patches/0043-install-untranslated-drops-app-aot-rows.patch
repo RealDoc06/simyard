@@ -12,17 +12,12 @@ and stale rows go, in the usual transaction. It is skipped while the table
 has no app rows. A translated install drops rows the app already has before
 it places it, so a row is only ever made for the bytes installed with it.
 ---
- tools/launcher/core/src/appcache.rs  | 14 ++++++++++++++
- tools/launcher/core/src/apps.rs      | 25 +++++++++++++++++++++----
- tools/launcher/core/src/bin/aot.rs   |  3 ++-
- tools/launcher/core/src/placement.rs | 18 +++++++++++++++---
- 4 files changed, 52 insertions(+), 8 deletions(-)
 
 diff --git a/tools/launcher/core/src/appcache.rs b/tools/launcher/core/src/appcache.rs
-index 0dd84db..caf8370 100644
+index ee08384..b79becb 100644
 --- a/tools/launcher/core/src/appcache.rs
 +++ b/tools/launcher/core/src/appcache.rs
-@@ -87,9 +87,23 @@ pub fn app_install(p: &Paths, cfg: &Config, apps: &[PathBuf], workers: usize) ->
+@@ -71,9 +71,23 @@ pub fn app_install(p: &Paths, cfg: &Config, apps: &[PathBuf], workers: usize) ->
          })
          .filter(|s| !s.is_empty())
          .collect();
@@ -47,11 +42,11 @@ index 0dd84db..caf8370 100644
  pub fn app_prune(p: &Paths, cfg: &Config, data: Option<&Path>, workers: usize) -> Result<String> {
      transact(p, cfg, Job::Prune(data), vec![], workers)
 diff --git a/tools/launcher/core/src/apps.rs b/tools/launcher/core/src/apps.rs
-index 07960ee..329acc4 100644
+index 4d81e29..33b44c9 100644
 --- a/tools/launcher/core/src/apps.rs
 +++ b/tools/launcher/core/src/apps.rs
-@@ -64,6 +64,20 @@ fn aot_update(dev: &Path, jc: &Path, args: &[&std::ffi::OsStr]) -> Option<String
-     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).lines().last().unwrap_or_default().to_string())
+@@ -66,6 +66,20 @@ fn aot_update(dev: &Path, jc: &Path, args: &[&std::ffi::OsStr]) -> Option<String
+     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).lines().next_back().unwrap_or_default().to_string())
  }
  
 +/// simyard: an install that is not translated (X86SIM_APP_AOT=0) still takes the app out of the placement table:
@@ -71,7 +66,7 @@ index 07960ee..329acc4 100644
  /// Installs a simulator .app on a running device: staged into its data dir (visible in Darling; installd copies it
  /// again), installed by installd, then translated ahead of time (aot_update). Returns the answer lines.
  fn install_app(dev: &Path, app: &Path) -> Result<String> {
-@@ -77,16 +91,19 @@ fn install_app(dev: &Path, app: &Path) -> Result<String> {
+@@ -79,16 +93,19 @@ fn install_app(dev: &Path, app: &Path) -> Result<String> {
      // host/openurl gives the Bridge 300 s for an install (bridge.m bridgeInstall): waiting less here reported "no
      // answer in 120 s" for installs that were still running and then finished (a phone just booted, a busy host)
      let answer = line_request(&data, &format!("install tmp/x86sim-install/{base}"), |l| l.starts_with("install ") && l.contains(&base), 330)?;
@@ -95,11 +90,11 @@ index 07960ee..329acc4 100644
      match aot_update(dev, &jc, &["install".as_ref(), inst.as_os_str()]) {
          Some(l) => Ok(format!("{answer}\n{l}")),
          None => {
-diff --git a/tools/launcher/core/src/bin/aot.rs b/tools/launcher/core/src/bin/aot.rs
-index 73e01f5..afbff71 100644
---- a/tools/launcher/core/src/bin/aot.rs
-+++ b/tools/launcher/core/src/bin/aot.rs
-@@ -201,7 +201,8 @@ fn run() -> Result<()> {
+diff --git a/tools/launcher/core/src/bin/x86sim_parts/aot.rs b/tools/launcher/core/src/bin/x86sim_parts/aot.rs
+index a809faf..80b0971 100644
+--- a/tools/launcher/core/src/bin/x86sim_parts/aot.rs
++++ b/tools/launcher/core/src/bin/x86sim_parts/aot.rs
+@@ -205,7 +205,8 @@ fn run(mut args: Vec<String>) -> Result<()> {
              let msg = match sub.as_str() {
                  "install" if !args.is_empty() => x86sim_core::appcache::app_install(&p, &cfg, &args.iter().map(PathBuf::from).collect::<Vec<_>>(), workers)?,
                  "prune" => x86sim_core::appcache::app_prune(&p, &cfg, args.first().map(std::path::Path::new), workers)?,
@@ -166,6 +161,3 @@ index 52c747c..4efec1e 100644
          return Ok(false);
      }
      // rows stay in table order: existing ones keep their lines, new ones at the end
--- 
-2.47.3
-

@@ -1,8 +1,6 @@
 Subject: [PATCH] repath: delete the search knowledge embedding cache in clones
 
 ---
- tools/launcher/core/src/repath.rs | 3 ++-
- 1 file changed, 2 insertions(+), 1 deletion(-)
 
 diff --git a/tools/launcher/core/src/repath.rs b/tools/launcher/core/src/repath.rs
 index 595cccb..2284714 100644

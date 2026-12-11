@@ -9,8 +9,6 @@ A pool template that was booted more than once, or stayed up after its home scre
   for them again, as it does in a clone of a template stopped before any were written.
 
 ---
- tools/launcher/core/src/repath.rs | 33 ++++++++++++++++++++++++++++++---
- 1 file changed, 30 insertions(+), 3 deletions(-)
 
 diff --git a/tools/launcher/core/src/repath.rs b/tools/launcher/core/src/repath.rs
 index 2284714..a77b75a 100644
