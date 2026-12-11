@@ -123,6 +123,12 @@ One switch only you can flip, and two things to know:
   I relay, keep the machine rules and merge only what Neon approved. Round 1: translated-code chunks, log cap,
   leftovers. Round 2 on the lab: XFS against btrfs with zstd, SquashFS runtime. Then the five-phone
   measurement again for Doc.
+  - Round 1 orders from Neon handed out 2026-12-11, all on the lab, no sudo. Patch agent: `patches/0070`
+    (drop translated-code chunks and first-boot files once the image exists), then `0071` (trim system logs
+    every 10 minutes on running phones, 8 MB per book) and `0072` (template without rebuildable caches). Speed
+    agent: log cap 64 to 8 MB in `src/logstore.ts`, `tools/` without build leftovers, no `.orig` copies, old
+    x86Sim versions removed after a good apply. Fidelity agent checks all of it together afterwards.
+    Left out: resetting phones whose lease expired (Doc's open decision), hard-link sharing on ext4.
 
 - **Disk plan asked of Gemini 4 Neon (2026-12-11, read only, nothing changed).** Doc asked for Neon's view before
   any disk work. Its ranked plan, with my check of each:
