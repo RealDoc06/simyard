@@ -10,7 +10,7 @@
 # shim_step builds those with the app toolchain, or skips them without it.
 # No stock copies are kept: revert, and a translator or shim the patch set
 # no longer changes, get upstream's files back from the AppImage simyard
-# keeps for its launcher, so check, apply and revert need it. Once a set is
+# keeps for its launcher, so apply and revert need it. Once a set is
 # fully applied, the .orig copies older versions of this script made and
 # the payloads of other x86Sim versions are removed.
 set -euo pipefail
