@@ -129,6 +129,13 @@ One switch only you can flip, and two things to know:
     agent: log cap 64 to 8 MB in `src/logstore.ts`, `tools/` without build leftovers, no `.orig` copies, old
     x86Sim versions removed after a good apply. Fidelity agent checks all of it together afterwards.
     Left out: resetting phones whose lease expired (Doc's open decision), hard-link sharing on ext4.
+  - **Lab incident, 2026-12-11 13:13 to 13:20 UTC.** The speed agent deleted almost all of `~/wt` on the lab VM
+    by mistake (a copy loop with an empty variable became `rm -rf ~/wt/`), then killed every `tar` of the lab
+    user. Lost: lab copies of the repo, proof scripts and logs kept there, built helper libraries. Intact: the
+    three simulator homes, `~/logs`, everything on devbox and in git. No phone or build was running. devbox
+    and Doc's other machines were not involved. Each agent restores its own things from git and devbox and
+    lists what existed only on the lab. New binding rules for remote commands: paths from checked variables,
+    deletes only on a printed path under the agent's own folder, no kill by bare process name.
 
 - **Disk plan asked of Gemini 4 Neon (2026-12-11, read only, nothing changed).** Doc asked for Neon's view before
   any disk work. Its ranked plan, with my check of each:
