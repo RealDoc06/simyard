@@ -1,7 +1,15 @@
+import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { expect, test } from "vitest";
 import type { Row } from "./ls.ts";
 import { resolveRuntime } from "./runtime.ts";
-import { checksumFor, formatChecks, loginLine } from "./setup.ts";
+import {
+	checksumFor,
+	formatChecks,
+	loginLine,
+	pruneAppPayload,
+} from "./setup.ts";
 import {
 	pathWithout,
 	toolchainEnv,
@@ -130,4 +138,35 @@ test("the toolchain environment moves HOME and data, hides rustup, leaves an ear
 			(p) => p === "/u/.local/bin/xtool",
 		),
 	).toBe("/usr/bin");
+});
+
+test("the payload loses the web inspector and the non-iOS shims, nothing else", async () => {
+	const app = await mkdtemp(join(tmpdir(), "simyard-app-"));
+	try {
+		const files = [
+			"webinspector/index.html",
+			"host/simax/arm64/libsimax.dylib",
+			"host/simax/arm64-tvos/libsimax.dylib",
+			"host/simax/arm64-xros/libsimax.dylib",
+			"host/openurl/arm64-watchos/openurl",
+			"darling/libexec/darling/usr/libexec/darling/libarm64jit.so",
+			"bin/ipsw",
+		];
+		for (const file of files) {
+			await mkdir(join(app, file, ".."), { recursive: true });
+			await writeFile(join(app, file), "");
+		}
+		expect((await pruneAppPayload(app)).sort()).toEqual([
+			"host/openurl/arm64-watchos",
+			"host/simax/arm64-tvos",
+			"host/simax/arm64-xros",
+			"webinspector",
+		]);
+		expect((await readdir(app)).sort()).toEqual(["bin", "darling", "host"]);
+		expect(await readdir(join(app, "host/simax"))).toEqual(["arm64"]);
+		expect(await readdir(join(app, "host/openurl"))).toEqual([]);
+		expect(await pruneAppPayload(app)).toEqual([]);
+	} finally {
+		await rm(app, { recursive: true });
+	}
 });

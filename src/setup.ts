@@ -17,6 +17,7 @@ import {
 	copyFile,
 	mkdir,
 	mkdtemp,
+	readdir,
 	readFile,
 	rename,
 	rm,
@@ -252,10 +253,23 @@ function toolsStep(check = false) {
 	});
 }
 
-async function mountTools() {
-	if (await toolsStep(true))
-		say("tools", "apfs-fuse, lzfse and fuse-overlayfs present: skipped");
-	else await toolsStep();
+// The parts of x86Sim's unpacked payload (`data/app/<version>`, at `dir`) a headless iOS host never runs: the
+// hub's web inspector and the shims built for tvOS, watchOS and visionOS. darling/, bin/ (x86Sim's boot prep runs
+// its ipsw) and the iOS shims stay. AppRun copies the payload again only when it lacks .complete or
+// X86SIM_REFRESH_PAYLOAD is set, which brings them back. Returns what it removed, relative to `dir`.
+export async function pruneAppPayload(dir: string) {
+	const shims = await readdir(join(dir, "host")).catch(() => []);
+	const extras = [
+		"webinspector",
+		...shims.flatMap((shim) =>
+			["arm64-tvos", "arm64-watchos", "arm64-xros"].map((os) =>
+				join("host", shim, os),
+			),
+		),
+	].filter((path) => existsSync(join(dir, path)));
+	for (const path of extras)
+		await rm(join(dir, path), { recursive: true, force: true });
+	return extras;
 }
 
 async function runtimeStep(query?: string) {
@@ -543,14 +557,17 @@ export async function setup(args: string[]) {
 	switch (sub) {
 		case undefined:
 			await appImageStep();
-			await mountTools();
+			await toolsStep();
 			await runtimeStep();
+			// (the runtime step had AppRun unpack the payload, if nothing had before)
+			if (existsSync(payloadReady))
+				await pruneAppPayload(dirname(payloadReady));
 			console.log();
 			return printStatus(false);
 		case "x86sim":
 			return appImageStep();
 		case "tools":
-			return mountTools();
+			return toolsStep();
 		case "patches": {
 			await appImageStep();
 			if (!existsSync(payloadReady)) {
@@ -558,7 +575,11 @@ export async function setup(args: string[]) {
 				await mkdir(env.TMPDIR, { recursive: true });
 				await promisify(execFile)(file, ["version"], { env });
 			}
-			const child = spawn(patchScript, ["apply"], { stdio: "inherit" });
+			await pruneAppPayload(dirname(payloadReady));
+			const child = spawn(patchScript, ["apply"], {
+				env: { ...process.env, SIMYARD_HOME: home },
+				stdio: "inherit",
+			});
 			const code = await new Promise<number | null>((resolve, reject) => {
 				child.on("error", reject);
 				child.on("exit", resolve);
