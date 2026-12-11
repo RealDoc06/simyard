@@ -135,6 +135,9 @@ One switch only you can flip, and two things to know:
     cases in `scripts/apply-patches.sh` (missing AppImage, a killed run, a home path with a trailing slash, a
     half-unpacked payload); each is fixed and shown by a case that damages files on the old code and not on the
     new. Two of the faults were already on main. Two minor notes from Neon go into a follow-up PR.
+  - **PR #68 merged 2026-12-11** (the two notes; approved by Neon). Neon also ruled that the round 2 file-system
+    run starts now on `main`, the same commit for ext4, XFS and btrfs; only the absolute totals are measured
+    again on the winning file system after patches 0070 to 0072 merge.
   - **Lab incident, 2026-12-11 13:13 to 13:20 UTC.** The speed agent deleted almost all of `~/wt` on the lab VM
     by mistake (a copy loop with an empty variable became `rm -rf ~/wt/`), then killed every `tar` of the lab
     user. Lost: lab copies of the repo, proof scripts and logs kept there, built helper libraries. Intact: the
@@ -1022,5 +1025,6 @@ Doc's instruction on 2026-12-04: finish everything still open.
   duperemove compsize`; `mount -o loop,noatime,discard` of `r21-xfs.img` on `~/sy/b/x86sim/data/var`, then
   `chown doc:doc` of that mount point and `umount` at the end; the same for `r21-btrfs.img` with
   `compress=zstd:3,noatime,discard=async`; `compsize -x` on folders under that mount (read only); possibly
-  `mount -o remount,autodefrag` there. Mount options may still change with Neon's ruling on `discard`.
+  `mount -o remount,autodefrag` there. Neon's ruling the same day: both mounts run WITHOUT `discard` (XFS
+  `loop,noatime`; btrfs `loop,compress=zstd:3,noatime`), since discard would punch holes in the image.
   Nothing on devbox.
