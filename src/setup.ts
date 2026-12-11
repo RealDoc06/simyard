@@ -570,11 +570,11 @@ export async function setup(args: string[]) {
 			return toolsStep();
 		case "patches": {
 			await appImageStep();
-			if (!existsSync(payloadReady)) {
-				const { file, env } = appImageCommand;
-				await mkdir(env.TMPDIR, { recursive: true });
-				await promisify(execFile)(file, ["version"], { env });
-			}
+			// AppRun unpacks the payload, or finishes what an earlier run left (the Darling copy, its links), which
+			// the patch script's tidy waits for. On a ready home it only renews its marker files: under 1 s.
+			const { file, env } = appImageCommand;
+			await mkdir(env.TMPDIR, { recursive: true });
+			await promisify(execFile)(file, ["version"], { env });
 			await pruneAppPayload(dirname(payloadReady));
 			const child = spawn(patchScript, ["apply"], {
 				env: { ...process.env, SIMYARD_HOME: home },
