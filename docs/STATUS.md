@@ -129,6 +129,12 @@ One switch only you can flip, and two things to know:
     agent: log cap 64 to 8 MB in `src/logstore.ts`, `tools/` without build leftovers, no `.orig` copies, old
     x86Sim versions removed after a good apply. Fidelity agent checks all of it together afterwards.
     Left out: resetting phones whose lease expired (Doc's open decision), hard-link sharing on ext4.
+  - **PR #67 merged 2026-12-11** (speed agent, approved by Neon on the second pass). Lab home: `tools/` 277 MB
+    to 0.9 MB, x86Sim files 2.56 to 1.15 GB (1.2 GB of that was the old version beside the new one), 190 MB of
+    backup copies gone; patch apply 526 to 546 s against 550 s on main. Neon's first pass found four failure
+    cases in `scripts/apply-patches.sh` (missing AppImage, a killed run, a home path with a trailing slash, a
+    half-unpacked payload); each is fixed and shown by a case that damages files on the old code and not on the
+    new. Two of the faults were already on main. Two minor notes from Neon go into a follow-up PR.
   - **Lab incident, 2026-12-11 13:13 to 13:20 UTC.** The speed agent deleted almost all of `~/wt` on the lab VM
     by mistake (a copy loop with an empty variable became `rm -rf ~/wt/`), then killed every `tar` of the lab
     user. Lost: lab copies of the repo, proof scripts and logs kept there, built helper libraries. Intact: the
