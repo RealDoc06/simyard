@@ -115,6 +115,21 @@ One switch only you can flip, and two things to know:
 - Swift 6.4.2 toolchain under `~/.local/share/simyard/x86sim/dev`.
 
 ## In progress
+
+- **Disk plan asked of Gemini 4 Neon (2026-12-11, read only, nothing changed).** Doc asked for Neon's view before
+  any disk work. Its ranked plan, with my check of each:
+  - Translated code keeps overlapping copies. Checked on devbox: iOS 27.2's cache is 5.4 GB (chunks 1.88, image
+    1.76, relocated map and index 1.48, first-boot files 0.37), iOS 27.3's is 2.3 GB. Dropping the chunks after the
+    image is built would free about 2.6 GB here. Shrinking the image itself is Neon's reading of the source, unproven.
+  - Phones on a btrfs volume with zstd and block dedup instead of XFS. Only XFS is measured so far; compression on
+    a rotating disk has to be measured on the lab first. One sudo mount either way.
+  - Share Apple's downloaded assets between phones. Safe with reflinks. Neon's ext4 variant (hard links marked
+    read-only) is not trusted until proven: a phone's processes probably ignore the read-only bit.
+  - Repack the runtime image as zstd SquashFS (2 to 3 GB saved is a guess; install peak rises to about 15.5 GB).
+  - Cap the system logs at 8 MB per book instead of 64 and trim while a phone runs; clean build leftovers and old
+    x86Sim copies. Small, no privileges.
+  - Neon's estimate for one iOS version and five phones: 21.3 GB today, about 13 GB without sudo, about 9.8 GB
+    with the volume. Mostly estimates. Waiting for Doc's go before starting anything.
 Doc's instruction on 2026-12-04: finish everything still open.
 - **Safe base merged (PR #15, 2026-12-04 night).** GPT Sol's cautious integration of Neon's four PRs (#10, #11,
   #13, #14, now closed) plus two fixes found while testing it. End-to-end test on devbox: 42 of 42 passed.
