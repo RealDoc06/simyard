@@ -1017,3 +1017,10 @@ Doc's instruction on 2026-12-04: finish everything still open.
   test image `~/sy/c/phones-xfs.img`.
 - Lab VM, 2026-12-07: `sysctl kernel.perf_event_paranoid=2` around four profile runs (speed agent), set back
   to 3 each time.
+- Lab VM, logged 2026-12-11 before any of it runs (speed agent, round 2 file-system measurement, home b only,
+  one image at a time under `~/sy/b/tmp`, deleted at the end of its run): `apt-get install -y btrfs-progs
+  duperemove compsize`; `mount -o loop,noatime,discard` of `r21-xfs.img` on `~/sy/b/x86sim/data/var`, then
+  `chown doc:doc` of that mount point and `umount` at the end; the same for `r21-btrfs.img` with
+  `compress=zstd:3,noatime,discard=async`; `compsize -x` on folders under that mount (read only); possibly
+  `mount -o remount,autodefrag` there. Mount options may still change with Neon's ruling on `discard`.
+  Nothing on devbox.
