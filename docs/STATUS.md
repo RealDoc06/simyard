@@ -1027,4 +1027,6 @@ Doc's instruction on 2026-12-04: finish everything still open.
   `compress=zstd:3,noatime,discard=async`; `compsize -x` on folders under that mount (read only); possibly
   `mount -o remount,autodefrag` there. Neon's ruling the same day: both mounts run WITHOUT `discard` (XFS
   `loop,noatime`; btrfs `loop,compress=zstd:3,noatime`), since discard would punch holes in the image.
+  Correction before it ran: the package is `btrfs-compsize` in Debian 13, so the command is `apt-get install
+  -y btrfs-progs duperemove btrfs-compsize` (the first attempt found no `compsize` and installed nothing).
   Nothing on devbox.
