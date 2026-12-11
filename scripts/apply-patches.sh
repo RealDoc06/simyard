@@ -165,6 +165,8 @@ payload_in_use() {
         target=$(readlink -- "$base/x86sim/data/$link")
         [[ $target != app/* || $target == "app/${tag#v}/"* ]] || return 1
     done
+    # (AppRun makes darling-prefix last, a link or, in old homes, a folder: without it the setup is unfinished)
+    [[ -L $base/x86sim/data/darling-prefix || -d $base/x86sim/data/darling-prefix ]] || return 1
     target=$(readlink -- "$base/x86sim/data/darling-prefix" || true)
     [[ $target != "app/${tag#v}/"* || -f $payload/darling/.x86sim-copied ]]
 }
