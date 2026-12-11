@@ -576,7 +576,10 @@ export async function setup(args: string[]) {
 				await promisify(execFile)(file, ["version"], { env });
 			}
 			await pruneAppPayload(dirname(payloadReady));
-			const child = spawn(patchScript, ["apply"], { stdio: "inherit" });
+			const child = spawn(patchScript, ["apply"], {
+				env: { ...process.env, SIMYARD_HOME: home },
+				stdio: "inherit",
+			});
 			const code = await new Promise<number | null>((resolve, reject) => {
 				child.on("error", reject);
 				child.on("exit", resolve);

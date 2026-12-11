@@ -10,14 +10,17 @@
 # shim_step builds those with the app toolchain, or skips them without it.
 # No stock copies are kept: revert, and a translator or shim the patch set
 # no longer changes, get upstream's files back from the AppImage simyard
-# keeps for its launcher. Once a set is fully applied, the .orig copies
-# older versions of this script made and the payloads of other x86Sim
-# versions are removed.
+# keeps for its launcher, so check, apply and revert need it. Once a set is
+# fully applied, the .orig copies older versions of this script made and
+# the payloads of other x86Sim versions are removed.
 set -euo pipefail
 
 scripts=$(dirname "$(realpath "$0")")
 repo=$(dirname "$scripts")
-base=${SIMYARD_HOME:-$HOME/.local/share/simyard}
+# The home as simyard passes it (src/x86sim.ts resolves it and keeps links), and with links resolved: a phone's
+# command line may name either
+base=$(realpath -m -s -- "${SIMYARD_HOME:-$HOME/.local/share/simyard}")
+base_real=$(realpath -m -- "$base")
 tag=$(jq -er '.x86sim.release' "$repo/upstream.json")
 upstream=$(jq -er '.x86sim.repo' "$repo/upstream.json")
 source_cache=$base/src/x86sim
@@ -78,6 +81,8 @@ find_shim_toolchain() {
     shim_cc=("$clang" -target arm64-apple-ios17.0-simulator -isysroot "$sdk" -fuse-ld=lld --ld-path="$bundle/toolset/bin/ld64.lld")
 }
 
+# Exits 1 unless the whole set is in place: shim patches skipped for want of the toolchain too (src/x86sim.ts
+# patchState shows that as a warning).
 if [[ $action == status ]]; then
     have=$(cat "$stamp" 2>/dev/null || echo stock)
     printf 'x86Sim %s, patch set %s\n' "$tag" "$have"
@@ -121,13 +126,27 @@ jit_is_stock() {
     extract_stock "$jit_path"
     cmp -s -- "$stock_root/$jit_path" "$jit"
 }
+# Upstream's shims (the AppImage's payload/host/) into $stock; their paths under payload/ into stock_shims.
+extract_shims() {
+    extract_stock "payload/host/*"
+    [[ -d $stock_root/payload/host ]] || { echo "No payload/host in $appimage" >&2; exit 1; }
+    mapfile -d '' stock_shims < <(cd "$stock_root/payload" && find host -type f -print0)
+}
+# Whether every shim of the payload is upstream's (a folder setup pruned counts as stock)
+shims_are_stock() {
+    local file
+    extract_shims
+    for file in "${stock_shims[@]}"; do
+        if [[ -f $payload/$file ]] && ! cmp -s -- "$stock_root/payload/$file" "$payload/$file"; then return 1; fi
+    done
+}
 
 # Whether a process named $1 belongs to this SIMYARD_HOME (its command line names a path under it). Other homes
 # on the machine have their own launchers and may keep their phones running.
 running_here() {
     local pid
     for pid in $(pgrep -x "$1"); do
-        grep -qaF "$base/x86sim/" "/proc/$pid/cmdline" 2>/dev/null && return 0
+        grep -qaF -e "$base/x86sim/" -e "$base_real/x86sim/" "/proc/$pid/cmdline" 2>/dev/null && return 0
     done
     return 1
 }
@@ -137,38 +156,53 @@ require_stopped() {
         exit 1
     fi
 }
-# After an apply that put the whole set in place (shims skipped for want of the toolchain count as in place), with
-# no phone of this home running: the .orig copies older versions of this script made, the payloads of other x86Sim
-# versions (AppRun keeps the one before; under its lock, so none is being copied) and the Cargo registry older
-# versions kept in tools/.
+# Whether x86Sim ${tag#v} is what this home launches: AppRun finished its payload, its links point into it (or out of
+# data/app), and the Darling copy it makes there after .complete, when Darling runs without root, is finished too.
+payload_in_use() {
+    local link target
+    for link in cli host linux tools tests darling-prefix; do
+        [[ -L $base/x86sim/data/$link ]] || continue
+        target=$(readlink -- "$base/x86sim/data/$link")
+        [[ $target != app/* || $target == "app/${tag#v}/"* ]] || return 1
+    done
+    target=$(readlink -- "$base/x86sim/data/darling-prefix" || true)
+    [[ $target != "app/${tag#v}/"* || -f $payload/darling/.x86sim-copied ]]
+}
+# After an apply that put the whole set in place (shim patches skipped for want of the toolchain count as in place
+# here, though status exits 1 for them), with no x86Sim process of this home running: the .orig copies older
+# versions of this script made, the payloads of other x86Sim versions (AppRun keeps the one before) with their links,
+# and the Cargo registry older versions kept in tools/. Under AppRun's launch lock, so no launcher starts meanwhile.
 tidy() {
     local shims dir link
     shims=$(cat "$shim_stamp" 2>/dev/null || echo stock)
     [[ $(cat "$stamp" 2>/dev/null) == "$want" && ( $shims == "$want_shims" || $shims == "skipped $want_shims" ) ]] || return 0
-    if running_here launchd_sim || running_here x86sim-boot; then
-        echo "Old x86Sim files kept while phones of this home run: apply again with them stopped to remove them"
-        return 0
-    fi
-    rm -f -- "$release"/*.orig "$jit.orig"
-    find "$payload/host" -name '*.orig' -delete
-    [[ -n ${SIMYARD_CARGO_HOME:-} ]] || rm -rf -- "$base/tools/cargo"
     exec 8> "$base/x86sim/data/.launch.lock"
     flock 8
-    for dir in "$base"/x86sim/data/app/*/; do
-        dir=${dir%/}
-        [[ ${dir##*/} != "${tag#v}" ]] || continue
-        rm -rf -- "$dir"
-        # (AppRun's links into it that this version does not make again, such as v0.10's external)
-        for link in "$base"/x86sim/data/*; do
-            if [[ -L $link && $(readlink -- "$link") == "app/${dir##*/}/"* ]]; then rm -f -- "$link"; fi
+    if running_here launchd_sim || running_here x86sim-boot || running_here x86sim; then
+        echo "Old x86Sim files kept while x86Sim runs in this home: apply again with it stopped to remove them"
+    elif ! payload_in_use; then
+        echo "Old x86Sim files kept: x86Sim ${tag#v} has not finished setting up this home (simyard setup patches does)"
+    else
+        rm -f -- "$release"/*.orig "$jit.orig"
+        find "$payload/host" -name '*.orig' -delete
+        [[ -n ${SIMYARD_CARGO_HOME:-} ]] || rm -rf -- "$base/tools/cargo"
+        for dir in "$base"/x86sim/data/app/*/; do
+            dir=${dir%/}
+            [[ ${dir##*/} != "${tag#v}" ]] || continue
+            rm -rf -- "$dir"
+            # (AppRun's links into it that this version does not make again, such as v0.10's external)
+            for link in "$base"/x86sim/data/*; do
+                if [[ -L $link && $(readlink -- "$link") == "app/${dir##*/}/"* ]]; then rm -f -- "$link"; fi
+            done
+            echo "x86Sim ${dir##*/}: removed, this home runs ${tag#v}"
         done
-        echo "x86Sim ${dir##*/}: removed, this home runs ${tag#v}"
-    done
+    fi
     exec 8>&-
 }
 
 if [[ $action != check ]]; then
     [[ -f $payload/.complete && -d $release ]] || { echo "Run simyard setup patches to initialize the AppImage." >&2; exit 1; }
+    [[ -x $appimage ]] || { echo "$appimage is missing: x86Sim's stock files come from it. Run simyard setup x86sim." >&2; exit 1; }
     mkdir -p "$base/x86sim"
     exec 9>"$base/x86sim/.patch.lock"
     flock 9
@@ -183,8 +217,9 @@ if [[ $action == apply && $(cat "$stamp" 2>/dev/null || true) == "$want" ]]; the
         exit
     fi
 fi
-# (a patched translator without the stamp is what an apply or a revert that stopped half way leaves: revert goes on)
-if [[ $action == revert && ! -f $stamp && ! -f $shim_stamp ]] && jit_is_stock; then
+# (a patched translator or shim without its stamp is what an apply or a revert that stopped half way leaves: revert
+# goes on)
+if [[ $action == revert && ! -f $stamp && ! -f $shim_stamp ]] && jit_is_stock && shims_are_stock; then
     echo "x86Sim already uses the stock payload"
     exit
 fi
@@ -227,26 +262,26 @@ build_shim() {
     esac
 }
 
-# Upstream's shims back, for a revert, before a new set and when the shim patches were skipped: after a built set,
-# every file of the payload's host/ that differs from the AppImage's (a folder setup pruned stays pruned)
+# Upstream's shims back, for a revert, before a new set and when the shim patches were skipped: every file of the
+# payload's host/ that differs from the AppImage's, whatever the stamp says (an install cut off half way leaves
+# patched shims without it). A folder setup pruned stays pruned.
 restore_shims() {
-    local file
-    if [[ $have_shims == simyard-shims-* ]]; then
-        extract_stock "payload/host/*"
-        while IFS= read -r -d '' file; do
-            if [[ -f $payload/$file ]]; then replace_stock "$payload/$file" "$stock_root/payload/$file"; fi
-        done < <(cd "$stock_root/payload" && find host -type f -print0)
-    fi
+    local file restored=0
+    extract_shims
+    for file in "${stock_shims[@]}"; do
+        if [[ -f $payload/$file ]] && ! cmp -s -- "$stock_root/payload/$file" "$payload/$file"; then
+            replace_stock "$payload/$file" "$stock_root/payload/$file"
+            restored=$((restored + 1))
+        fi
+    done
     rm -f -- "$shim_stamp"
+    if (( restored )); then echo "x86Sim shims: upstream's again ($restored files)"; fi
 }
 
 # The shim patches' part of check, apply and revert. Phones are stopped by the time it installs anything.
 shim_step() {
     if [[ $action == revert || $want_shims == stock ]]; then
-        if [[ $action != check && $have_shims != stock ]]; then
-            restore_shims
-            echo "x86Sim shims: upstream's again"
-        fi
+        if [[ $action != check ]]; then restore_shims; fi
         return
     fi
     if [[ $have_shims == "$want_shims" && $action != check ]]; then return; fi
@@ -366,7 +401,6 @@ require_stopped
 
 stage=$(mktemp -d "$(dirname "$release")/.simyard-release.XXXXXX")
 "$scripts/disk-guard.sh" "$base" cp -a --reflink=auto "$release/." "$stage/"
-rm -f -- "$stage"/*.orig
 for bin in "${bins[@]}"; do
     dest=$stage/$bin
     if [[ $action == revert ]]; then
@@ -382,6 +416,11 @@ if [[ $action == revert ]]; then
 else
     printf '%s\n' "$want" > "$stage/.simyard-patches"
 fi
+# The stock translator, fetched before the stamp goes in: without it nothing changes
+if [[ $action == revert ]] || ! $builds_jit; then
+    extract_stock "$jit_path"
+    [[ -f $stock_root/$jit_path ]] || { echo "No $jit_path in $appimage" >&2; exit 1; }
+fi
 require_stopped
 if [[ $action == apply ]] && $builds_jit; then
     cp -- "$build/jit/libarm64jit.so" "$jit.new"
@@ -389,9 +428,7 @@ if [[ $action == apply ]] && $builds_jit; then
 fi
 mv --exchange --no-copy -T -- "$stage" "$release"
 # The stock translator again: on revert, or when the patch set no longer touches it.
-if [[ $action == revert ]] || ! $builds_jit; then
-    jit_is_stock || replace_stock "$jit" "$stock_root/$jit_path"
-fi
+if [[ $action == revert ]] || ! $builds_jit; then replace_stock "$jit" "$stock_root/$jit_path"; fi
 shim_step
 if [[ $action == apply ]]; then tidy; fi
 echo "x86Sim $action complete"
