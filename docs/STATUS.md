@@ -17,9 +17,11 @@ left it alone. iOS 27.2's pool was touched today too, so deleting 27.2's transla
 someone's next 27.2 boot by about 12 minutes. With room back I delete nothing. Still open: may I stop a phone whose lease ended when nobody holds it?
 
 **Two decisions for Doc (2026-12-10).**
-1. Merge the v0.12.0 bump once nothing in it is worse than `main` and the live cases pass, although the
-   reviewer still says "do not merge" (its remaining findings also hold for `main` or for unpatched x86Sim and
-   go into one tracking issue). I recommend yes. I will not merge before your answer.
+1. Answered 2026-12-11: Doc said merge. PR #61 (x86Sim v0.12.0 and the branch series) is merged as dedfe5f.
+   **devbox still runs v0.10.2:** the registered MCP server runs from the checkout in `/home/doc/code/simyard`,
+   which I leave at d18a0e9 until Doc names a maintenance window (other projects take phones through it).
+   Status edits now come from a separate worktree (`~/.local/share/simyard/worktrees/status`), never from a
+   pull in that checkout.
 2. What "a clean phone" means. Today, and upstream: between holders the installed apps are removed (about 6 s),
    other data stays (Safari history, Settings, data of built-in apps). Full isolation means a fresh copy of the
    phone per lease, which costs a boot (minutes) each time. I recommend keeping the fast reset as default,
@@ -115,6 +117,12 @@ One switch only you can flip, and two things to know:
 - Swift 6.4.2 toolchain under `~/.local/share/simyard/x86sim/dev`.
 
 ## In progress
+
+- **Disk work started (Doc, 2026-12-11): "every change must be approved and coordinated by him [Neon], and done by
+  opus agents".** Gemini 4 Neon writes the work orders and reviews every PR; Claude Opus 5.5 agents implement;
+  I relay, keep the machine rules and merge only what Neon approved. Round 1: translated-code chunks, log cap,
+  leftovers. Round 2 on the lab: XFS against btrfs with zstd, SquashFS runtime. Then the five-phone
+  measurement again for Doc.
 
 - **Disk plan asked of Gemini 4 Neon (2026-12-11, read only, nothing changed).** Doc asked for Neon's view before
   any disk work. Its ranked plan, with my check of each:
