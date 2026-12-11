@@ -1,6 +1,14 @@
 # Status
 
 ## Blocked / needs Doc
+**Lab VM memory (2026-12-11): the lab has 12 GB, not 24.** VM 122 is set to 24 GB with a balloon minimum of
+12 GB. nodo-3's guests use 100 of 125 GB, so Proxmox shrank the lab to its minimum (read only: `qm config 122`
+and `free` on nodo-3; nothing changed). Effect: three phones held for 75 minutes hung the lab, and the
+five-phone measurement Doc asked for cannot run at 12 GB. This also explains the earlier unexplained dip of
+the lab's free memory. **Question for Doc:** may I set `balloon: 0` on VM 122 so it keeps its 24 GB? That
+takes about 12 GB from what nodo-3 has left for your other guests (about 24 GB available now). Until then
+measurements run with two phones and record the lab's memory in every window.
+
 **Power event at 09:05 on 2026-12-06: nodo-3 and devbox both went down hard and restarted by themselves
 (09:08 and 09:09).** Neither log has a shutdown or a kernel error, so it was not the lab VM's load. Your other
 guests on nodo-3 started again on their own. On Proxmox I only read nodo-3's log and load history and started
