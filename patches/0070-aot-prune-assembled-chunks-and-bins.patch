@@ -14,7 +14,8 @@ boot's `aot maintain`) now removes them:
 - the current key's .bin files older than 15 min, folded into the
   per-program archives like an old key's, but only a file whose blocks the
   archive keeps whole, into an archive that keeps its own whole (the hot
-  set, so the plan, stays exactly the same; the unit test checks it).
+  set, so the plan, stays exactly the same; the unit test checks it;
+  none while a training cutoff, Config::train_until, is set).
   launchd_sim's stays (it never runs on the image and loads its .bin), and
   .live files are never touched;
 - the test prefix, only while no build holds its lock and no darlingserver
@@ -42,12 +43,12 @@ gone (each still counts as built, or is rebuilt by the next assembly), a
 .bin folded and not yet deleted (the archive dedups it), or a renamed
 prefix (removed next time).
 ---
- tools/launcher/core/src/aot.rs      | 157 ++++++++++++++++++++++++++--
- tools/launcher/core/src/appcache.rs | 128 ++++++++++++++++++++---
- 2 files changed, 257 insertions(+), 28 deletions(-)
+ tools/launcher/core/src/aot.rs      | 159 ++++++++++++++++++++++++++--
+ tools/launcher/core/src/appcache.rs | 130 ++++++++++++++++++++---
+ 2 files changed, 261 insertions(+), 28 deletions(-)
 
 diff --git a/tools/launcher/core/src/aot.rs b/tools/launcher/core/src/aot.rs
-index 40c5764..17a4b28 100644
+index 40c5764..de8cf58 100644
 --- a/tools/launcher/core/src/aot.rs
 +++ b/tools/launcher/core/src/aot.rs
 @@ -844,7 +844,7 @@ impl Plan {
@@ -205,7 +206,7 @@ index 40c5764..17a4b28 100644
          // a previous build under the same key is kept, not replaced by the failure
          let mut m = Manifest::default();
          std::fs::write(p.chunks().join("a.aotc"), b"x").unwrap();
-@@ -2523,6 +2604,60 @@ mod tests {
+@@ -2523,6 +2604,62 @@ mod tests {
          std::fs::remove_dir_all(&d).ok();
      }
  
@@ -214,6 +215,8 @@ index 40c5764..17a4b28 100644
 +    #[test]
 +    fn a_pruned_chunk_is_built_while_its_image_holds_it() {
 +        let d = std::env::temp_dir().join(format!("aot-pruned-test-{}", std::process::id()));
++        // (a leftover of an earlier run under the same pid would change the first answer)
++        let _ = std::fs::remove_dir_all(&d);
 +        let p = Paths::new(&d);
 +        std::fs::create_dir_all(p.chunks()).unwrap();
 +        let src = Source { name: "/usr/lib/libfoo.dylib".into(), kind: Kind::Cache, ident: "u.1".into(), addr: 0x1_8000_0000, ranges: vec![], code_bytes: 0 };
@@ -266,7 +269,7 @@ index 40c5764..17a4b28 100644
      #[test]
      fn host_failures_stay_stale_and_never_shrink_the_image() {
          // the host's errors (a FUSE home where Darling could not bind sockets) are not recorded against the chunk
-@@ -2549,7 +2684,7 @@ mod tests {
+@@ -2549,7 +2686,7 @@ mod tests {
          let mut m = Manifest::default();
          m.chunks
              .insert(c.src.name.clone(), ChunkRec { name: c.src.name.clone(), key: "k1".into(), state: "failed".into(), error: Some("bind: Invalid cross-device link".into()), ..Default::default() });
@@ -275,7 +278,7 @@ index 40c5764..17a4b28 100644
          assert_eq!(state, "stale", "{reasons:?}");
          std::fs::remove_dir_all(&d).ok();
      }
-@@ -2577,7 +2712,7 @@ mod tests {
+@@ -2577,7 +2714,7 @@ mod tests {
                  ..Default::default()
              },
          );
@@ -285,7 +288,7 @@ index 40c5764..17a4b28 100644
          assert!(why[0].starts_with("translator update"), "{why:?}");
          std::fs::remove_dir_all(&d).ok();
 diff --git a/tools/launcher/core/src/appcache.rs b/tools/launcher/core/src/appcache.rs
-index b79becb..ae334f9 100644
+index b79becb..571cfb8 100644
 --- a/tools/launcher/core/src/appcache.rs
 +++ b/tools/launcher/core/src/appcache.rs
 @@ -283,13 +283,18 @@ pub fn collect(p: &Paths, cfg: &Config, thorough: bool) -> Result<Collected> {
@@ -342,18 +345,19 @@ index b79becb..ae334f9 100644
      let mut keys_left: HashSet<String> = HashSet::new();
      let mut stubs: Vec<(PathBuf, String, std::fs::Metadata)> = vec![];
      for e in std::fs::read_dir(&p.jc)?.flatten() {
-@@ -368,6 +397,10 @@ pub fn collect_with(p: &Paths, cfg: &Config, thorough: bool, now: &HashSet<Strin
+@@ -368,6 +397,11 @@ pub fn collect_with(p: &Paths, cfg: &Config, thorough: bool, now: &HashSet<Strin
              }
              continue;
          }
-+        if k == cur_key && thorough && image_now && rest.ends_with(".bin") && rest != "launchd_sim.bin" && older(&m, GRACE) {
++        // (not under a training cutoff, hot.rs `until`: an archive made newer by a fold could fall out of the hot set)
++        if k == cur_key && thorough && image_now && cfg.train_until.is_none() && rest.ends_with(".bin") && rest != "launchd_sim.bin" && older(&m, GRACE) {
 +            cur_bins.push((rest[..rest.len() - 4].to_string(), e.path()));
 +            continue;
 +        }
          if k == cur_key || k == ARCHIVE {
              continue;
          }
-@@ -384,21 +417,30 @@ pub fn collect_with(p: &Paths, cfg: &Config, thorough: bool, now: &HashSet<Strin
+@@ -384,21 +418,30 @@ pub fn collect_with(p: &Paths, cfg: &Config, thorough: bool, now: &HashSet<Strin
          }
          fold.entry((exe, ext.to_string())).or_default().push(e.path());
      }
@@ -398,7 +402,7 @@ index b79becb..ae334f9 100644
          for ((exe, ext), files) in &fold {
              let arch = p.jc.join(format!("{uuid}-{ARCHIVE}.{exe}.{ext}"));
              let mut descs: Vec<u64> = crate::hot::read_descs(&arch).unwrap_or_default();
-@@ -412,7 +454,7 @@ pub fn collect_with(p: &Paths, cfg: &Config, thorough: bool, now: &HashSet<Strin
+@@ -412,7 +455,7 @@ pub fn collect_with(p: &Paths, cfg: &Config, thorough: bool, now: &HashSet<Strin
              descs.retain(|&d| keep(d));
              descs.sort_unstable();
              descs.dedup();
@@ -407,7 +411,7 @@ index b79becb..ae334f9 100644
              for f in files {
                  rm(f, &mut c);
                  c.folded += 1;
-@@ -516,4 +558,56 @@ mod tests {
+@@ -516,4 +559,57 @@ mod tests {
          assert_eq!(crate::hot::read_descs(&f), Some(vec![1, 5, 9]));
          let _ = std::fs::remove_dir_all(&d);
      }
@@ -420,6 +424,7 @@ index b79becb..ae334f9 100644
 +        use crate::aot::{ChunkRec, Image, Manifest};
 +        use crate::discover::Kind;
 +        let d = std::env::temp_dir().join(format!("x86sim-prune-{}", std::process::id()));
++        let _ = std::fs::remove_dir_all(&d);
 +        let jc = d.join("jc-T1");
 +        let p = Paths::new(&jc);
 +        std::fs::create_dir_all(p.chunks()).unwrap();
