@@ -1,0 +1,113 @@
+Subject: [PATCH] pool: trim the template before its clones copy it
+
+A pool's template boots once to its home screen and every member is a copy
+of it. That first boot leaves files each clone copies and then makes again
+as it runs: its logs, logd's store and format strings (var/db/diagnostics,
+var/db/uuidtext), LaunchServices' database (var/db/lsd/*.csstore,
+registered again at boot) and the caches of Spotlight, Core ML (e5rt) and
+widget timelines. On the lab (iPhone 17 Pro, iOS 27.3 beta 2) that is
+about 175 MB of a 723 MB template.
+
+prepare_template now deletes them once the stopped template is gone from
+the host (wait_gone), before any clone exists. var/log, var/run, tmp,
+diagnostics and uuidtext are emptied, not removed, so each folder keeps its
+mode. Containers (but for the widget timelines) and Library/Preferences
+are not touched.
+---
+ tools/launcher/core/src/pool.rs | 76 ++++++++++++++++++++++++++++++++-
+ 1 file changed, 75 insertions(+), 1 deletion(-)
+
+diff --git a/tools/launcher/core/src/pool.rs b/tools/launcher/core/src/pool.rs
+index 21bdeee..b542c5a 100644
+--- a/tools/launcher/core/src/pool.rs
++++ b/tools/launcher/core/src/pool.rs
+@@ -910,7 +910,53 @@ pub fn prepare_template(tpl: &Instance, log: &mut dyn FnMut(&str)) -> Result<()>
+     r?;
+     // its stop must be complete before it is copied
+     wait_stopped(&tpl.id, 60);
+-    wait_gone(&tpl.dir, 90)
++    wait_gone(&tpl.dir, 90)?;
++    let freed = trim_template(&tpl.dir);
++    log(&format!("{}: {} MB of logs and caches its clones need not copy deleted", tpl.name, freed >> 20));
++    Ok(())
++}
++
++/// simyard 0072: deletes what a template's first boot leaves that its clones need not copy, and returns the bytes
++/// freed. Every clone would carry them and each phone makes them again as it runs: its logs (`var/log`, `var/run`,
++/// `tmp`, emptied), logd's store and the format strings it keeps beside it (`var/db/diagnostics`, `var/db/uuidtext`),
++/// LaunchServices' database (`var/db/lsd/*.csstore`, registered again at boot) and the caches of Spotlight, Core ML
++/// (e5rt) and widget timelines. Nothing an app or a setting keeps (`Containers` but for those caches,
++/// `Library/Preferences`) is touched. Called once, on the stopped template; what is left after an error is only room.
++fn trim_template(dev: &Path) -> u64 {
++    fn size(p: &Path) -> u64 {
++        match std::fs::symlink_metadata(p) {
++            Ok(m) if m.is_dir() => std::fs::read_dir(p).into_iter().flatten().flatten().map(|e| size(&e.path())).sum(),
++            Ok(m) => m.len(),
++            Err(_) => 0,
++        }
++    }
++    fn gone(p: &Path) -> u64 {
++        let n = size(p);
++        let r = if std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir()) { std::fs::remove_dir_all(p) } else { std::fs::remove_file(p) };
++        if r.is_ok() { n } else { 0 }
++    }
++    // (emptied, not made again: each keeps the folder and its mode)
++    fn empty(dir: &Path, only: &dyn Fn(&str) -> bool) -> u64 {
++        std::fs::read_dir(dir).into_iter().flatten().flatten().filter(|e| e.file_name().to_str().is_some_and(only)).map(|e| gone(&e.path())).sum()
++    }
++    const CACHES: [&str; 5] = ["/index.spotlightV2", "/CoreSpotlight/Priority", "/com.apple.e5rt.e5bundlecache", "/SpotlightKnowledgeEvents/index.V2/embedding_cache", "/SystemData/com.apple.chrono/timelines"];
++    // (a walk that does not follow links and does not go into what it deleted)
++    fn caches(dir: &Path) -> u64 {
++        let mut freed = 0;
++        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
++            let p = e.path();
++            if !e.file_type().is_ok_and(|t| t.is_dir()) {
++                continue;
++            }
++            freed += if p.to_str().is_some_and(|s| CACHES.iter().any(|c| s.ends_with(c))) { gone(&p) } else { caches(&p) };
++        }
++        freed
++    }
++    let data = dev.join("data");
++    let all = |_: &str| true;
++    ["var/log", "var/run", "tmp", "var/db/diagnostics", "var/db/uuidtext"].iter().map(|d| empty(&data.join(d), &all)).sum::<u64>()
++        + empty(&data.join("var/db/lsd"), &|n| n.ends_with(".csstore"))
++        + caches(&data)
+ }
+ 
+ #[derive(Debug, Clone, Default)]
+@@ -1930,6 +1976,34 @@ pub fn down(pool: &str, delete: bool, force: bool, log: &mut dyn FnMut(&str)) ->
+ mod tests {
+     use super::*;
+ 
++    /// A template's logs and caches go; what its apps and settings keep stays
++    #[test]
++    fn a_template_keeps_its_apps_and_settings() {
++        let d = std::env::temp_dir().join(format!("x86sim-tpl-{}", std::process::id()));
++        let _ = std::fs::remove_dir_all(&d);
++        let put = |p: &str| {
++            let f = d.join("data").join(p);
++            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
++            std::fs::write(f, "1234").unwrap();
++        };
++        let kept = ["Containers/Data/Application/A/Documents/doc", "Containers/Data/PluginKitPlugin/P/SystemData/com.apple.chrono/other", "Containers/Bundle/Application/B/x.app/x", "Library/Preferences/com.apple.Preferences.plist", "var/db/lsd/com.apple.LaunchServicesAppProtectionStore.plist", "Library/Caches/kept"];
++        let deleted = ["var/log/a.log", "var/run/b.pid", "tmp/c", "var/db/diagnostics/Persist/0000000000000001.tracev3", "var/db/uuidtext/AB/CDEF", "var/db/lsd/System-x-v2.csstore", "Library/Spotlight/CoreSpotlight/index.spotlightV2/i", "Library/Spotlight/CoreSpotlight/Priority/p", "Library/Caches/com.apple.e5rt.e5bundlecache/e", "Library/Spotlight/CoreSpotlight/SpotlightKnowledgeEvents/index.V2/embedding_cache/e", "Containers/Data/PluginKitPlugin/P/SystemData/com.apple.chrono/timelines/t"];
++        kept.iter().chain(&deleted).for_each(|p| put(p));
++        assert_eq!(trim_template(&d), 4 * deleted.len() as u64);
++        for p in kept {
++            assert!(d.join("data").join(p).exists(), "{p} kept");
++        }
++        for p in deleted {
++            assert!(!d.join("data").join(p).exists(), "{p} deleted");
++        }
++        // (the emptied folders themselves stay)
++        for p in ["var/log", "var/run", "tmp", "var/db/diagnostics", "var/db/uuidtext", "var/db/lsd"] {
++            assert!(d.join("data").join(p).is_dir(), "{p} stays");
++        }
++        assert_eq!(trim_template(&d), 0);
++        std::fs::remove_dir_all(&d).unwrap();
++    }
++
+     #[test]
+     fn dead_and_reused_holders() {
+         let me = std::process::id();
