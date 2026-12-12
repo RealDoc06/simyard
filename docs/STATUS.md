@@ -9,8 +9,9 @@ the lab's free memory. **Question for Doc:** may I set `balloon: 0` on VM 122 so
 takes about 12 GB from what nodo-3 has left for your other guests (about 24 GB available now). Until then
 measurements run with two phones and record the lab's memory in every window.
 
-**devbox disk under the floor: 6.5 GB free at about 18:40 on 2026-12-12 (floor: 8 GB), still falling**
-(23 to 24 GB yesterday, 9.0 this morning, 7.4 at 17:10). **Correction: simyard holds 47 GB here, not the
+**devbox disk under the floor: 4.2 GB free at 21:50 on 2026-12-12 (floor: 8 GB), still falling**
+(23 to 24 GB yesterday, 9.0 this morning, 7.4 at 17:10, 6.5 at 18:40). The folder that grows is
+`~/.t3/worktrees/Musicah`: 12.4 GB at 18:40, 14.6 GB at 21:50 (sizes only; not opened, not touched). **Correction: simyard holds 47 GB here, not the
 35 GB I wrote earlier today** (I had left out three folders). By part: runtimes 17, translated code 8.1 plus
 a second copy of iOS 27.3's (1.9, in `xdg-cache`, the one in use since 12-10; the 2.3 GB copy in `cache` looks
 unused since then), phones 6.6, the iOS SDK 5.3, the Swift toolchain 3.5, x86Sim's app 1.6, the rest about 3.
@@ -234,8 +235,15 @@ One switch only you can flip, and two things to know:
     99.8% identical files, yet the dedup tool freed only 110 MB; seeding new phones from one copy (idea 3)
     looks like the way. One Settings launch got no answer in 50 s right after the hold and passed on the
     retry, with no dedup involved, so the XFS failures were probably load too. Caveats: XFS ran with moving
-    memory; a script bug left a btrfs option (autodefrag) on for the last three steps. With Neon for a
-    verdict. The ext4 redo is running.
+    memory; a script bug left a btrfs option (autodefrag) on for the last three steps.
+  - **Neon's verdict, 2026-12-12: btrfs (zstd:3, no autodefrag, no discard) wins over XFS.** Its disk-wait
+    rule is read over the whole run, where btrfs is 4% better. No XFS redo. The dedup tool is dropped; the
+    Siri download gets shared by seeding new phones from one copy (idea 3), which also spares each phone
+    the 1 GB download. The launch that gets no answer in 50 s is tracked as a product issue under load
+    (seen 25 to 43 minutes after Home on phones whose download was complete), not as a file-system
+    problem; an issue follows after the ext4 redo. **For Doc: using btrfs on devbox needs one sudo mount
+    of a volume for the phones, your decision.** The ext4 redo is running; then PR #70's lab check, then
+    the builds and the fidelity check for PRs #72 and #73.
   - **Two new orders from Neon (2026-12-12).** Speed agent: the namespace holder is made with slave mount
     propagation and checked against the host's view, never replaced while a phone runs in it, stale ones
     cleaned up (`scripts/userns/bin/darling`, `scripts/runtime.sh`). Patch agent: patch 0036, a boot fails in
