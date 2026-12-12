@@ -213,6 +213,16 @@ One switch only you can flip, and two things to know:
     proofs and the three-phone probe need no rerun; **0072 merges only after the fidelity check R1-C**
     (Home, Settings, General screenshots and a Settings-open recording at 0.99 or more against an untrimmed
     phone), because no picture of a trimmed clone exists yet.
+  - **Neon's second pass on PR #72 and its rulings on the fidelity check (2026-12-12, late).** The live log
+    trim (0071) is approved as code and moves to its own PR; it merges after the lab build, lint and unit
+    tests. The template trim (0072) stays in #72 with three more fixes (clean its trash when a pool is
+    deleted; never delete a folder in place when the rename fails; one wording fix). Nothing of this is
+    compiled yet: devbox does no builds. **Fidelity check R1-C, as Neon set it:** one template, clones made
+    before and after its trim (so first-boot differences cancel out), plus a cross-check on a phone the pool
+    makes itself; equal pixels at 180 s and 600 s after Home, and at 60 s no blank widget or placeholder
+    icon the untrimmed phone already drew. Slower to fill in counts as a fail, and then that cache is taken
+    out of the trim. No switch is added to the product for the proof. About 200 lab minutes, after the
+    speed agent's runs.
   - **PR #71 merged 2026-12-12** (approved by Neon): the dirty-proof script keeps install output and stops
     at the start when the sample app is not built.
   - **btrfs run released 19:10 lab time**, then the ext4 redo; the lab had a steady 24 GB all afternoon.
