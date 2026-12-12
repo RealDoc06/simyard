@@ -204,9 +204,19 @@ does not start them.
 
 `simyard release` trims the released phone's os_log store (`/var/db/diagnostics`) to its newest 8 MB per book,
 and always keeps a book's two newest files (`src/logstore.ts`). logd keeps running and keeps writing. A patch set
-with a live trim in x86Sim's idle watcher (`patches/0071`) applies the same 8 MB cap every so often during a lease
+with a live trim in x86Sim's idle watcher (`patches/0071`) applies the same 8 MB cap every 10 minutes during a lease
 too; without it the store grows during a lease up to logd's own limits and is trimmed at the release. For the next holder,
 `log show` and OSLogStore inside the phone reach less far back into the time before its lease, which a released
 phone's reset is meant to put behind it anyway. `simyard logs` reads x86Sim's per-app files, not this store.
 Checked live on the lab by trimming to 1 MB per book under a running phone: logd went on writing, `simyard logs`
 worked, the home screen was complete.
+
+## Trimmed from the pool template
+
+Once a pool template stops after its first boot and before any clone is copied, `prepare_template` (`patches/0072`)
+empties `var/log`, `var/run`, `tmp`, and `var/db/diagnostics`, removes LaunchServices `.csstore` files in `var/db/lsd`,
+and deletes the rebuildable Spotlight (`index.spotlightV2`, `CoreSpotlight/Priority`,
+`SpotlightKnowledgeEvents/index.V2/embedding_cache`), Core ML (`com.apple.e5rt.e5bundlecache`), and widget timeline
+(`SystemData/com.apple.chrono/timelines`) caches. `var/db/uuidtext`, `Containers` (except widget timelines), and
+`Library/Preferences` stay intact so clones keep CoW-shared format strings and app/system state. Each clone recreates
+its own logs, LaunchServices databases, and caches on boot. Visual check pending (R1-C).

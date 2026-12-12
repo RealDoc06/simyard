@@ -2,42 +2,70 @@ Subject: [PATCH] pool: trim the template before its clones copy it
 
 A pool's template boots once to its home screen and every member is a copy
 of it. That first boot leaves files each clone copies and then makes again
-as it runs: its logs, logd's store and format strings (var/db/diagnostics,
-var/db/uuidtext), LaunchServices' database (var/db/lsd/*.csstore,
-registered again at boot) and the caches of Spotlight, Core ML (e5rt) and
-widget timelines. On the lab (iPhone 17 Pro, iOS 27.3 beta 2) that is
-about 175 MB of a 723 MB template.
+as it runs: its logs, logd's store (var/db/diagnostics), LaunchServices'
+database (var/db/lsd/*.csstore, registered again at boot) and the caches
+of Spotlight, Core ML (e5rt) and widget timelines. On the lab (iPhone 17
+Pro, iOS 27.3 beta 2) that is an estimated 31 MB of a 432 MB template.
 
 prepare_template now deletes them once the stopped template is gone from
-the host (wait_gone), before any clone exists. var/log, var/run, tmp,
-diagnostics and uuidtext are emptied, not removed, so each folder keeps its
-mode. Containers (but for the widget timelines) and Library/Preferences
-are not touched.
+the host (wait_gone), before any clone exists. var/log, var/run, tmp and
+diagnostics are emptied, not removed, so each folder keeps its mode.
+Containers (but for the widget timelines), Library/Preferences and the
+format strings beside logd's store (var/db/uuidtext, 130 MB) are not
+touched: logd only adds to those, so on a reflink file system every clone
+shares the template's copy.
+
+The template's home marker is written before this trim, so a later
+`pool up` never trims it again. Each file or folder is therefore renamed
+into a trash folder beside the template (<template>.trim-trash) in one
+step and only then removed: cut off at any point, every database in the
+template is whole or gone. The trash left over goes at the next
+prepare_template.
 ---
- tools/launcher/core/src/pool.rs | 76 ++++++++++++++++++++++++++++++++-
- 1 file changed, 75 insertions(+), 1 deletion(-)
+ tools/launcher/core/src/pool.rs | 102 +++++++++++++++++++++++++++++++-
+ 1 file changed, 101 insertions(+), 1 deletion(-)
 
 diff --git a/tools/launcher/core/src/pool.rs b/tools/launcher/core/src/pool.rs
-index 21bdeee..b542c5a 100644
+index 21bdeee..9e3aa28 100644
 --- a/tools/launcher/core/src/pool.rs
 +++ b/tools/launcher/core/src/pool.rs
-@@ -910,7 +910,53 @@ pub fn prepare_template(tpl: &Instance, log: &mut dyn FnMut(&str)) -> Result<()>
+@@ -899,6 +899,8 @@ fn erase(id: &str, watch: Option<&str>, runtimes: &[&Path]) -> Result<()> {
+ 
+ /// Boots the pool's template once to its home screen and stops it: clones start from a phone that booted
+ pub fn prepare_template(tpl: &Instance, log: &mut dyn FnMut(&str)) -> Result<()> {
++    // (simyard 0072: a trim cut off leaves its trash folder beside the template, which is whole: see trim_template)
++    let _ = std::fs::remove_dir_all(trim_trash(&tpl.dir));
+     if instance::home_marker(&tpl.dir).exists() {
+         return Ok(());
+     }
+@@ -910,7 +912,71 @@ pub fn prepare_template(tpl: &Instance, log: &mut dyn FnMut(&str)) -> Result<()>
      r?;
      // its stop must be complete before it is copied
      wait_stopped(&tpl.id, 60);
 -    wait_gone(&tpl.dir, 90)
 +    wait_gone(&tpl.dir, 90)?;
 +    let freed = trim_template(&tpl.dir);
-+    log(&format!("{}: {} MB of logs and caches its clones need not copy deleted", tpl.name, freed >> 20));
++    log(&format!("{}: {:.1} MB of logs and caches its clones need not copy deleted", tpl.name, freed as f64 / 1048576.0));
 +    Ok(())
 +}
 +
++/// simyard 0072: the folder beside template `dev` (var/device-a64-<pool>-template.trim-trash: no sim.env, so never
++/// listed as a phone) that trim_template moves what it deletes into
++fn trim_trash(dev: &Path) -> PathBuf {
++    PathBuf::from(format!("{}.trim-trash", dev.display()))
++}
++
 +/// simyard 0072: deletes what a template's first boot leaves that its clones need not copy, and returns the bytes
-+/// freed. Every clone would carry them and each phone makes them again as it runs: its logs (`var/log`, `var/run`,
-+/// `tmp`, emptied), logd's store and the format strings it keeps beside it (`var/db/diagnostics`, `var/db/uuidtext`),
-+/// LaunchServices' database (`var/db/lsd/*.csstore`, registered again at boot) and the caches of Spotlight, Core ML
-+/// (e5rt) and widget timelines. Nothing an app or a setting keeps (`Containers` but for those caches,
-+/// `Library/Preferences`) is touched. Called once, on the stopped template; what is left after an error is only room.
++/// freed. Each phone makes these again as it runs: its logs (`var/log`, `var/run`, `tmp`, emptied), logd's store
++/// (`var/db/diagnostics`, emptied), LaunchServices' database (`var/db/lsd/*.csstore`, registered again at boot) and
++/// the caches of Spotlight, Core ML (e5rt) and widget timelines. The format strings beside logd's store
++/// (`var/db/uuidtext`) stay: logd only adds to them, so on a reflink file system every clone shares the template's
++/// copy, where deleting them makes each clone write about 116 MB of its own. Nothing an app or a setting keeps
++/// (`Containers` but for those caches, `Library/Preferences`) is touched. Called once, on the stopped template, whose
++/// home marker already exists: a later `pool up` never trims it again. So each file or folder is first renamed into
++/// trim_trash (one step), and only then removed: cut off at any point, every database in the template is whole or
++/// gone, and the trash left over goes at the next trim or prepare_template. A rename that fails falls back to
++/// removing in place.
 +fn trim_template(dev: &Path) -> u64 {
 +    fn size(p: &Path) -> u64 {
 +        match std::fs::symlink_metadata(p) {
@@ -46,41 +74,49 @@ index 21bdeee..b542c5a 100644
 +            Err(_) => 0,
 +        }
 +    }
-+    fn gone(p: &Path) -> u64 {
-+        let n = size(p);
-+        let r = if std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir()) { std::fs::remove_dir_all(p) } else { std::fs::remove_file(p) };
-+        if r.is_ok() { n } else { 0 }
-+    }
-+    // (emptied, not made again: each keeps the folder and its mode)
-+    fn empty(dir: &Path, only: &dyn Fn(&str) -> bool) -> u64 {
-+        std::fs::read_dir(dir).into_iter().flatten().flatten().filter(|e| e.file_name().to_str().is_some_and(only)).map(|e| gone(&e.path())).sum()
-+    }
 +    const CACHES: [&str; 5] = ["/index.spotlightV2", "/CoreSpotlight/Priority", "/com.apple.e5rt.e5bundlecache", "/SpotlightKnowledgeEvents/index.V2/embedding_cache", "/SystemData/com.apple.chrono/timelines"];
-+    // (a walk that does not follow links and does not go into what it deleted)
-+    fn caches(dir: &Path) -> u64 {
-+        let mut freed = 0;
-+        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-+            let p = e.path();
-+            if !e.file_type().is_ok_and(|t| t.is_dir()) {
-+                continue;
-+            }
-+            freed += if p.to_str().is_some_and(|s| CACHES.iter().any(|c| s.ends_with(c))) { gone(&p) } else { caches(&p) };
-+        }
-+        freed
++    struct Trim {
++        trash: PathBuf,
++        n: u32,
 +    }
++    impl Trim {
++        fn gone(&mut self, p: &Path) -> u64 {
++            let size = size(p);
++            self.n += 1;
++            let moved = std::fs::rename(p, self.trash.join(self.n.to_string()));
++            let r = moved.or_else(|_| if std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir()) { std::fs::remove_dir_all(p) } else { std::fs::remove_file(p) });
++            if r.is_ok() { size } else { 0 }
++        }
++        // (emptied, not made again: each keeps the folder and its mode)
++        fn empty(&mut self, dir: &Path, only: &dyn Fn(&str) -> bool) -> u64 {
++            let doomed: Vec<PathBuf> = std::fs::read_dir(dir).into_iter().flatten().flatten().filter(|e| e.file_name().to_str().is_some_and(only)).map(|e| e.path()).collect();
++            doomed.iter().map(|p| self.gone(p)).sum()
++        }
++        // (a walk that does not follow links and does not go into what it moved)
++        fn caches(&mut self, dir: &Path) -> u64 {
++            let subdirs: Vec<PathBuf> = std::fs::read_dir(dir).into_iter().flatten().flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).map(|e| e.path()).collect();
++            subdirs.iter().map(|p| if p.to_str().is_some_and(|s| CACHES.iter().any(|c| s.ends_with(c))) { self.gone(p) } else { self.caches(p) }).sum()
++        }
++    }
++    let mut t = Trim { trash: trim_trash(dev), n: 0 };
++    let _ = std::fs::remove_dir_all(&t.trash);
++    let _ = std::fs::create_dir(&t.trash);
 +    let data = dev.join("data");
 +    let all = |_: &str| true;
-+    ["var/log", "var/run", "tmp", "var/db/diagnostics", "var/db/uuidtext"].iter().map(|d| empty(&data.join(d), &all)).sum::<u64>()
-+        + empty(&data.join("var/db/lsd"), &|n| n.ends_with(".csstore"))
-+        + caches(&data)
++    let freed = ["var/log", "var/run", "tmp", "var/db/diagnostics"].iter().map(|d| t.empty(&data.join(d), &all)).sum::<u64>()
++        + t.empty(&data.join("var/db/lsd"), &|n| n.ends_with(".csstore"))
++        + t.caches(&data);
++    let _ = std::fs::remove_dir_all(&t.trash);
++    freed
  }
  
  #[derive(Debug, Clone, Default)]
-@@ -1930,6 +1976,34 @@ pub fn down(pool: &str, delete: bool, force: bool, log: &mut dyn FnMut(&str)) ->
+@@ -1930,6 +1996,40 @@ pub fn down(pool: &str, delete: bool, force: bool, log: &mut dyn FnMut(&str)) ->
  mod tests {
      use super::*;
  
-+    /// A template's logs and caches go; what its apps and settings keep stays
++    /// A template's logs and caches go; what its apps and settings keep and the format strings its clones share stay;
++    /// a trim cut off before leaves only its trash, which the next one removes
 +    #[test]
 +    fn a_template_keeps_its_apps_and_settings() {
 +        let d = std::env::temp_dir().join(format!("x86sim-tpl-{}", std::process::id()));
@@ -90,10 +126,15 @@ index 21bdeee..b542c5a 100644
 +            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
 +            std::fs::write(f, "1234").unwrap();
 +        };
-+        let kept = ["Containers/Data/Application/A/Documents/doc", "Containers/Data/PluginKitPlugin/P/SystemData/com.apple.chrono/other", "Containers/Bundle/Application/B/x.app/x", "Library/Preferences/com.apple.Preferences.plist", "var/db/lsd/com.apple.LaunchServicesAppProtectionStore.plist", "Library/Caches/kept"];
-+        let deleted = ["var/log/a.log", "var/run/b.pid", "tmp/c", "var/db/diagnostics/Persist/0000000000000001.tracev3", "var/db/uuidtext/AB/CDEF", "var/db/lsd/System-x-v2.csstore", "Library/Spotlight/CoreSpotlight/index.spotlightV2/i", "Library/Spotlight/CoreSpotlight/Priority/p", "Library/Caches/com.apple.e5rt.e5bundlecache/e", "Library/Spotlight/CoreSpotlight/SpotlightKnowledgeEvents/index.V2/embedding_cache/e", "Containers/Data/PluginKitPlugin/P/SystemData/com.apple.chrono/timelines/t"];
++        let kept = ["Containers/Data/Application/A/Documents/doc", "Containers/Data/PluginKitPlugin/P/SystemData/com.apple.chrono/other", "Containers/Bundle/Application/B/x.app/x", "Library/Preferences/com.apple.Preferences.plist", "var/db/lsd/com.apple.LaunchServicesAppProtectionStore.plist", "Library/Caches/kept", "var/db/uuidtext/AB/CDEF"];
++        let deleted = ["var/log/a.log", "var/run/b.pid", "tmp/c", "var/db/diagnostics/Persist/0000000000000001.tracev3", "var/db/lsd/System-x-v2.csstore", "Library/Spotlight/CoreSpotlight/index.spotlightV2/i", "Library/Spotlight/CoreSpotlight/Priority/p", "Library/Caches/com.apple.e5rt.e5bundlecache/e", "Library/Spotlight/CoreSpotlight/SpotlightKnowledgeEvents/index.V2/embedding_cache/e", "Containers/Data/PluginKitPlugin/P/SystemData/com.apple.chrono/timelines/t"];
 +        kept.iter().chain(&deleted).for_each(|p| put(p));
++        // (the trash of a trim cut off before: it goes, and is not counted)
++        let trash = trim_trash(&d);
++        std::fs::create_dir_all(trash.join("1/old")).unwrap();
++        std::fs::write(trash.join("1/old/f"), "1234").unwrap();
 +        assert_eq!(trim_template(&d), 4 * deleted.len() as u64);
++        assert!(!trash.exists(), "the trash goes");
 +        for p in kept {
 +            assert!(d.join("data").join(p).exists(), "{p} kept");
 +        }
@@ -101,7 +142,7 @@ index 21bdeee..b542c5a 100644
 +            assert!(!d.join("data").join(p).exists(), "{p} deleted");
 +        }
 +        // (the emptied folders themselves stay)
-+        for p in ["var/log", "var/run", "tmp", "var/db/diagnostics", "var/db/uuidtext", "var/db/lsd"] {
++        for p in ["var/log", "var/run", "tmp", "var/db/diagnostics", "var/db/lsd"] {
 +            assert!(d.join("data").join(p).is_dir(), "{p} stays");
 +        }
 +        assert_eq!(trim_template(&d), 0);

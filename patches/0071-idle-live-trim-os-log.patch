@@ -8,8 +8,9 @@ every phone that runs.
 The idle watcher (one process per install, running while any phone runs)
 now trims each running phone's store every 10 minutes: per book (Persist,
 Special, Signpost, HighVolume), the newest trace files up to 8 MiB stay,
-and always the two newest (logd writes to the last); older ones go. The
-same rule as src/logstore.ts, with a smaller limit.
+and always the two newest (logd writes to the last); older ones go, oldest
+first, so a trim cut off at any point leaves no gap in time. The same
+8 MiB limit and rule as src/logstore.ts.
 
 A frozen phone is skipped (it writes nothing), and so is a pool member
 that pool::closed reports (being reset, or free and dirty: its erase or
@@ -20,11 +21,11 @@ logd lists the folder whenever it purges, so a file that is gone is simply
 not there for it; `log show` reaches less far back. `simyard logs` reads
 x86Sim's own per-app files in var/log, which are not touched.
 ---
- tools/launcher/core/src/idle.rs | 78 ++++++++++++++++++++++++++++++++-
- 1 file changed, 77 insertions(+), 1 deletion(-)
+ tools/launcher/core/src/idle.rs | 103 +++++++++++++++++++++++++++++++-
+ 1 file changed, 102 insertions(+), 1 deletion(-)
 
 diff --git a/tools/launcher/core/src/idle.rs b/tools/launcher/core/src/idle.rs
-index bee16f6..deb163f 100644
+index bee16f6..3b614e7 100644
 --- a/tools/launcher/core/src/idle.rs
 +++ b/tools/launcher/core/src/idle.rs
 @@ -62,7 +62,8 @@
@@ -67,14 +68,14 @@ index bee16f6..deb163f 100644
 +                if let Ok(None) = crate::pool::closed(inst) {
 +                    let freed = trim_diagnostics(&inst.dir, BOOK_KEEP);
 +                    if freed > 0 {
-+                        say(&format!("{}: {} MB of old os_log entries deleted", inst.id, freed >> 20));
++                        say(&format!("{}: {:.1} MB of old os_log entries deleted", inst.id, freed as f64 / 1048576.0));
 +                    }
 +                }
 +            }
              tick(&mut mon, inst, &scope, seen.entry(inst.id.clone()).or_default(), &after, &say);
          }
          empty = if running == 0 { empty + 1 } else { 0 };
-@@ -868,6 +885,38 @@ pub fn watch() -> anyhow::Result<i32> {
+@@ -868,6 +885,52 @@ pub fn watch() -> anyhow::Result<i32> {
      }
  }
  
@@ -91,18 +92,16 @@ index bee16f6..deb163f 100644
 +    for book in ["Persist", "Special", "Signpost", "HighVolume"] {
 +        let dir = dev.join("data/var/db/diagnostics").join(book);
 +        let Ok(rd) = std::fs::read_dir(&dir) else { continue };
-+        let mut names: Vec<String> = rd.filter_map(|e| e.ok()?.file_name().into_string().ok()).filter(|n| trace(n)).collect();
-+        names.sort_unstable_by(|a, b| b.cmp(a));
-+        let mut kept = 0;
-+        for (i, name) in names.iter().enumerate() {
-+            let file = dir.join(name);
-+            let size = std::fs::metadata(&file).map(|m| m.len()).unwrap_or(0);
-+            kept += size;
-+            // past the limit once, every older file goes: what stays has no gaps
-+            if i < 2 || kept <= keep_bytes {
-+                continue;
-+            }
-+            if std::fs::remove_file(&file).is_ok() {
++        let mut files: Vec<(String, u64)> = rd
++            .filter_map(|e| {
++                let e = e.ok()?;
++                let name = e.file_name().into_string().ok().filter(|n| trace(n))?;
++                Some((name, e.metadata().map(|m| m.len()).unwrap_or(0)))
++            })
++            .collect();
++        files.sort_unstable_by(|a, b| b.0.cmp(&a.0));
++        for (name, size) in past_limit(&files, keep_bytes) {
++            if std::fs::remove_file(dir.join(name)).is_ok() {
 +                freed += size;
 +            }
 +        }
@@ -110,10 +109,26 @@ index bee16f6..deb163f 100644
 +    freed
 +}
 +
++/// simyard 0071: of a book's trace files, newest first, those trim_diagnostics deletes, oldest first: every file
++/// older than the one that takes the kept total past `keep_bytes`, but never the two newest. Deleted in that order,
++/// a trim cut off at any point (or a `log show` reading meanwhile) leaves the store without a gap in time.
++fn past_limit(newest_first: &[(String, u64)], keep_bytes: u64) -> Vec<(&str, u64)> {
++    let mut kept = 0;
++    let mut doomed: Vec<(&str, u64)> = Vec::new();
++    for (i, (name, size)) in newest_first.iter().enumerate() {
++        kept += size;
++        if i >= 2 && kept > keep_bytes {
++            doomed.push((name.as_str(), *size));
++        }
++    }
++    doomed.reverse();
++    doomed
++}
++
  /// The devices whose hold in the queue yields (crate::queue::Hold::yields), by real path. Read without the queue's
  /// lock (its file is written whole and renamed into place), and only while a phone runs: a quiet host is not
  /// touched.
-@@ -967,6 +1016,33 @@ mod tests {
+@@ -967,6 +1030,44 @@ mod tests {
          })
      }
  
@@ -142,6 +157,17 @@ index bee16f6..deb163f 100644
 +        assert_eq!(trim_diagnostics(&dev, 100), 0);
 +        assert_eq!(trim_diagnostics(&dev.join("none"), 100), 0);
 +        std::fs::remove_dir_all(&dev).unwrap();
++    }
++
++    /// The files a trim deletes are the oldest past the limit, oldest first, never the two newest
++    #[test]
++    fn a_trim_deletes_oldest_first() {
++        let files: Vec<(String, u64)> = (1..=6).rev().map(|n| (format!("{n:016x}.tracev3"), 40)).collect();
++        let names = |v: Vec<(&str, u64)>| v.into_iter().map(|(n, _)| n.to_string()).collect::<Vec<_>>();
++        assert_eq!(names(past_limit(&files, 100)), ["0000000000000001.tracev3", "0000000000000002.tracev3", "0000000000000003.tracev3", "0000000000000004.tracev3"].map(String::from));
++        assert_eq!(names(past_limit(&files, 0)), names(past_limit(&files, 80)));
++        assert!(past_limit(&files[..2], 0).is_empty());
++        assert!(past_limit(&files, 1000).is_empty());
 +    }
 +
      /// A recorder shares the hold of the call that started it: the phone stays in use for the recorder's whole life,
