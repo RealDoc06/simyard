@@ -205,8 +205,8 @@ One switch only you can flip, and two things to know:
     cut off twice (taking a phone there takes 11 to 27 minutes at load 15 to 24). The PR for 0071 and 0072
     opens as a draft with that stated; Neon decides whether the two final takes must be shown first.
   - **PR #72** (patch agent, draft: 0071 live log trim + 0072 template trim). **Neon, 2026-12-12: changes
-    needed.** (1) The template trim's headline was wrong for our target: 130 of the 126 MB "saved" was
-    `uuidtext`, which clones share for free on XFS or btrfs and each rebuild (116 MB) when it is deleted, so
+    needed.** (1) The template trim's headline was wrong for our target: the 126 MB "saved" was almost all
+    `uuidtext` (130 MB), which clones share for free on XFS or btrfs and each rebuild (116 MB) when it is deleted, so
     it stays; the real trim is about 30 MB. (2) A trim killed half way leaves a half-deleted cache that every
     later clone copies: delete by rename first. (3) The live log trim removes newest first and can leave a
     gap: oldest first. (4) A `docs/SERVICES.md` section for the template trim. Neon's rulings: the two cut-off
