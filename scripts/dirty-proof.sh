@@ -27,7 +27,8 @@
 # its other old entries), no Counter, not dirty, and when the take got it, its lease's apps at take are the new clone's.
 # Also told: the longest the pool's lock was held during the take. The phone simyard's take
 # gives (SIMYARD_HOME's default model and newest runtime). Run from a simyard checkout.
-# Output: OUTPUT_DIR/result.txt; exits 1 on a FAIL, 3 when the two phones a case needs cannot be taken (not run).
+# Output: OUTPUT_DIR/result.txt, and each Counter install's full output in OUTPUT_DIR/install-host.txt (helper) or
+# install-taken.txt; exits 1 on a FAIL, 3 when the two phones a case needs cannot be taken (not run).
 case=${1:?Usage: dirty-proof.sh down|exit|kill|crash|nowatch|spare|erasekill|clonekill|statefail|helper OUTPUT_DIR}
 O=$(realpath -m "${2:?}"); mkdir -p "$O"; : > "$O/result.txt"
 SIMYARD=$(pwd)
@@ -91,7 +92,7 @@ if [[ $case == helper ]]; then
     P=${a%-*}; ha=$(helper_of "$a"); hb=$(helper_of "$b")
     if [[ -n $ha && -z $hb ]]; then ph=$a guest=$b hp=$ha; elif [[ -z $ha && -n $hb ]]; then ph=$b guest=$a hp=$hb; else bad "not one shared helper: $a ${ha:-none}, $b ${hb:-none}"; exit 1; fi
     ok "$ph hosts the GPU helper (pid $hp), $guest renders through it"
-    bin/simyard install --phone "$ph" --path "$APP" > /dev/null 2>&1
+    bin/simyard install --phone "$ph" --path "$APP" > "$O/install-host.txt" 2>&1
     (( $(counter) == 1 )) && ok "Counter installed on $ph" || bad "Counter not installed"
     dirs0=$(dirs)
     release_in_unit "$ph"; x86 x86sim pool status --pool $P --json > /dev/null 2>&1
@@ -143,7 +144,7 @@ if [[ $case == spare && -n $other ]]; then
     say "the other phone given back and reset: $(jq -c --arg i "device-a64-$other" '.members[$i] | {state, dirty}' "$V/pool/$P.json")"
     other=
 fi
-bin/simyard install --phone "$p" --path "$APP" > /dev/null 2>&1
+bin/simyard install --phone "$p" --path "$APP" > "$O/install-taken.txt" 2>&1
 (( $(counter) == 1 )) && ok "taken $p, Counter installed" || { bad "Counter not installed"; exit 1; }
 dirs0=$(dirs); rest0=$(rest)
 case $case in
