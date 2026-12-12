@@ -262,8 +262,15 @@ One switch only you can flip, and two things to know:
     flat). A holder started before a volume was mounted saw it and booted a phone in it; commands reached a
     phone in an old private holder; that holder went 47 s after its phone stopped; the runtime unmounted
     cleanly. One case used a stand-in on purpose (a real Darling command without its pid file would start
-    a second server). With Neon for the final confirmation. The lab went to the patch agent for the first
-    build (0071 only), then the fidelity agent, then the second build, then the fidelity check.
+    a second server). **Neon confirmed it against the lab's files and PR #70 is merged (2026-12-13, squash
+    2443836).** The two failed test-device deletes are x86Sim's known overlay work-folder leftover, not this
+    change. The lab went to the patch agent for the first build (0071 only), then the fidelity agent, then
+    the second build, then the fidelity check.
+  - **PR #75** (speed agent, draft, docs only): the three file-system runs in `docs/BENCHMARKS.md`, with
+    Neon's ruling and the disk-wait totals both ways (btrfs 4% lower without the dedup and autodefrag
+    phases, equal counting every phase). With Neon for review. The short ext4 against tuned-btrfs repeat is
+    scripted, not run; it needs 100 to 140 minutes, not 70, because no template exists on that lab home.
+    Neon decides how to shorten it.
   - **Two new orders from Neon (2026-12-12).** Speed agent: the namespace holder is made with slave mount
     propagation and checked against the host's view, never replaced while a phone runs in it, stale ones
     cleaned up (`scripts/userns/bin/darling`, `scripts/runtime.sh`). Patch agent: patch 0036, a boot fails in
@@ -1192,3 +1199,9 @@ Doc's instruction on 2026-12-04: finish everything still open.
   images under `~/sy/b/tmp`, deleted at the end): `mount -o loop,noatime` of one image on
   `~/sy/b/x86sim/data/var` and of a second on one test phone's `data/var` under it, `chown doc:doc` of each
   mount point, `umount` of both at the end. Nothing on devbox.
+- Lab VM, logged 2026-12-13 before any of it runs (speed agent, the ext4 against tuned-btrfs repeat, home b
+  only, one 20 GB image `~/sy/b/tmp/r21-repeat-btrfs.img`, deleted at the end):
+  `losetup --direct-io=on --find --show <image>` once; `mount -o
+  compress=zstd:1,commit=60,space_cache=v2,noatime,nodiscard /dev/loopN ~/sy/b/x86sim/data/var` three times
+  (setup and each btrfs cycle); `chown doc:doc` of that mount point once; `umount` of it after each mount;
+  `losetup -d /dev/loopN` once at the end. Nothing on devbox.
