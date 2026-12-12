@@ -26,6 +26,8 @@ bin=$X86SIM_DATA/app/$x86sim_version/bin
 store=$X86SIM_DATA/runtimes
 staging=$store/.install-$build
 guard=$scripts/disk-guard.sh
+# shellcheck source=scripts/userns/holders.sh
+source "$scripts/userns/holders.sh"
 catalogue=https://devimages-cdn.apple.com/downloads/xcode/simulators/index2.dvtdownloadableindex
 
 # rm acts through these folders. Each must be itself, not a symbolic link or behind one, before anything changes:
@@ -218,19 +220,10 @@ print(f"Verified {checked} symlinks, with {changed} repairs in the overlay.")
 ' "$runtime/extracted"
 }
 
-# Darling's namespace holders (scripts/userns/bin/darling keeps one per mounted runtime) have their own copy of
-# this runtime's mounts. That copy keeps the FUSE daemons alive and the image busy after the unmount below. With
-# the runtime's phones stopped nothing uses a holder, and Darling starts a new one when it needs one.
-stop_holders() {
-    local pidfile pid
-    for pidfile in "$X86SIM_CACHE"/simyard-userns/"${runtime##*/}"-*/userns-*.pid; do
-        pid=$(cat "$pidfile" 2>/dev/null) || continue
-        [[ $pid =~ ^[0-9]+$ && -r /proc/$pid/cmdline ]] || continue
-        [[ $(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null) == "sleep 2147483647 " ]] || continue
-        grep -qF " $runtime/" "/proc/$pid/mountinfo" 2>/dev/null || continue
-        kill "$pid" 2>/dev/null || true
-    done
-}
+# Darling's namespace holders that hold a private copy of this runtime's mounts keep the FUSE daemons alive and the
+# image busy after the unmount below: stopped when idle (scripts/userns/holders.sh). Darling starts a new one when it
+# needs one.
+stop_holders() { reap_runtime_holders "$X86SIM_CACHE" "$runtime"; }
 
 # This runtime's apfs-fuse and fuse-overlayfs: their mount point is an argument of their own.
 stop_daemons() {
