@@ -28,11 +28,17 @@
 # Also told: the longest the pool's lock was held during the take. The phone simyard's take
 # gives (SIMYARD_HOME's default model and newest runtime). Run from a simyard checkout.
 # Output: OUTPUT_DIR/result.txt, and each Counter install's full output in OUTPUT_DIR/install-host.txt (helper) or
-# install-taken.txt; exits 1 on a FAIL, 3 when the two phones a case needs cannot be taken (not run).
+# install-taken.txt; exits 1 on a FAIL, 2 when the Counter build is missing (nothing taken), 3 when the two phones a case
+# needs cannot be taken (not run). COUNTER_APP: the Counter.app to install (default examples/Counter/xtool/Counter.app).
 case=${1:?Usage: dirty-proof.sh down|exit|kill|crash|nowatch|spare|erasekill|clonekill|statefail|helper OUTPUT_DIR}
 O=$(realpath -m "${2:?}"); mkdir -p "$O"; : > "$O/result.txt"
 SIMYARD=$(pwd)
-APP=$SIMYARD/examples/Counter/xtool/Counter.app
+# The Counter build every case installs; COUNTER_APP names another. Checked before any phone is taken.
+APP=${COUNTER_APP:-$SIMYARD/examples/Counter/xtool/Counter.app}
+if [[ ! -f $APP/Info.plist ]]; then
+    echo "$(date +%T) NOT RUN: no Counter build at $APP (build examples/Counter with xtool, or set COUNTER_APP)" | tee -a "$O/result.txt" >&2
+    exit 2
+fi
 x86() { node --input-type=module -e 'import {run} from "./src/x86sim.ts";process.stdout.write(await run(process.argv[1],process.argv.slice(2)))' -- "$@"; }
 failed=0
 say() { echo "$(date +%T) $*" | tee -a "$O/result.txt"; }
