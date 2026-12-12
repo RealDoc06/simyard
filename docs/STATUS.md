@@ -163,6 +163,12 @@ One switch only you can flip, and two things to know:
     propagation and checked against the host's view, never replaced while a phone runs in it, stale ones
     cleaned up (`scripts/userns/bin/darling`, `scripts/runtime.sh`). Patch agent: patch 0036, a boot fails in
     seconds when `launchd_sim` dies instead of waiting 1200 s.
+  - **PR #70** (speed agent, the holder fix, draft). **Neon's second pass, 2026-12-12: changes needed.** The
+    rework halved the cost per Darling call (22 to 35 ms, accepted) and fixed most of the first review. Eight
+    bugs remain, the main ones: the lookup through a phone's `.init.pid` never works on real Darling (the file
+    has no trailing newline), a stale holder can hide a usable one, a failing test run leaks its holder, and
+    stopping holders does not wait for them to exit (one flaky test). Back with the speed agent; no lab time
+    needed for the fixes, the lab check with real phones comes after the three file-system runs.
   - Lab queue: XFS run, the patch agent's chain for 0071 and 0072 (about 5 h), btrfs, the ext4 redo, then
     the checks of the two new orders. The final five-phone table needs the lab at 24 GB (see the top).
   - **PR #68 merged 2026-12-11** (the two notes; approved by Neon). Neon also ruled that the round 2 file-system
