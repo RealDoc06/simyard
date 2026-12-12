@@ -203,7 +203,8 @@ One switch only you can flip, and two things to know:
     PR #71, open, for Neon's next round). With the app in place `dirty:down` and `dirty:crash` pass in
     full; `dirty:kill` and `dirty:clonekill` pass every step up to their final take, which a 60 minute cap
     cut off twice (taking a phone there takes 11 to 27 minutes at load 15 to 24). The PR for 0071 and 0072
-    opens as a draft with that stated; Neon decides whether the two final takes must be shown first.
+    is now two drafts: PR #73 (0071, live log trim) and PR #72 (0072, template trim). Neon ruled the two
+    final takes need no rerun.
   - **PR #72** (patch agent, draft: 0071 live log trim + 0072 template trim). **Neon, 2026-12-12: changes
     needed.** (1) The template trim's headline was wrong for our target: the 126 MB "saved" was almost all
     `uuidtext` (130 MB), which clones share for free on XFS or btrfs and each rebuild (116 MB) when it is deleted, so
@@ -225,7 +226,16 @@ One switch only you can flip, and two things to know:
     speed agent's runs.
   - **PR #71 merged 2026-12-12** (approved by Neon): the dirty-proof script keeps install output and stops
     at the start when the sample app is not built.
-  - **btrfs run released 19:10 lab time**, then the ext4 redo; the lab had a steady 24 GB all afternoon.
+  - **btrfs run (two phones) done 2026-12-12 20:47 lab time, clean, memory flat at 24 GB.** Against XFS:
+    volume 1.94 against 3.03 GB at the end (36% less), template first boot 1144 against 1079 s, phone 2
+    660 against 701 s, taps 1.8 against 2.1 s, install 124 against 230 s, a take from a stopped pool 150
+    against 209 s. Time waiting on the disk is 24 to 30% higher on the two first boots and lower everywhere
+    else (4% lower in total); Neon has to say which its 15% rule means. The two phones' Siri downloads are
+    99.8% identical files, yet the dedup tool freed only 110 MB; seeding new phones from one copy (idea 3)
+    looks like the way. One Settings launch got no answer in 50 s right after the hold and passed on the
+    retry, with no dedup involved, so the XFS failures were probably load too. Caveats: XFS ran with moving
+    memory; a script bug left a btrfs option (autodefrag) on for the last three steps. With Neon for a
+    verdict. The ext4 redo is running.
   - **Two new orders from Neon (2026-12-12).** Speed agent: the namespace holder is made with slave mount
     propagation and checked against the host's view, never replaced while a phone runs in it, stale ones
     cleaned up (`scripts/userns/bin/darling`, `scripts/runtime.sh`). Patch agent: patch 0036, a boot fails in
