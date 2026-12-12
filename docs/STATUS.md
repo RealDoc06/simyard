@@ -9,14 +9,20 @@ the lab's free memory. **Question for Doc:** may I set `balloon: 0` on VM 122 so
 takes about 12 GB from what nodo-3 has left for your other guests (about 24 GB available now). Until then
 measurements run with two phones and record the lab's memory in every window.
 
-**devbox disk under the floor: 7.4 GB free at about 17:10 on 2026-12-12 (floor: 8 GB).** It was 23 to 24 GB
-yesterday and 9.0 GB this morning. simyard's share did not grow (measured twice today: runtimes 17, translated
-code 8, phones 6.6, the rest small, about 35 GB), so the drop comes from other projects; I did not look into
-them and delete nothing outside simyard. simyard agents now write nothing to devbox (no builds, no copies,
-not even logs); only small git commits and this file. **Consequence: results of lab runs from 16:07 on live
-only on the lab VM** (`~/logs/` there) until devbox has room. Doc: freeing space in the other projects is
-yours to decide; tell me if simyard should give something up (iOS 27.2's translated code is 5.4 GB, but
-phones of your other projects use it).
+**devbox disk under the floor: 6.5 GB free at about 18:40 on 2026-12-12 (floor: 8 GB), still falling**
+(23 to 24 GB yesterday, 9.0 this morning, 7.4 at 17:10). **Correction: simyard holds 47 GB here, not the
+35 GB I wrote earlier today** (I had left out three folders). By part: runtimes 17, translated code 8.1 plus
+a second copy of iOS 27.3's (1.9, in `xdg-cache`, the one in use since 12-10; the 2.3 GB copy in `cache` looks
+unused since then), phones 6.6, the iOS SDK 5.3, the Swift toolchain 3.5, x86Sim's app 1.6, the rest about 3.
+None of it changed today (the phones and translated code measured three times; the other folders were last
+written 12-04 to 12-11), so today's drop comes from elsewhere. Sizes only, read with `du`, nothing opened:
+`~/.t3` 27 GB (Musicah worktrees 12.4, userdata 9.6), `~/.android` 17, `~/Android` 9, `~/.cache` 9,
+`~/.codex` 8, `~/code` 37. simyard agents write nothing to devbox now (no builds, no copies, not even logs;
+only small git commits and this file). **Consequence: results of lab runs from 16:07 on live only on the
+lab VM** (`~/logs/` there) until devbox has room. Doc: what to free is yours to decide. From simyard I can
+offer, on your word: the unused 27.3 cache copy (2.3 GB, safe only with no phone running), iOS 27.2's
+translated code (5.4 GB, costs a 12 minute boot to whoever takes a 27.2 phone next), about 1 GB of old
+review worktrees and temp files.
 
 **Power event at 09:05 on 2026-12-06: nodo-3 and devbox both went down hard and restarted by themselves
 (09:08 and 09:09).** Neither log has a shutdown or a kernel error, so it was not the lab VM's load. Your other
