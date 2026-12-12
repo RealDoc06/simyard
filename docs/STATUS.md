@@ -187,8 +187,10 @@ One switch only you can flip, and two things to know:
   - **PR #69 extra window done 2026-12-12 16:58, every step passed** (head d7768c9, lab at a steady 24 GB):
     build, patch check, clippy with no warning in our files, 41 unit tests 3 times; the damaged cache rebuilt
     in 105 s; three installs reassembled the image without rebuilding system chunks (85, 143, 139 s); the
-    cleanup after them changed nothing. Sent to Neon for confirmation against its six conditions; merge
-    only on its approval. Lab queue now: the patch agent's dirty proofs with install output kept (45 min),
+    cleanup after them changed nothing. **Neon confirmed all six conditions against the lab's files and
+    approved; PR #69 merged 2026-12-12** (patch 0070, about 1.8 GB less translated-code cache per iOS
+    version once its training files are folded; how much an untouched home saves gets measured in the
+    final table). Lab queue now: the patch agent's dirty proofs with install output kept (45 min),
     then btrfs, the ext4 redo, PR #70's lab check, 0036's test.
   - **Two new orders from Neon (2026-12-12).** Speed agent: the namespace holder is made with slave mount
     propagation and checked against the host's view, never replaced while a phone runs in it, stale ones
