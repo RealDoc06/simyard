@@ -1,0 +1,466 @@
+Subject: [PATCH] aot: prune what the assembled image already holds
+
+Once the image of the current placement table exists, three things in the
+cache dir are not read again until the next build: the system chunks'
+files in aot/chunks (the image holds their code), the current key's
+training .bin files (written by training boots before the image; no
+process on the image reads or writes one), and the builders' test prefix.
+On the lab (iOS 27.3 beta 2) that is 0.7 GB of chunks, 1.9 GB of .bin and
+30 MB of prefix.
+
+A thorough cleanup (appcache::collect_with: each finished build and each
+boot's `aot maintain`) now removes them:
+- the files of non-app chunks built before the image; their records stay;
+- the current key's .bin files older than 15 min, folded into the
+  per-program archives like an old key's, but only a file whose blocks the
+  archive keeps whole, into an archive that keeps its own whole (the hot
+  set, so the plan, stays exactly the same; the unit test checks it).
+  launchd_sim's stays (it never runs on the image and loads its .bin), and
+  .live files are never touched;
+- the test prefix, only while no build holds its lock and no darlingserver
+  of it runs. It is renamed first, so a removal cut off at any point leaves
+  nothing partial under the name builds use.
+
+aot::chunk_state counts a chunk whose file is gone as built while the image
+the plan names exists, is the manifest's, and was assembled after the
+chunk. Its live-feedback check (Speed 31) then looks for the .live blocks in
+the image's block table instead of the chunk's. Any other missing file is
+"missing", as before.
+
+A build that assembles (an update with stale chunks, an install's --only
+build, the heal or room reassembly) first builds every pruned chunk again,
+in its slot: assembly reads every chunk file of the image and a build
+unions the kept chunks' constant pools. So the first assembly after a
+prune costs a rebuild of the pruned chunks. App chunks are never pruned:
+every install reassembles with them, and another phone's app chunk is built
+by that phone only.
+
+Safety: phones use only the image and its .map/.idx, which nothing here
+touches, so a running or booting phone is unaffected. Each removal is one
+file or one rename; a cleanup killed at any point leaves some chunk files
+gone (each still counts as built, or is rebuilt by the next assembly), a
+.bin folded and not yet deleted (the archive dedups it), or a renamed
+prefix (removed next time).
+---
+ tools/launcher/core/src/aot.rs      | 157 ++++++++++++++++++++++++++--
+ tools/launcher/core/src/appcache.rs | 128 ++++++++++++++++++++---
+ 2 files changed, 257 insertions(+), 28 deletions(-)
+
+diff --git a/tools/launcher/core/src/aot.rs b/tools/launcher/core/src/aot.rs
+index 40c5764..17a4b28 100644
+--- a/tools/launcher/core/src/aot.rs
++++ b/tools/launcher/core/src/aot.rs
+@@ -844,7 +844,7 @@ impl Plan {
+                 st.dropped += 1;
+                 continue;
+             }
+-            let (state, reasons) = chunk_state(p, &m, c);
++            let (state, reasons) = chunk_state(p, &m, c, &self.image_name);
+             if c.foreign && state != "up-to-date" {
+                 // another phone's app: built by that phone's install / update, not by this one
+                 st.dropped += 1;
+@@ -902,11 +902,38 @@ impl Plan {
+     }
+ }
+ 
+-fn chunk_state(p: &Paths, m: &Manifest, c: &PlanChunk) -> (String, Vec<String>) {
++/// simyard 0070: whether `r`'s chunk file was pruned (appcache::collect_with) and its code is in `image`, the image
++/// the plan names: present, the manifest's own, assembled after the chunk was built. Such a chunk counts as built.
++fn pruned_into_image(p: &Paths, m: &Manifest, r: &ChunkRec, image: &str) -> bool {
++    r.file.as_ref().is_some_and(|f| !p.chunks().join(f).exists())
++        && m.image.as_ref().is_some_and(|i| i.file == image && i.built_at >= r.built_at)
++        && p.jc.join(image).exists()
++}
++
++/// simyard 0070: the image's block descriptors (sorted), for the live-feedback check of a pruned chunk. Kept for the
++/// last image read (the status of every chunk asks for the same one).
++fn image_descs(path: &Path) -> std::sync::Arc<Vec<u64>> {
++    type Last = Option<(PathBuf, std::time::SystemTime, std::sync::Arc<Vec<u64>>)>;
++    static LAST: std::sync::Mutex<Last> = std::sync::Mutex::new(None);
++    let t = std::fs::metadata(path).and_then(|m| m.modified()).ok();
++    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
++    if let Some((_, _, v)) = last.as_ref().filter(|(p, m, _)| p == path && Some(*m) == t) {
++        return v.clone();
++    }
++    let mut v = hot::read_descs(path).unwrap_or_default();
++    v.sort_unstable();
++    let v = std::sync::Arc::new(v);
++    *last = t.map(|t| (path.to_path_buf(), t, v.clone()));
++    v
++}
++
++/// `image`: the image the plan names (Plan::image_name)
++fn chunk_state(p: &Paths, m: &Manifest, c: &PlanChunk, image: &str) -> (String, Vec<String>) {
+     let Some(r) = m.chunks.get(&c.src.name) else { return ("missing".into(), vec![]) };
+     if r.key == c.key {
+         let present = r.file.as_ref().is_none_or(|f| p.chunks().join(f).exists());
+-        if !present {
++        let pruned = !present && pruned_into_image(p, m, r, image);
++        if !present && !pruned {
+             return ("missing".into(), vec!["chunk file deleted".into()]);
+         }
+         // RAM 14: a chunk with training that came out empty is a builder fault, not "nothing to persist": builders with
+@@ -938,8 +965,15 @@ fn chunk_state(p: &Paths, m: &Manifest, c: &PlanChunk) -> (String, Vec<String>)
+         let live: Vec<u64> = c.hot.iter().filter(|h| hot::is_live(h.1)).map(|h| h.0).collect();
+         if live.len() as u64 >= r.live_seen + 32 {
+             if let Some(f) = r.file.as_ref() {
+-                let have: HashSet<u64> = hot::read_descs(&p.chunks().join(f)).unwrap_or_default().into_iter().collect();
+-                let miss = live.iter().filter(|d| !have.contains(d)).count();
++                // (a pruned chunk's blocks are the image's blocks in its ranges: the image is looked up instead)
++                let have = if pruned {
++                    image_descs(&p.jc.join(image))
++                } else {
++                    let mut v = hot::read_descs(&p.chunks().join(f)).unwrap_or_default();
++                    v.sort_unstable();
++                    std::sync::Arc::new(v)
++                };
++                let miss = live.iter().filter(|d| have.binary_search(d).is_err()).count();
+                 if miss >= 32 {
+                     return ("stale".into(), vec![format!("{miss} live-translated blocks not in the chunk")]);
+                 }
+@@ -1308,6 +1342,38 @@ pub fn drop_other_images(p: &Paths, keep: &str) {
+ 
+ const POOL_FULL: &str = "the constant pool is nearly full";
+ 
++/// simyard 0070: the plan's chunks (built here, not another phone's) whose record names a build under the current key
++/// while its file is gone: pruned by appcache::collect_with
++fn pruned_chunks<'a>(p: &Paths, man: &Manifest, plan: &'a Plan) -> Vec<&'a PlanChunk> {
++    plan.chunks
++        .iter()
++        .filter(|c| c.want > 0 && !c.foreign)
++        .filter(|c| man.chunks.get(&c.src.name).is_some_and(|r| r.key == c.key && r.file.as_ref().is_some_and(|f| !p.chunks().join(f).exists())))
++        .collect()
++}
++
++/// simyard 0070: removes the builders' test prefix (cache/a64testprefix) between builds; the next build's first builder
++/// sets it up again. Only while no build holds it (its lock, taken without waiting) and no darlingserver of it runs.
++/// It is renamed first, so a removal cut off at any point leaves no partial prefix under the name builds use; such a
++/// leftover goes next time. Its overlay work folder goes too when it can (root-owned: only with `darling
++/// remove-workdir`; otherwise it stays, a few KB). Returns whether a prefix was removed.
++pub fn drop_test_prefix(cfg: &Config) -> Result<bool> {
++    let Some(_lock) = Lock::try_acquire(&prefix_lock_path(cfg))? else { return Ok(false) };
++    let prefix = &cfg.test_prefix;
++    let gone = PathBuf::from(format!("{}.gone", prefix.display()));
++    if gone.exists() {
++        std::fs::remove_dir_all(&gone).with_context(|| format!("removing {}", gone.display()))?;
++    }
++    if !prefix.exists() || !prefix_servers(prefix).is_empty() {
++        return Ok(false);
++    }
++    std::fs::rename(prefix, &gone).with_context(|| format!("renaming {}", prefix.display()))?;
++    std::fs::remove_dir_all(&gone).with_context(|| format!("removing {}", gone.display()))?;
++    let w = PathBuf::from(format!("{}.workdir", prefix.display()));
++    let _ = crate::devdelete::remove_workdir(&w, false);
++    Ok(true)
++}
++
+ fn build_once(p: &Paths, cfg: &Config, opts: &BuildOpts, on_progress: &mut dyn FnMut(&Progress)) -> Result<Progress> {
+     let t0 = Instant::now();
+     let mut prog = Progress { state: "planning".into(), pid: std::process::id(), workers: opts.workers, ..Default::default() };
+@@ -1333,9 +1399,24 @@ fn build_once(p: &Paths, cfg: &Config, opts: &BuildOpts, on_progress: &mut dyn F
+         .iter()
+         .filter(|c| c.want > 0 || opts.measure)
+         .filter(|c| opts.only.as_ref().is_none_or(|o| o.iter().any(|n| c.src.name.contains(n.as_str()))))
+-        .filter(|c| opts.measure || (opts.force && opts.only.is_some()) || !matches!(chunk_state(p, &man, c).0.as_str(), "up-to-date" | "failed"))
++        .filter(|c| opts.measure || (opts.force && opts.only.is_some()) || !matches!(chunk_state(p, &man, c, &plan.image_name).0.as_str(), "up-to-date" | "failed"))
+         .filter(|c| !c.foreign && !opts.assemble_only)
+         .collect();
++    // simyard 0070: an assembly reads every chunk file of the image, and a build unions the kept chunks' constant
++    // pools: chunks whose files were pruned (appcache::collect_with) are built again first, in their slots, by any
++    // build that assembles (an install's --only and an assemble-only heal included). One that does not assemble (the
++    // image is current and nothing else needs building) leaves them as they are.
++    if !opts.measure {
++        let pruned = pruned_chunks(p, &man, &plan);
++        if !pruned.is_empty() && (!todo.is_empty() || !plan.status(p).image_current) {
++            eprintln!("x86sim-aot: {} chunk(s) whose files were pruned once the image held them: built again for this assembly", pruned.len());
++            for c in pruned {
++                if !todo.iter().any(|t| t.src.name == c.src.name) {
++                    todo.push(c);
++                }
++            }
++        }
++    }
+     prog.chunks_total = todo.len();
+     if todo.is_empty() && !opts.measure && plan.status(p).image_current {
+         prog.state = "done".into();
+@@ -2501,18 +2582,18 @@ mod tests {
+             chunks: vec![c.clone()],
+             hot: Hot { blocks: vec![], files: 0, total: 0, live: vec![], sampled: 0 },
+         };
+-        assert_eq!(chunk_state(&p, &p.load_manifest(), &c).0, "missing");
++        assert_eq!(chunk_state(&p, &p.load_manifest(), &c, "i.aot").0, "missing");
+         let why: BTreeMap<String, String> = [(c.src.name.clone(), "entries".to_string())].into();
+         record_failed(&p, &pl, std::slice::from_ref(&c.src.name), &why).unwrap();
+         let m = p.load_manifest();
+-        let (state, reasons) = chunk_state(&p, &m, &c);
++        let (state, reasons) = chunk_state(&p, &m, &c, "i.aot");
+         assert_eq!(state, "failed");
+         assert!(reasons[0].contains("entries") && reasons[1].contains("--force"), "{reasons:?}");
+         let st = pl.status(&p);
+         assert_eq!((st.failed, st.stale, st.missing), (1, 0, 0));
+         // a new key (app rebuilt, translator update) builds it again
+         let c2 = PlanChunk { key: "k2".into(), ..c.clone() };
+-        assert_eq!(chunk_state(&p, &m, &c2).0, "stale");
++        assert_eq!(chunk_state(&p, &m, &c2, "i.aot").0, "stale");
+         // a previous build under the same key is kept, not replaced by the failure
+         let mut m = Manifest::default();
+         std::fs::write(p.chunks().join("a.aotc"), b"x").unwrap();
+@@ -2523,6 +2604,60 @@ mod tests {
+         std::fs::remove_dir_all(&d).ok();
+     }
+ 
++    /// 0070: a chunk whose file was pruned counts as built while the image the plan names holds it (present, the
++    /// manifest's, assembled after the chunk); else it is missing, and a build that assembles builds it again
++    #[test]
++    fn a_pruned_chunk_is_built_while_its_image_holds_it() {
++        let d = std::env::temp_dir().join(format!("aot-pruned-test-{}", std::process::id()));
++        let p = Paths::new(&d);
++        std::fs::create_dir_all(p.chunks()).unwrap();
++        let src = Source { name: "/usr/lib/libfoo.dylib".into(), kind: Kind::Cache, ident: "u.1".into(), addr: 0x1_8000_0000, ranges: vec![], code_bytes: 0 };
++        // 40 blocks a process on the image translated itself (.live): enough to look for them in the chunk
++        let live: Vec<(u64, u32)> = (0..40u64).map(|i| (0x1_8000_0000 + i * 4, hot::rank(1, true, 0))).collect();
++        let c = PlanChunk { key: "k1".into(), src, hot: live.clone(), est_hot: 0, est_full: 0, want: 1 << 20, feature: None, placed_path: None, foreign: false };
++        let rec = ChunkRec { name: c.src.name.clone(), key: "k1".into(), file: Some("a.aotc".into()), state: "built".into(), built_at: 100, ..Default::default() };
++        let mut m = Manifest { image: Some(Image { file: "i.aot".into(), built_at: 200, ..Default::default() }), ..Default::default() };
++        m.chunks.insert(c.src.name.clone(), rec);
++        // the image's block table (A64JC06: count at 40, 24-byte entries from 160, the descriptor first)
++        let image = |descs: &[u64]| {
++            let mut b = vec![0u8; 160 + descs.len() * 24];
++            b[..8].copy_from_slice(b"A64JC06\0");
++            b[40..48].copy_from_slice(&(descs.len() as u64).to_le_bytes());
++            for (i, d) in descs.iter().enumerate() {
++                b[160 + i * 24..168 + i * 24].copy_from_slice(&d.to_le_bytes());
++            }
++            std::fs::write(d.join("i.aot"), b).unwrap();
++        };
++        let pl = Plan {
++            cfg: Config::default(),
++            cache_uuid: String::new(),
++            build: 0,
++            image_name: "i.aot".into(),
++            chunks: vec![c.clone()],
++            hot: Hot { blocks: vec![], files: 0, total: 0, live: vec![], sampled: 0 },
++        };
++        let state = |m: &Manifest, image: &str| chunk_state(&p, m, &c, image).0;
++        let no_image = state(&m, "i.aot");
++        image(&live.iter().map(|h| h.0).collect::<Vec<_>>());
++        let held = state(&m, "i.aot");
++        let other_name = state(&m, "j.aot");
++        let pruned = pruned_chunks(&p, &m, &pl).len();
++        // its live blocks are looked up in the image: missing there, the chunk is stale as one with its file would be
++        std::thread::sleep(std::time::Duration::from_millis(20));
++        image(&[0x9000]);
++        let lacks_live = chunk_state(&p, &m, &c, "i.aot");
++        let mut older = m.clone();
++        older.image.as_mut().unwrap().built_at = 50;
++        let image_older = state(&older, "i.aot");
++        std::fs::write(p.chunks().join("a.aotc"), b"x").unwrap();
++        let with_file = pruned_chunks(&p, &m, &pl).len();
++        std::fs::remove_dir_all(&d).ok();
++        assert_eq!(no_image, "missing");
++        assert_eq!((held.as_str(), other_name.as_str(), image_older.as_str()), ("up-to-date", "missing", "missing"));
++        assert_eq!((pruned, with_file), (1, 0));
++        assert!(lacks_live.0 == "stale" && lacks_live.1[0].contains("live-translated"), "{lacks_live:?}");
++    }
++
+     #[test]
+     fn host_failures_stay_stale_and_never_shrink_the_image() {
+         // the host's errors (a FUSE home where Darling could not bind sockets) are not recorded against the chunk
+@@ -2549,7 +2684,7 @@ mod tests {
+         let mut m = Manifest::default();
+         m.chunks
+             .insert(c.src.name.clone(), ChunkRec { name: c.src.name.clone(), key: "k1".into(), state: "failed".into(), error: Some("bind: Invalid cross-device link".into()), ..Default::default() });
+-        let (state, reasons) = chunk_state(&p, &m, &c);
++        let (state, reasons) = chunk_state(&p, &m, &c, "i.aot");
+         assert_eq!(state, "stale", "{reasons:?}");
+         std::fs::remove_dir_all(&d).ok();
+     }
+@@ -2577,7 +2712,7 @@ mod tests {
+                 ..Default::default()
+             },
+         );
+-        let (state, why) = chunk_state(&p, &m, &c);
++        let (state, why) = chunk_state(&p, &m, &c, "i.aot");
+         assert_eq!(state, "stale");
+         assert!(why[0].starts_with("translator update"), "{why:?}");
+         std::fs::remove_dir_all(&d).ok();
+diff --git a/tools/launcher/core/src/appcache.rs b/tools/launcher/core/src/appcache.rs
+index b79becb..ae334f9 100644
+--- a/tools/launcher/core/src/appcache.rs
++++ b/tools/launcher/core/src/appcache.rs
+@@ -283,13 +283,18 @@ pub fn collect(p: &Paths, cfg: &Config, thorough: bool) -> Result<Collected> {
+ /// `now`: programs (executable names) whose old-key per-process files go right away, without the grace period: an
+ /// app that was just installed again (its previous build's .bin / .live describe code at its old slot)
+ pub fn collect_with(p: &Paths, cfg: &Config, thorough: bool, now: &HashSet<String>) -> Result<Collected> {
++    let uuid = crate::dyldcache::Cache::open(&cfg.runtime_root).context("opening the dyld cache")?.uuid_hex();
++    collect_for(p, cfg, &uuid, thorough, now)
++}
++
++/// `collect_with` for the dyld cache `uuid` (32 hex digits)
++fn collect_for(p: &Paths, cfg: &Config, uuid: &str, thorough: bool, now: &HashSet<String>) -> Result<Collected> {
+     let mut c = Collected::default();
+     let size0 = dir_size(&p.jc);
+     let table = p.jc.join("placement.txt");
+-    let uuid = crate::dyldcache::Cache::open(&cfg.runtime_root).context("opening the dyld cache")?.uuid_hex();
+     let build = key::build_id(&table);
+     let cur_key = format!("{build:016x}");
+-    let cur_image = key::image_name(&uuid, build);
++    let cur_image = key::image_name(uuid, build);
+     let placements = discover::read_placement(&table);
+     let placed: HashSet<&str> = placements.iter().map(|pl| pl.key.as_str()).collect();
+ 
+@@ -340,8 +345,32 @@ pub fn collect_with(p: &Paths, cfg: &Config, thorough: bool, now: &HashSet<Strin
+         aot::drop_other_images(p, &cur_image);
+         c.freed = before + sizes;
+     }
++    // simyard 0070: once the image of the current table holds them, the system chunks' files are read only when a
++    // build assembles a new image, and aot::build_once builds them again first. Their files go, their records stay
++    // (aot::chunk_state counts such a chunk as built while that image is there). App chunks stay: every install
++    // reassembles with them, and another phone's app chunk is built by that phone alone.
++    let image_now = p.jc.join(&cur_image).exists();
++    if thorough && !p.is_staged() {
++        if let Some(img) = man.image.as_ref().filter(|i| i.file == cur_image && image_now) {
++            for r in man.chunks.values().filter(|r| r.kind != Some(crate::discover::Kind::App) && !r.name.starts_with("Containers/") && r.built_at <= img.built_at) {
++                if let Some(f) = &r.file {
++                    rm(&p.chunks().join(f), &mut c);
++                }
++            }
++        }
++        // and the builders' test prefix (the next build's first builder sets it up again)
++        match aot::drop_test_prefix(cfg) {
++            Ok(true) => c.dirs.push("the builders' test prefix".into()),
++            Ok(false) => {}
++            Err(e) => eprintln!("x86sim-aot: the builders' test prefix: {e:#}"),
++        }
++    }
+     // the cache dir's own files
+     let mut fold: BTreeMap<(String, String), Vec<PathBuf>> = BTreeMap::new(); // (exe, ext) -> old keys' files
++    // simyard 0070: the current key's training .bin files (written by training boots, before there was an image): no
++    // process on the image reads or writes one (libarm64jit Speed 9), so with the image there they are training only,
++    // and go into the archives like an old key's. Not launchd_sim's: it never runs on the image and loads its .bin.
++    let mut cur_bins: Vec<(String, PathBuf)> = vec![];
+     let mut keys_left: HashSet<String> = HashSet::new();
+     let mut stubs: Vec<(PathBuf, String, std::fs::Metadata)> = vec![];
+     for e in std::fs::read_dir(&p.jc)?.flatten() {
+@@ -368,6 +397,10 @@ pub fn collect_with(p: &Paths, cfg: &Config, thorough: bool, now: &HashSet<Strin
+             }
+             continue;
+         }
++        if k == cur_key && thorough && image_now && rest.ends_with(".bin") && rest != "launchd_sim.bin" && older(&m, GRACE) {
++            cur_bins.push((rest[..rest.len() - 4].to_string(), e.path()));
++            continue;
++        }
+         if k == cur_key || k == ARCHIVE {
+             continue;
+         }
+@@ -384,21 +417,30 @@ pub fn collect_with(p: &Paths, cfg: &Config, thorough: bool, now: &HashSet<Strin
+         }
+         fold.entry((exe, ext.to_string())).or_default().push(e.path());
+     }
+-    if !fold.is_empty() {
+-        // the placed system files' slots by start, each with the furthest end up to it: a pc is in one of them when the
+-        // furthest end of those starting at or below it lies above it
+-        let mut sys: Vec<(u64, u64)> = placements.iter().filter(|pl| !pl.key.starts_with("Containers/")).map(|pl| (pl.addr, pl.addr + pl.slot)).collect();
+-        sys.sort_unstable();
+-        let mut end = 0;
+-        for r in &mut sys {
+-            end = end.max(r.1);
+-            r.1 = end;
++    // the placed system files' slots by start, each with the furthest end up to it: a pc is in one of them when the
++    // furthest end of those starting at or below it lies above it
++    let mut sys: Vec<(u64, u64)> = placements.iter().filter(|pl| !pl.key.starts_with("Containers/")).map(|pl| (pl.addr, pl.addr + pl.slot)).collect();
++    sys.sort_unstable();
++    let mut end = 0;
++    for r in &mut sys {
++        end = end.max(r.1);
++        r.1 = end;
++    }
++    let keep = |d: u64| {
++        let pc = d & PC_MASK;
++        let i = sys.partition_point(|r| r.0 <= pc);
++        !(WINDOW_LO..STUB_BASE).contains(&pc) || (i > 0 && pc < sys[i - 1].1)
++    };
++    // (only a file the archive keeps whole, into an archive it keeps whole: the archive is written again through
++    // `keep`, and the hot set stays exactly what it was, so no plan changes)
++    let whole = |f: &Path| crate::hot::read_descs(f).is_some_and(|v| v.iter().all(|&d| keep(d)));
++    for (exe, f) in cur_bins {
++        let arch = p.jc.join(format!("{uuid}-{ARCHIVE}.{exe}.bin"));
++        if whole(&f) && (!arch.exists() || whole(&arch)) {
++            fold.entry((exe, "bin".into())).or_default().push(f);
+         }
+-        let keep = |d: u64| {
+-            let pc = d & PC_MASK;
+-            let i = sys.partition_point(|r| r.0 <= pc);
+-            !(WINDOW_LO..STUB_BASE).contains(&pc) || (i > 0 && pc < sys[i - 1].1)
+-        };
++    }
++    if !fold.is_empty() {
+         for ((exe, ext), files) in &fold {
+             let arch = p.jc.join(format!("{uuid}-{ARCHIVE}.{exe}.{ext}"));
+             let mut descs: Vec<u64> = crate::hot::read_descs(&arch).unwrap_or_default();
+@@ -412,7 +454,7 @@ pub fn collect_with(p: &Paths, cfg: &Config, thorough: bool, now: &HashSet<Strin
+             descs.retain(|&d| keep(d));
+             descs.sort_unstable();
+             descs.dedup();
+-            write_archive(&arch, &uuid, &descs, newest)?;
++            write_archive(&arch, uuid, &descs, newest)?;
+             for f in files {
+                 rm(f, &mut c);
+                 c.folded += 1;
+@@ -516,4 +558,56 @@ mod tests {
+         assert_eq!(crate::hot::read_descs(&f), Some(vec![1, 5, 9]));
+         let _ = std::fs::remove_dir_all(&d);
+     }
++
++    /// 0070: with the current image there, a thorough cleanup removes the system chunks' files it holds (their records
++    /// stay), folds the current key's training .bin files into the archives (not launchd_sim's, not one too young or
++    /// one the archive would not keep whole, never a .live) and removes the builders' test prefix
++    #[test]
++    fn a_thorough_cleanup_prunes_what_the_image_holds() {
++        use crate::aot::{ChunkRec, Image, Manifest};
++        use crate::discover::Kind;
++        let d = std::env::temp_dir().join(format!("x86sim-prune-{}", std::process::id()));
++        let jc = d.join("jc-T1");
++        let p = Paths::new(&jc);
++        std::fs::create_dir_all(p.chunks()).unwrap();
++        std::fs::write(p.placement(), "").unwrap();
++        let uuid = "c54ad6fa9ff23edb9c8a53a82682d342";
++        let build = key::build_id(&p.placement());
++        let (cur, image) = (format!("{uuid}-{build:016x}"), key::image_name(uuid, build));
++        std::fs::write(jc.join(&image), b"image").unwrap();
++        let mut man = Manifest { image: Some(Image { file: image.clone(), built_at: 200, ..Default::default() }), ..Default::default() };
++        for (name, kind, file, built_at) in [("lib/A", Kind::Cache, "a.aotc", 100), ("app/B", Kind::App, "b.aotc", 100), ("lib/C", Kind::Cache, "c.aotc", 300)] {
++            std::fs::write(p.chunks().join(file), b"chunk").unwrap();
++            man.chunks.insert(name.into(), ChunkRec { name: name.into(), kind: Some(kind), file: Some(file.into()), state: "built".into(), built_at, ..Default::default() });
++        }
++        crate::aot::write_json(&p.manifest(), &man).unwrap();
++        let old = Some(SystemTime::now() - Duration::from_secs(3600));
++        let in_window = WINDOW_LO + 0x1000;
++        for (exe, descs, mtime) in [("SpringBoard.bin", vec![0x1000, 0x2000], old), ("launchd_sim.bin", vec![0x3000], old), ("SpringBoard.live", vec![0x4000], old), ("newd.bin", vec![0x5000], None), ("appd.bin", vec![in_window], old)] {
++            write_archive(&jc.join(format!("{cur}.{exe}")), uuid, &descs, mtime).unwrap();
++        }
++        // (an older key's training of the same program, already in its archive)
++        write_archive(&jc.join(format!("{uuid}-{ARCHIVE}.SpringBoard.bin")), uuid, &[0x2000, 0x6000], old).unwrap();
++        let prefix = d.join("a64testprefix");
++        std::fs::create_dir_all(prefix.join("usr")).unwrap();
++        let cfg = Config { test_prefix: prefix.clone(), ..Default::default() };
++        // the training hot set (each block's rank: how many programs ran it, whether one translated it live)
++        let hot = |cache: &str| crate::hot::load(std::slice::from_ref(&jc), uuid, &d.join(cache), None, None).unwrap().blocks;
++        let hot_before = hot("hot-before.bin");
++        let c = collect_for(&p, &cfg, uuid, true, &HashSet::new()).unwrap();
++        let hot_after = hot("hot-after.bin");
++        let has = |n: &str| jc.join(n).exists();
++        let chunks: Vec<bool> = ["a.aotc", "b.aotc", "c.aotc"].iter().map(|f| p.chunks().join(f).exists()).collect();
++        let records: Vec<Option<String>> = p.load_manifest().chunks.values().map(|r| r.file.clone()).collect();
++        let archive = crate::hot::read_descs(&jc.join(format!("{uuid}-{ARCHIVE}.SpringBoard.bin")));
++        let left = [has(&format!("{cur}.SpringBoard.bin")), has(&format!("{cur}.launchd_sim.bin")), has(&format!("{cur}.SpringBoard.live")), has(&format!("{cur}.newd.bin")), has(&format!("{cur}.appd.bin"))];
++        let prefix_gone = !prefix.exists();
++        let _ = std::fs::remove_dir_all(&d);
++        assert_eq!(chunks, [false, true, true], "only the system chunk the image holds goes");
++        assert!(records.len() == 3 && records.iter().all(Option::is_some), "the records stay: {records:?}");
++        assert_eq!(archive, Some(vec![0x1000, 0x2000, 0x6000]));
++        assert_eq!(left, [false, true, true, true, true]);
++        assert_eq!(hot_before, hot_after, "the fold leaves the hot set as it was");
++        assert!(prefix_gone && c.dirs.iter().any(|n| n.contains("test prefix")), "{c}");
++    }
+ }
