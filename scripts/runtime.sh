@@ -220,18 +220,10 @@ print(f"Verified {checked} symlinks, with {changed} repairs in the overlay.")
 ' "$runtime/extracted"
 }
 
-# Darling's namespace holders (scripts/userns/holders.sh) that hold a copy of this runtime's mounts: an old private
-# holder's copy keeps the FUSE daemons alive and the image busy after the unmount below (a slave holder's copy goes
-# with the host's unmount). Any holder of this home, orphans whose pidfile was overwritten included, unless a phone
-# still runs in it; Darling starts a new one when it needs one.
-stop_holders() {
-    local pid
-    for pid in $(home_holders "$X86SIM_CACHE"); do
-        grep -qF " $runtime/" "/proc/$pid/mountinfo" 2>/dev/null || continue
-        [[ -z $(ns_members "$pid") ]] || continue
-        kill "$pid" 2>/dev/null || true
-    done
-}
+# Darling's namespace holders that hold a private copy of this runtime's mounts keep the FUSE daemons alive and the
+# image busy after the unmount below: stopped when idle (scripts/userns/holders.sh). Darling starts a new one when it
+# needs one.
+stop_holders() { reap_runtime_holders "$X86SIM_CACHE" "$runtime"; }
 
 # This runtime's apfs-fuse and fuse-overlayfs: their mount point is an argument of their own.
 stop_daemons() {

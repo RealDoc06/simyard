@@ -9,36 +9,43 @@
 # `--propagation slave`: later host mounts flow in, Darling's own mounts (/opt, its overlays) stay inside.
 #
 # Which holder, under an exclusive lock (simyard-userns/.holder.lock), so two first boots start one:
-#   1. a phone of this prefix already runs: the holder it runs in, whatever it sees (stop, shell and installs reach
-#      the running phone; it is never disrupted).
-#   2. else, when the host's / is shared (propagation works): one holder per home and Darling id, in
-#      simyard-userns/main, if it sees what the host sees on the prefix's paths (dev:ino of RuntimeRoot, var/, the
-#      device, its data, data/var and data/var/run). A holder that sees otherwise (an old private one) is replaced
-#      when no phone runs in it; while phones do, this command gets a holder of its own keyed by that view.
-#   3. a host whose / is not shared (some containers and CI runners): a holder keyed by the view, simyard-userns/
-#      view-<hash>, started after the mounts it needs; a later mount gets a new one. If a same-keyed holder sees
-#      otherwise and still runs phones, the command fails: stop that home's phones first.
-# Then each holder of the home that was not picked and runs no phone is stopped, and its pidfile, log and /opt folder
-# removed, so idle holders do not pile up: an orphan (no pidfile names it) is only stopped, its files are another
-# holder's; one a pidfile names is left while its folder was picked in the last 30 s (that command has not joined yet).
+#   1. a phone of this prefix runs: the holder it runs in, whatever it sees, so stop, shell and installs reach it.
+#      Found by the prefix's darlingserver ($DPREFIX/.init.pid, else the darlingserver whose first argument is the
+#      prefix) and that server's user namespace; without a server, by a process in a holder's namespace whose
+#      environment names the prefix.
+#   2. else simyard-userns/main, one holder per home and Darling id, when it sees what the host sees on the prefix's
+#      paths (dev:ino of var/, RuntimeRoot, the device, its data, data/var and data/var/run): with slave propagation,
+#      the usual case. When it does not (an old private holder, or a host whose mounts do not propagate, as in some
+#      containers and CI runners), main is replaced if idle. While a phone runs in it, or a command picked it in the
+#      last 30 s, this command gets a holder keyed by the view instead, simyard-userns/view-<hash>, replaced the
+#      same way; if that one too sees otherwise and is busy, the command fails: stop that home's phones first.
+# "A phone runs in it": another process shares the holder's user namespace (holders.sh).
+# Then, unless the picked holder is the home's only one, each other holder of the home that runs no phone is
+# stopped, and its pidfile, log and /opt folder removed, so idle holders do not pile up: an orphan (no pidfile names
+# it) is only stopped, its files are another holder's; one a pidfile names is left while it was picked in the last
+# 30 s (that command has not joined yet).
 set -euo pipefail
 # shellcheck source=scripts/userns/holders.sh
-source "$(dirname "$(readlink -f "$0")")/../holders.sh"
+self=$(readlink -f "$0")
+source "${self%/*}/../holders.sh"
 
 stock=$X86SIM_ROOT/darling-prefix/bin/darling
-W=$(cd "$X86SIM_ROOT/darling-prefix" && pwd -P)
-TREE=$(cd "$W/../darling" && pwd -P)
-ID=$(cat "$W/.x86sim-complete")
-base=${X86SIM_SCRATCH:-${XDG_CACHE_HOME:-$HOME/.cache}/x86sim}
+read -r ID < "$X86SIM_ROOT/darling-prefix/.x86sim-complete"
+trim "${X86SIM_SCRATCH:-${XDG_CACHE_HOME:-$HOME/.cache}/x86sim}"
+base=$TRIMMED
 top=$base/simyard-userns
-prefix=${DPREFIX:-}
+trim "${DPREFIX:-}"
+prefix=$TRIMMED
 
 # The host paths a phone of this prefix needs to see as the host does.
 paths=("$X86SIM_ROOT/var")
 name=${prefix##*/}
 if [[ $name == a64prefix-* ]]; then
 	device=$X86SIM_ROOT/var/device-a64-${name#a64prefix-}
-	if [[ -f $device/runtime ]]; then paths+=("$X86SIM_ROOT/runtimes/$(< "$device/runtime")/RuntimeRoot"); fi
+	if [[ -f $device/runtime ]]; then
+		read -r runtime < "$device/runtime"
+		paths+=("$X86SIM_ROOT/runtimes/$runtime/RuntimeRoot")
+	fi
 	paths+=("$device" "$device/data" "$device/data/var" "$device/data/var/run")
 fi
 mapfile -t paths < <(realpath -m -- "${paths[@]}")
@@ -47,107 +54,148 @@ for p in "${paths[@]}"; do if [[ -e $p ]]; then present+=("$p"); fi; done
 
 # view ROOT: dev:ino of each present path as seen through ROOT ("" is the host, /proc/PID/root a holder's namespace).
 view() {
-	local p out=
-	for p in "${present[@]}"; do out+="$p=$(stat -Lc %d:%i -- "$1$p" 2> /dev/null || echo none) "; done
-	printf '%s' "$out"
+	local out
+	((${#present[@]})) || return 0
+	out=$(stat -Lc '%n=%d:%i' -- "${present[@]/#/$1}" 2> /dev/null || true)
+	printf '%s' "${out//"$1/"//}"
 }
 host=$(view "")
 
-# live DIR: the pid of this Darling build's holder that DIR's pidfile names, if it lives.
+# live DIR: the pid of this Darling build's holder that DIR's pidfile names, if it lives, in LIVE.
 live() {
-	local p
-	p=$(cat "$1/userns-$ID.pid" 2> /dev/null) || return 1
-	is_holder "$p" && [[ -e /proc/$p/root/opt/x86sim/.holder-$ID ]] && echo "$p"
+	LIVE=
+	read -r LIVE 2> /dev/null < "$1/userns-$ID.pid" || return 1
+	is_holder "$LIVE" && [[ -e /proc/$LIVE/root/opt/x86sim/.holder-$ID ]] && return 0
+	LIVE=
+	return 1
 }
 
-# start DIR: a holder in DIR as x86Sim's darling-userns starts one, with slave propagation; prints its pid.
+# start DIR: a holder in DIR as x86Sim's darling-userns starts one, with slave propagation, in LIVE.
 start() {
-	local d=$1 opt=$1/userns-opt-$ID i
+	local d=$1 opt=$1/userns-opt-$ID tree i
+	tree=$(cd "$X86SIM_ROOT/darling-prefix/../darling" && pwd -P)
 	mkdir -p "$opt/x86sim"
-	ln -sfn "$TREE" "$opt/x86sim/darling"
+	ln -sfn "$tree" "$opt/x86sim/darling"
 	: > "$opt/x86sim/.holder-$ID"
 	rm -f "$d/userns-$ID.pid"
-	# It outlives this command and closes what it inherited (this lock, the AppImage's FUSE fd), as x86Sim's does.
-	# Its X86SIM_SCRATCH names its folder, for the cleanup below.
+	# It outlives this command and closes what it inherited (the AppImage's FUSE fd), as x86Sim's does; never this
+	# lock. Its X86SIM_SCRATCH names its folder, for the cleanup below.
 	X86SIM_SCRATCH=$d setsid unshare -r -m --propagation slave bash -c 'for f in /proc/$$/fd/*; do f=${f##*/}; [ "$f" -gt 2 ] && eval "exec $f>&-"; done
 		mount --bind "$1" /opt && echo $$ > "$2" && exec sleep 2147483647' sh "$opt" "$d/userns-$ID.pid" \
-		< /dev/null > "$d/userns-$ID.log" 2>&1 &
+		< /dev/null > "$d/userns-$ID.log" 2>&1 9>&- &
 	for ((i = 0; i < 50; i++)); do
 		if live "$d"; then return 0; fi
 		sleep 0.1
 	done
 	echo "darling (simyard): no namespace holder started, see $d/userns-$ID.log" >&2
-	return 1
+	exit 1
 }
 
-# pick DIR: the holder in DIR when it sees what the host sees; an idle one that does not is replaced. Prints the pid,
-# or nothing when DIR's holder sees otherwise and runs phones.
+# pick DIR: DIR's holder when it sees what the host sees; an idle one that does not is replaced. In LIVE, or empty
+# when DIR's holder sees otherwise and is busy or was just picked.
 pick() {
-	local p
-	mkdir -p "$1"
-	if p=$(live "$1"); then
-		if [[ $(view "/proc/$p/root") == "$host" ]]; then echo "$p"; return; fi
-		if [[ -n $(ns_members "$p") ]]; then return; fi
-		kill "$p"
+	[[ -d $1 ]] || mkdir -p "$1"
+	if live "$1"; then
+		[[ $(view "/proc/$LIVE/root") == "$host" ]] && return 0
+		if busy "$LIVE" || recent "$1/.picked-$ID"; then LIVE=; return 0; fi
+		kill "$LIVE" 2> /dev/null || true
 	fi
 	start "$1"
 }
 
-mkdir -p "$top"
+# key: the folder of the holder keyed by this view.
+key() { printf '%s\n' "$top/view-$(printf '%s' "$host" | sha256sum | cut -c1-16)"; }
+
+[[ -d $top ]] || mkdir -p "$top"
 exec 9> "$top/.holder.lock"
 flock 9
+home_holders "$base" # and procs: SERVERS
 
 dir= pid=
 # 1. the holder this prefix's phone runs in
 if [[ -n $prefix ]]; then
-	for h in $(home_holders "$base"); do
-		for m in $(ns_members "$h"); do
-			cmd=$(tr '\0' ' ' 2> /dev/null < "/proc/$m/cmdline" || true)
-			if [[ $cmd == *"$prefix/"* ]]; then
-				d=$(tr '\0' '\n' 2> /dev/null < "/proc/$h/environ" | sed -n 's/^X86SIM_SCRATCH=//p')
-				if [[ $(cat "${d:-$base}/userns-$ID.pid" 2> /dev/null) == "$h" ]]; then dir=${d:-$base} pid=$h; fi
-				break 2
-			fi
+	server= found=
+	if read -r s 2> /dev/null < "$prefix/.init.pid" && [[ $s =~ ^[0-9]+$ ]] &&
+		read -r comm 2> /dev/null < "/proc/$s/comm" && [[ $comm == darlingserver ]]; then
+		server=$s
+	else
+		for s in "${SERVERS[@]}"; do
+			argv=()
+			mapfile -d '' -t argv 2> /dev/null < "/proc/$s/cmdline" || true
+			trim "${argv[1]:-}"
+			if [[ $TRIMMED == "$prefix" ]]; then server=$s; break; fi
 		done
-	done
+	fi
+	if [[ -n $server ]]; then
+		for h in "${HOLDERS[@]}"; do
+			if [[ /proc/$h/ns/user -ef /proc/$server/ns/user ]]; then found=$h; break; fi
+		done
+	elif ! live "$top/main" || [[ ${#HOLDERS[@]} != 1 || ${HOLDERS[0]} != "$LIVE" ]]; then
+		# no server (a phone stopping or starting): a process whose environment names the prefix. Not needed when
+		# main is the home's only holder: rule 2 picks it anyway.
+		for h in "${HOLDERS[@]}"; do
+			ns_members "$h" || continue
+			for m in "${MEMBERS[@]}"; do
+				env=()
+				mapfile -d '' -t env 2> /dev/null < "/proc/$m/environ" || continue
+				for v in "${env[@]}"; do
+					case $v in
+					"DPREFIX=$prefix" | "A64_DPREFIX=$prefix" | "__mldr_sockpath=$prefix/.darlingserver.sock")
+						found=$h
+						break 3
+						;;
+					esac
+				done
+			done
+		done
+	fi
+	if [[ -n $found ]]; then
+		holder_dir "$found" "$base"
+		if live "$HOLDER_DIR" && [[ $LIVE == "$found" ]]; then
+			dir=$HOLDER_DIR pid=$found
+		else
+			echo "darling (simyard): $prefix runs in holder $found, which no pidfile of Darling build $ID names" >&2
+		fi
+	fi
 fi
 if [[ -z $pid ]]; then
-	keyed=$top/view-$(printf '%s' "$host" | cksum | cut -d' ' -f1)
-	if [[ $(findmnt -no PROPAGATION /) == *shared* ]]; then
-		# 2. the home's slave holder, or one keyed by the view while an old one that sees otherwise runs phones
-		dir=$top/main
-		pid=$(pick "$dir")
-		if [[ -z $pid ]]; then dir=$keyed pid=$(pick "$dir"); fi
-	else
-		# 3. no propagation on this host: a holder per view
-		dir=$keyed
-		pid=$(pick "$dir")
+	# 2. main when it sees what the host sees, else a holder keyed by the view
+	pick "$top/main"
+	dir=$top/main pid=$LIVE
+	if [[ -z $pid ]]; then
+		dir=$(key)
+		pick "$dir"
+		pid=$LIVE
 	fi
 	if [[ -z $pid ]]; then
-		echo "darling (simyard): holder $(live "$dir") ($dir) runs phones and does not see this home's mounts" \
+		live "$dir" || true
+		echo "darling (simyard): holder ${LIVE:-unknown} ($dir) runs phones and does not see this home's mounts" \
 			"as the host does: stop this home's phones first" >&2
 		exit 1
 	fi
 fi
-touch "$dir/.picked"
+: > "$dir/.picked-$ID"
 
 # Idle holders of the home that were not picked (older runtimes or Darling builds, old private ones) are stopped.
-for h in $(home_holders "$base"); do
-	[[ $h == "$pid" ]] && continue
-	[[ -z $(ns_members "$h") ]] || continue
-	d=$(tr '\0' '\n' 2> /dev/null < "/proc/$h/environ" | sed -n 's/^X86SIM_SCRATCH=//p')
-	d=${d:-$base}
-	marker=$(compgen -G "/proc/$h/root/opt/x86sim/.holder-*" || true)
-	hid=${marker##*/.holder-} named=
-	if [[ -n $hid && $(cat "$d/userns-$hid.pid" 2> /dev/null) == "$h" ]]; then named=1; fi
-	# another command may have picked it and not joined yet
-	if [[ -n $named && -n $(find "$d/.picked" -newermt '30 seconds ago' 2> /dev/null) ]]; then continue; fi
-	kill "$h" 2> /dev/null || continue
-	if [[ -n $named ]]; then
-		rm -rf -- "$d/userns-$hid.pid" "$d/userns-$hid.log" "$d/userns-opt-$hid"
-		if [[ $d == "$top"/* ]]; then rm -f -- "$d/.picked"; rmdir -- "$d" 2> /dev/null || true; fi
-	fi
-done
+if [[ ${#HOLDERS[@]} != 1 || ${HOLDERS[0]} != "$pid" ]]; then
+	for h in "${HOLDERS[@]}"; do
+		[[ $h == "$pid" ]] && continue
+		busy "$h" && continue
+		holder_dir "$h" "$base"
+		holder_id "$h"
+		named=
+		if [[ -n $HOLDER_ID ]] && read -r p 2> /dev/null < "$HOLDER_DIR/userns-$HOLDER_ID.pid" && [[ $p == "$h" ]]; then
+			named=1
+		fi
+		if [[ -n $named ]] && recent "$HOLDER_DIR/.picked-$HOLDER_ID"; then continue; fi
+		kill "$h" 2> /dev/null || continue
+		if [[ -n $named ]]; then
+			rm -rf -- "$HOLDER_DIR/userns-$HOLDER_ID.pid" "$HOLDER_DIR/userns-$HOLDER_ID.log" \
+				"$HOLDER_DIR/userns-opt-$HOLDER_ID" "$HOLDER_DIR/.picked-$HOLDER_ID"
+			if [[ $HOLDER_DIR == "$top"/* ]]; then rmdir -- "$HOLDER_DIR" 2> /dev/null || true; fi
+		fi
+	done
+fi
 
 export X86SIM_SCRATCH=$dir
 exec 9>&-
