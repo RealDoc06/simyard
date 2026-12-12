@@ -198,6 +198,13 @@ One switch only you can flip, and two things to know:
     version once its training files are folded; how much an untouched home saves gets measured in the
     final table). Lab queue now: the patch agent's dirty proofs with install output kept (45 min),
     then btrfs, the ext4 redo, PR #70's lab check, 0036's test.
+  - **Dirty-member proofs, 2026-12-12 evening.** The three failures were the proof's setup, not patches 0071
+    and 0072: the lab tree had no built sample app, and the script threw the install error away (fixed in
+    PR #71, open, for Neon's next round). With the app in place `dirty:down` and `dirty:crash` pass in
+    full; `dirty:kill` and `dirty:clonekill` pass every step up to their final take, which a 60 minute cap
+    cut off twice (taking a phone there takes 11 to 27 minutes at load 15 to 24). The PR for 0071 and 0072
+    opens as a draft with that stated; Neon decides whether the two final takes must be shown first.
+  - **btrfs run released 19:10 lab time**, then the ext4 redo; the lab had a steady 24 GB all afternoon.
   - **Two new orders from Neon (2026-12-12).** Speed agent: the namespace holder is made with slave mount
     propagation and checked against the host's view, never replaced while a phone runs in it, stale ones
     cleaned up (`scripts/userns/bin/darling`, `scripts/runtime.sh`). Patch agent: patch 0036, a boot fails in
