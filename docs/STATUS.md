@@ -204,6 +204,17 @@ One switch only you can flip, and two things to know:
     full; `dirty:kill` and `dirty:clonekill` pass every step up to their final take, which a 60 minute cap
     cut off twice (taking a phone there takes 11 to 27 minutes at load 15 to 24). The PR for 0071 and 0072
     opens as a draft with that stated; Neon decides whether the two final takes must be shown first.
+  - **PR #72** (patch agent, draft: 0071 live log trim + 0072 template trim). **Neon, 2026-12-12: changes
+    needed.** (1) The template trim's headline was wrong for our target: 130 of the 126 MB "saved" was
+    `uuidtext`, which clones share for free on XFS or btrfs and each rebuild (116 MB) when it is deleted, so
+    it stays; the real trim is about 30 MB. (2) A trim killed half way leaves a half-deleted cache that every
+    later clone copies: delete by rename first. (3) The live log trim removes newest first and can leave a
+    gap: oldest first. (4) A `docs/SERVICES.md` section for the template trim. Neon's rulings: the two cut-off
+    proofs and the three-phone probe need no rerun; **0072 merges only after the fidelity check R1-C**
+    (Home, Settings, General screenshots and a Settings-open recording at 0.99 or more against an untrimmed
+    phone), because no picture of a trimmed clone exists yet.
+  - **PR #71 merged 2026-12-12** (approved by Neon): the dirty-proof script keeps install output and stops
+    at the start when the sample app is not built.
   - **btrfs run released 19:10 lab time**, then the ext4 redo; the lab had a steady 24 GB all afternoon.
   - **Two new orders from Neon (2026-12-12).** Speed agent: the namespace holder is made with slave mount
     propagation and checked against the host's view, never replaced while a phone runs in it, stale ones
