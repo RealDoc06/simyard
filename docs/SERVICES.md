@@ -204,7 +204,7 @@ does not start them.
 
 `simyard release` trims the released phone's os_log store (`/var/db/diagnostics`) to its newest 8 MB per book,
 and always keeps a book's two newest files (`src/logstore.ts`). logd keeps running and keeps writing. A patch set
-with a live trim in x86Sim's idle watcher (`patches/0071`) applies the same 8 MB cap every so often during a lease
+with a live trim in x86Sim's idle watcher (`patches/0071`) applies the same 8 MB cap every 10 minutes during a lease
 too; without it the store grows during a lease up to logd's own limits and is trimmed at the release. For the next holder,
 `log show` and OSLogStore inside the phone reach less far back into the time before its lease, which a released
 phone's reset is meant to put behind it anyway. `simyard logs` reads x86Sim's per-app files, not this store.

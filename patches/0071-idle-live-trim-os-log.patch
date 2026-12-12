@@ -1,0 +1,175 @@
+Subject: [PATCH] idle: trim a running phone's os_log store
+
+logd keeps up to about 520 MB of os_log entries per phone before it
+purges. simyard trims the store when a phone is released (src/logstore.ts),
+but a phone held for an hour grows 112-150 MB of diagnostics meanwhile, in
+every phone that runs.
+
+The idle watcher (one process per install, running while any phone runs)
+now trims each running phone's store every 10 minutes: per book (Persist,
+Special, Signpost, HighVolume), the newest trace files up to 8 MiB stay,
+and always the two newest (logd writes to the last); older ones go, oldest
+first, so a trim cut off at any point leaves no gap in time. The same
+8 MiB limit and rule as src/logstore.ts.
+
+A frozen phone is skipped (it writes nothing), and so is a pool member
+that pool::closed reports (being reset, or free and dirty: its erase or
+clone owns its files). Nothing else about the watcher changes: it frees no
+lease and freezes by the same rules.
+
+logd lists the folder whenever it purges, so a file that is gone is simply
+not there for it; `log show` reaches less far back. `simyard logs` reads
+x86Sim's own per-app files in var/log, which are not touched.
+---
+ tools/launcher/core/src/idle.rs | 103 +++++++++++++++++++++++++++++++-
+ 1 file changed, 102 insertions(+), 1 deletion(-)
+
+diff --git a/tools/launcher/core/src/idle.rs b/tools/launcher/core/src/idle.rs
+index bee16f6..89a7d96 100644
+--- a/tools/launcher/core/src/idle.rs
++++ b/tools/launcher/core/src/idle.rs
+@@ -62,7 +62,8 @@
+ //! Whoever dies in the middle leaves nothing wrong ([`freeze`], [`unfreeze`]): a freeze is open in the clock's
+ //! record from before the request until the kernel says the phone runs again, so the next thaw counts whatever a
+ //! dead watcher or a dead command left uncounted, and the pool's take keeps its lease under its own pid until it
+-//! hands on a phone that answers. The watcher only freezes and thaws: it resets nothing and starts nothing.
++//! hands on a phone that answers. The watcher only freezes and thaws (and, simyard 0071, trims each running phone's
++//! os_log store: [`trim_diagnostics`]): it resets nothing and starts nothing.
+ use anyhow::Context;
+ use crate::boot::proc::{self, Proc};
+ use crate::instance::{self, Instance};
+@@ -101,6 +102,10 @@ const RESTORE_MAX: Duration = Duration::from_secs(30);
+ /// How long a phone can answer late after a thaw (measured: SpringBoard busy and helpers silent for 12 s and more
+ /// when the host had dropped its pages)
+ const SLOW_AFTER_THAW: Duration = Duration::from_secs(30);
++/// simyard 0071: how often the watcher trims a running phone's os_log store ([`trim_diagnostics`]), and how much of
++/// each book it keeps
++const TRIM_EVERY: Duration = Duration::from_secs(600);
++const BOOK_KEEP: u64 = 8 << 20;
+ 
+ /// X86SIM_IDLE_FREEZE: which phones are frozen while nobody uses them
+ #[derive(Debug, Clone, Copy, PartialEq)]
+@@ -838,6 +843,7 @@ pub fn watch() -> anyhow::Result<i32> {
+     say("watching: unused phones are frozen, each as its X86SIM_IDLE_FREEZE says");
+     let mut mon = instance::Monitor::default();
+     let mut seen: HashMap<String, Seen> = HashMap::new();
++    let mut trimmed: HashMap<String, Instant> = HashMap::new();
+     let (mut insts, mut listed, mut empty) = (instance::list(), Instant::now(), 0u32);
+     loop {
+         if listed.elapsed() > Duration::from_secs(10) {
+@@ -857,6 +863,17 @@ pub fn watch() -> anyhow::Result<i32> {
+                 let free = if first.replace(false) { free.get_or_init(yielding).contains(&key) } else { yielding().contains(&key) };
+                 policy_of(&inst.state_dir).after(free)
+             };
++            // (simyard 0071: a frozen phone writes no log; a pool member being reset or made again is its worker's)
++            let due = trimmed.entry(inst.id.clone()).or_insert_with(Instant::now);
++            if due.elapsed() >= TRIM_EVERY && !frozen_scope(&scope) {
++                *due = Instant::now();
++                if let Ok(None) = crate::pool::closed(inst) {
++                    let freed = trim_diagnostics(&inst.dir, BOOK_KEEP);
++                    if freed > 0 {
++                        say(&format!("{}: {:.1} MB of old os_log entries deleted", inst.id, freed as f64 / 1048576.0));
++                    }
++                }
++            }
+             tick(&mut mon, inst, &scope, seen.entry(inst.id.clone()).or_default(), &after, &say);
+         }
+         empty = if running == 0 { empty + 1 } else { 0 };
+@@ -868,6 +885,52 @@ pub fn watch() -> anyhow::Result<i32> {
+     }
+ }
+ 
++/// simyard 0071: deletes the oldest files of each book of phone `dev`'s os_log store (`data/var/db/diagnostics`) once
++/// the newer ones add up to `keep_bytes`, and never a book's two newest (logd writes to the last). Returns the bytes
++/// freed. Run by the watcher every TRIM_EVERY on each running phone that is not frozen, so a phone held for hours
++/// keeps tens of MB instead of logd's own limit of about 520 MB; simyard's src/logstore.ts does the same when a phone
++/// is released. logd lists the folder whenever it purges, so a file that is gone is simply not there for it; inside
++/// the phone the only difference is how far back `log show` reaches.
++pub fn trim_diagnostics(dev: &Path, keep_bytes: u64) -> u64 {
++    // (named by a counter in hex, 16 digits: sorted by name is sorted by age)
++    let trace = |n: &str| n.strip_suffix(".tracev3").is_some_and(|h| h.len() == 16 && h.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)));
++    let mut freed = 0;
++    for book in ["Persist", "Special", "Signpost", "HighVolume"] {
++        let dir = dev.join("data/var/db/diagnostics").join(book);
++        let Ok(rd) = std::fs::read_dir(&dir) else { continue };
++        let mut files: Vec<(String, u64)> = rd
++            .filter_map(|e| {
++                let e = e.ok()?;
++                let name = e.file_name().into_string().ok().filter(|n| trace(n))?;
++                Some((name, e.metadata().map(|m| m.len()).unwrap_or(0)))
++            })
++            .collect();
++        files.sort_unstable_by(|a, b| b.0.cmp(&a.0));
++        for (name, size) in past_limit(&files, keep_bytes) {
++            if std::fs::remove_file(dir.join(name)).is_ok() {
++                freed += size;
++            }
++        }
++    }
++    freed
++}
++
++/// simyard 0071: of a book's trace files, newest first, those trim_diagnostics deletes, oldest first: every file
++/// starting with the one that takes the kept total past `keep_bytes`, but never the two newest. Deleted in that order,
++/// a trim cut off at any point (or a `log show` reading meanwhile) leaves the store without a gap in time.
++fn past_limit(newest_first: &[(String, u64)], keep_bytes: u64) -> Vec<(&str, u64)> {
++    let mut kept = 0;
++    let mut doomed: Vec<(&str, u64)> = Vec::new();
++    for (i, (name, size)) in newest_first.iter().enumerate() {
++        kept += size;
++        if i >= 2 && kept > keep_bytes {
++            doomed.push((name.as_str(), *size));
++        }
++    }
++    doomed.reverse();
++    doomed
++}
++
+ /// The devices whose hold in the queue yields (crate::queue::Hold::yields), by real path. Read without the queue's
+ /// lock (its file is written whole and renamed into place), and only while a phone runs: a quiet host is not
+ /// touched.
+@@ -967,6 +1030,44 @@ mod tests {
+         })
+     }
+ 
++    /// The newest files of each book stay up to the limit, the two newest always; anything not a numbered trace file
++    /// stays
++    #[test]
++    fn the_log_store_keeps_its_newest_files() {
++        let dev = std::env::temp_dir().join(format!("x86sim-trim-{}", std::process::id()));
++        let _ = std::fs::remove_dir_all(&dev);
++        let store = dev.join("data/var/db/diagnostics");
++        let put = |book: &str, n: u64, len: usize| {
++            std::fs::create_dir_all(store.join(book)).unwrap();
++            std::fs::write(store.join(book).join(format!("{n:016x}.tracev3")), vec![0u8; len]).unwrap();
++        };
++        // Persist: 1..=5 of 40 bytes; Special: two of 500 (both newest, both kept)
++        (1..=5).for_each(|n| put("Persist", n, 40));
++        put("Special", 1, 500);
++        put("Special", 2, 500);
++        std::fs::write(store.join("Persist/logdata.statistics.0.txt"), "x").unwrap();
++        std::fs::write(store.join("Persist/00000000000000AB.tracev3"), "x").unwrap();
++        assert_eq!(trim_diagnostics(&dev, 100), 3 * 40);
++        let mut left: Vec<_> = std::fs::read_dir(store.join("Persist")).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
++        left.sort();
++        assert_eq!(left, ["0000000000000004.tracev3", "0000000000000005.tracev3", "00000000000000AB.tracev3", "logdata.statistics.0.txt"]);
++        assert_eq!(std::fs::read_dir(store.join("Special")).unwrap().count(), 2);
++        assert_eq!(trim_diagnostics(&dev, 100), 0);
++        assert_eq!(trim_diagnostics(&dev.join("none"), 100), 0);
++        std::fs::remove_dir_all(&dev).unwrap();
++    }
++
++    /// The files a trim deletes are the oldest past the limit, oldest first, never the two newest
++    #[test]
++    fn a_trim_deletes_oldest_first() {
++        let files: Vec<(String, u64)> = (1..=6).rev().map(|n| (format!("{n:016x}.tracev3"), 40)).collect();
++        let names = |v: Vec<(&str, u64)>| v.into_iter().map(|(n, _)| n.to_string()).collect::<Vec<_>>();
++        assert_eq!(names(past_limit(&files, 100)), ["0000000000000001.tracev3", "0000000000000002.tracev3", "0000000000000003.tracev3", "0000000000000004.tracev3"].map(String::from));
++        assert_eq!(names(past_limit(&files, 0)), names(past_limit(&files, 80)));
++        assert!(past_limit(&files[..2], 0).is_empty());
++        assert!(past_limit(&files, 1000).is_empty());
++    }
++
+     /// A recorder shares the hold of the call that started it: the phone stays in use for the recorder's whole life,
+     /// not only while it stamps its frame ring
+     #[test]
