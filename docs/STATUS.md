@@ -258,7 +258,12 @@ One switch only you can flip, and two things to know:
     alternating, clone + boot + three installs + taps, about 70 minutes; btrfs stays the opt-in if boot
     and install are within 15% of ext4. The lab's rotating disk is not representative of devbox's SSD for
     timing; a short check on devbox itself would need Doc's word (one sudo mount of a throwaway volume).
-    PR #70's lab check is running; then the builds and the fidelity check for PRs #72 and #73.
+  - **PR #70's lab check passed 2026-12-12 23:10 lab time: 10 of 10** on head 8fa84ec (28 minutes, memory
+    flat). A holder started before a volume was mounted saw it and booted a phone in it; commands reached a
+    phone in an old private holder; that holder went 47 s after its phone stopped; the runtime unmounted
+    cleanly. One case used a stand-in on purpose (a real Darling command without its pid file would start
+    a second server). With Neon for the final confirmation. The lab went to the patch agent for the first
+    build (0071 only), then the fidelity agent, then the second build, then the fidelity check.
   - **Two new orders from Neon (2026-12-12).** Speed agent: the namespace holder is made with slave mount
     propagation and checked against the host's view, never replaced while a phone runs in it, stale ones
     cleaned up (`scripts/userns/bin/darling`, `scripts/runtime.sh`). Patch agent: patch 0036, a boot fails in
