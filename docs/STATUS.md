@@ -9,6 +9,12 @@ the lab's free memory. **Question for Doc:** may I set `balloon: 0` on VM 122 so
 takes about 12 GB from what nodo-3 has left for your other guests (about 24 GB available now). Until then
 measurements run with two phones and record the lab's memory in every window.
 
+**devbox disk at 9.0 GB free, 2026-12-12 (floor: 8 GB).** It was 23 to 24 GB yesterday. simyard's share did
+not grow (about 35 GB: runtimes 17, translated code 8, phones 6.6, the rest small), so the drop comes from
+other projects; I did not look into them and delete nothing. Also `/tmp` (4.9 GB, in memory) is 95% full:
+OpenSpot 2.1 GB, Musicah 1.2 GB, simyard agents about 1 GB (told to clean their own). Until there is room
+again simyard agents build nothing on devbox and copy only logs here.
+
 **Power event at 09:05 on 2026-12-06: nodo-3 and devbox both went down hard and restarted by themselves
 (09:08 and 09:09).** Neither log has a shutdown or a kernel error, so it was not the lab VM's load. Your other
 guests on nodo-3 started again on their own. On Proxmox I only read nodo-3's log and load history and started
@@ -173,8 +179,11 @@ One switch only you can flip, and two things to know:
     stops, the runtime unmounts cleanly.
   - **XFS run (two phones) ended 2026-12-12 08:39 lab time, clean.** Template first boot 1079 s, phone 2
     ready in 701 s. Flagged: the lab's memory moved from 25.2 to 15.7 GB during it (the balloon), and after
-    dedup one snapshot failed once on phone 1 and Settings did not launch on phone 2 (being looked at; write-up
-    owed). Numbers go to Neon with btrfs and the ext4 redo.
+    dedup one snapshot failed once on phone 1 and Settings did not launch on phone 2 (cause unknown, load was
+    high; the speed agent is reading the logs). Volume used: 1.08 GB with the template at Home, 3.25 GB with
+    both phones holding the Siri download, 3.03 GB at the end; dedup saved only 0.2 GB because the two
+    downloads differ. Takes 8.3 and 6.8 s, taps median 2.1 s, rest 27.9 CPU s/min. Numbers go to Neon with
+    btrfs and the ext4 redo.
   - Lab queue: XFS run (done), the patch agent's chain for 0071 and 0072 (about 5 h), btrfs, the ext4 redo, then
     the checks of the two new orders. The final five-phone table needs the lab at 24 GB (see the top).
   - **PR #68 merged 2026-12-11** (the two notes; approved by Neon). Neon also ruled that the round 2 file-system
