@@ -10,23 +10,30 @@ Pro, iOS 27.3 beta 2) that is an estimated 31 MB of a 432 MB template.
 prepare_template now deletes them once the stopped template is gone from
 the host (wait_gone), before any clone exists. var/log, var/run, tmp and
 diagnostics are emptied, not removed, so each folder keeps its mode.
-Containers (but for the widget timelines), Library/Preferences and the
-format strings beside logd's store (var/db/uuidtext, 130 MB) are not
-touched: logd only adds to those, so on a reflink file system every clone
-shares the template's copy.
+Containers (but for those caches), Library/Preferences and the format
+strings beside logd's store (var/db/uuidtext, 130 MB) are not touched:
+logd only adds to those, so on a reflink file system every clone shares
+the template's copy.
 
 The template's home marker is written before this trim, so a later
-`pool up` never trims it again. Each file or folder is therefore renamed
-into a trash folder beside the template (<template>.trim-trash) in one
-step and only then removed: cut off at any point, every database in the
-template is whole or gone. The trash left over goes at the next
-prepare_template.
+`pool up` never trims it again. Nothing is deleted in place: each file or
+folder is renamed into a trash folder beside the template
+(<template>.trim-trash) in one step, and only the trash is removed. One
+that cannot be renamed stays whole where it is, and is logged. A leftover
+trash that cannot be removed, or a trash that cannot be made, means no
+trim this time (logged). Cut off at any point, every file and folder is
+whole in the template or gone from it; the trash left over goes at the
+next prepare_template or `pool down --delete`.
+
+pool::tests::trim_a_stopped_template (ignored, for a fidelity check) runs
+the same trim_template on a stopped template named by
+X86SIM_TRIM_TEMPLATE.
 ---
- tools/launcher/core/src/pool.rs | 102 +++++++++++++++++++++++++++++++-
- 1 file changed, 101 insertions(+), 1 deletion(-)
+ tools/launcher/core/src/pool.rs | 198 +++++++++++++++++++++++++++++++-
+ 1 file changed, 197 insertions(+), 1 deletion(-)
 
 diff --git a/tools/launcher/core/src/pool.rs b/tools/launcher/core/src/pool.rs
-index 21bdeee..9e3aa28 100644
+index 21bdeee..cd927a2 100644
 --- a/tools/launcher/core/src/pool.rs
 +++ b/tools/launcher/core/src/pool.rs
 @@ -899,6 +899,8 @@ fn erase(id: &str, watch: Option<&str>, runtimes: &[&Path]) -> Result<()> {
@@ -38,35 +45,41 @@ index 21bdeee..9e3aa28 100644
      if instance::home_marker(&tpl.dir).exists() {
          return Ok(());
      }
-@@ -910,7 +912,71 @@ pub fn prepare_template(tpl: &Instance, log: &mut dyn FnMut(&str)) -> Result<()>
+@@ -910,7 +912,91 @@ pub fn prepare_template(tpl: &Instance, log: &mut dyn FnMut(&str)) -> Result<()>
      r?;
      // its stop must be complete before it is copied
      wait_stopped(&tpl.id, 60);
 -    wait_gone(&tpl.dir, 90)
 +    wait_gone(&tpl.dir, 90)?;
-+    let freed = trim_template(&tpl.dir);
++    let freed = trim_template(&tpl.dir, log);
 +    log(&format!("{}: {:.1} MB of logs and caches its clones need not copy deleted", tpl.name, freed as f64 / 1048576.0));
 +    Ok(())
 +}
 +
 +/// simyard 0072: the folder beside template `dev` (var/device-a64-<pool>-template.trim-trash: no sim.env, so never
-+/// listed as a phone) that trim_template moves what it deletes into
++/// listed as a phone) that trim_template moves what it deletes into. Named from `dev`'s last component, so a trailing
++/// slash or a name that is not UTF-8 still gives a sibling.
 +fn trim_trash(dev: &Path) -> PathBuf {
-+    PathBuf::from(format!("{}.trim-trash", dev.display()))
++    let mut name = dev.file_name().unwrap_or_default().to_os_string();
++    name.push(".trim-trash");
++    dev.with_file_name(name)
 +}
 +
 +/// simyard 0072: deletes what a template's first boot leaves that its clones need not copy, and returns the bytes
 +/// freed. Each phone makes these again as it runs: its logs (`var/log`, `var/run`, `tmp`, emptied), logd's store
 +/// (`var/db/diagnostics`, emptied), LaunchServices' database (`var/db/lsd/*.csstore`, registered again at boot) and
-+/// the caches of Spotlight, Core ML (e5rt) and widget timelines. The format strings beside logd's store
-+/// (`var/db/uuidtext`) stay: logd only adds to them, so on a reflink file system every clone shares the template's
-+/// copy, where deleting them makes each clone write about 116 MB of its own. Nothing an app or a setting keeps
-+/// (`Containers` but for those caches, `Library/Preferences`) is touched. Called once, on the stopped template, whose
-+/// home marker already exists: a later `pool up` never trims it again. So each file or folder is first renamed into
-+/// trim_trash (one step), and only then removed: cut off at any point, every database in the template is whole or
-+/// gone, and the trash left over goes at the next trim or prepare_template. A rename that fails falls back to
-+/// removing in place.
-+fn trim_template(dev: &Path) -> u64 {
++/// the caches of Spotlight, Core ML (e5rt) and widget timelines, wherever they are under `data`. The format strings
++/// beside logd's store (`var/db/uuidtext`) stay: logd only adds to them, so on a reflink file system every clone
++/// shares the template's copy, where deleting them makes each clone write about 116 MB of its own. Nothing an app or a
++/// setting keeps (`Containers` but for those caches, `Library/Preferences`) is touched.
++///
++/// Called once, on the stopped template, whose home marker already exists: a later `pool up` never trims it again.
++/// So nothing is deleted in place: each file or folder is renamed into trim_trash (one step on one file system), and
++/// only the trash is removed. One that cannot be renamed stays where it is, whole, and is logged. A leftover trash
++/// that cannot be removed, or a trash that cannot be made, means no trim this time (logged). Cut off at any point,
++/// every file and folder is whole in the template or gone from it; the trash left over goes at the next
++/// prepare_template or `pool down --delete`.
++fn trim_template(dev: &Path, log: &mut dyn FnMut(&str)) -> u64 {
 +    fn size(p: &Path) -> u64 {
 +        match std::fs::symlink_metadata(p) {
 +            Ok(m) if m.is_dir() => std::fs::read_dir(p).into_iter().flatten().flatten().map(|e| size(&e.path())).sum(),
@@ -75,17 +88,22 @@ index 21bdeee..9e3aa28 100644
 +        }
 +    }
 +    const CACHES: [&str; 5] = ["/index.spotlightV2", "/CoreSpotlight/Priority", "/com.apple.e5rt.e5bundlecache", "/SpotlightKnowledgeEvents/index.V2/embedding_cache", "/SystemData/com.apple.chrono/timelines"];
-+    struct Trim {
++    struct Trim<'a> {
 +        trash: PathBuf,
 +        n: u32,
++        log: &'a mut dyn FnMut(&str),
 +    }
-+    impl Trim {
++    impl Trim<'_> {
 +        fn gone(&mut self, p: &Path) -> u64 {
 +            let size = size(p);
 +            self.n += 1;
-+            let moved = std::fs::rename(p, self.trash.join(self.n.to_string()));
-+            let r = moved.or_else(|_| if std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir()) { std::fs::remove_dir_all(p) } else { std::fs::remove_file(p) });
-+            if r.is_ok() { size } else { 0 }
++            match std::fs::rename(p, self.trash.join(self.n.to_string())) {
++                Ok(()) => size,
++                Err(e) => {
++                    (self.log)(&format!("{}: kept, it could not be moved aside: {e}", p.display()));
++                    0
++                }
++            }
 +        }
 +        // (emptied, not made again: each keeps the folder and its mode)
 +        fn empty(&mut self, dir: &Path, only: &dyn Fn(&str) -> bool) -> u64 {
@@ -98,20 +116,40 @@ index 21bdeee..9e3aa28 100644
 +            subdirs.iter().map(|p| if p.to_str().is_some_and(|s| CACHES.iter().any(|c| s.ends_with(c))) { self.gone(p) } else { self.caches(p) }).sum()
 +        }
 +    }
-+    let mut t = Trim { trash: trim_trash(dev), n: 0 };
-+    let _ = std::fs::remove_dir_all(&t.trash);
-+    let _ = std::fs::create_dir(&t.trash);
++    let trash = trim_trash(dev);
++    let ready = match std::fs::remove_dir_all(&trash) {
++        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
++        _ => std::fs::create_dir(&trash),
++    };
++    if let Err(e) = ready {
++        log(&format!("{}: no trim this time, its trash {} is not usable: {e}", dev.display(), trash.display()));
++        return 0;
++    }
++    let mut t = Trim { trash, n: 0, log };
 +    let data = dev.join("data");
 +    let all = |_: &str| true;
 +    let freed = ["var/log", "var/run", "tmp", "var/db/diagnostics"].iter().map(|d| t.empty(&data.join(d), &all)).sum::<u64>()
 +        + t.empty(&data.join("var/db/lsd"), &|n| n.ends_with(".csstore"))
 +        + t.caches(&data);
-+    let _ = std::fs::remove_dir_all(&t.trash);
++    if let Err(e) = std::fs::remove_dir_all(&t.trash) {
++        (t.log)(&format!("{}: left for the next trim: {e}", t.trash.display()));
++    }
 +    freed
  }
  
  #[derive(Debug, Clone, Default)]
-@@ -1930,6 +1996,40 @@ pub fn down(pool: &str, delete: bool, force: bool, log: &mut dyn FnMut(&str)) ->
+@@ -1912,6 +1998,10 @@ pub fn down(pool: &str, delete: bool, force: bool, log: &mut dyn FnMut(&str)) ->
+                 log(&format!("{id}: left behind: {l}"));
+             }
+         }
++        // (simyard 0072: a template trim cut off leaves its trash beside the template; devdelete does not know it)
++        for t in [template_name(pool), watch_template_name(pool)] {
++            let _ = std::fs::remove_dir_all(trim_trash(&var_dir(&format!("device-a64-{t}"))));
++        }
+         // removed while holding the lock (lock_pool: a waiter on the old file opens the path again)
+         let lock = lock_pool(pool)?;
+         let _ = std::fs::remove_file(dir().join(format!("{pool}.json")));
+@@ -1930,6 +2020,112 @@ pub fn down(pool: &str, delete: bool, force: bool, log: &mut dyn FnMut(&str)) ->
  mod tests {
      use super::*;
  
@@ -133,7 +171,7 @@ index 21bdeee..9e3aa28 100644
 +        let trash = trim_trash(&d);
 +        std::fs::create_dir_all(trash.join("1/old")).unwrap();
 +        std::fs::write(trash.join("1/old/f"), "1234").unwrap();
-+        assert_eq!(trim_template(&d), 4 * deleted.len() as u64);
++        assert_eq!(trim_template(&d, &mut |_: &str| {}), 4 * deleted.len() as u64);
 +        assert!(!trash.exists(), "the trash goes");
 +        for p in kept {
 +            assert!(d.join("data").join(p).exists(), "{p} kept");
@@ -145,8 +183,80 @@ index 21bdeee..9e3aa28 100644
 +        for p in ["var/log", "var/run", "tmp", "var/db/diagnostics", "var/db/lsd"] {
 +            assert!(d.join("data").join(p).is_dir(), "{p} stays");
 +        }
-+        assert_eq!(trim_template(&d), 0);
++        assert_eq!(trim_template(&d, &mut |_: &str| {}), 0);
 +        std::fs::remove_dir_all(&d).unwrap();
++    }
++
++    /// A trim whose trash is not usable trims nothing; a folder that cannot be moved aside stays whole in the template
++    #[test]
++    fn a_trim_moves_aside_or_keeps_whole() {
++        use std::os::unix::fs::PermissionsExt;
++        let d = std::env::temp_dir().join(format!("x86sim-tpl2-{}", std::process::id()));
++        let _ = std::fs::remove_dir_all(&d);
++        let put = |p: &str| {
++            let f = d.join("data").join(p);
++            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
++            std::fs::write(f, "1234").unwrap();
++        };
++        ["var/log/a.log", "Library/Spotlight/CoreSpotlight/index.spotlightV2/i", "Library/Spotlight/CoreSpotlight/index.spotlightV2/j"].iter().for_each(|p| put(p));
++        assert_eq!(trim_trash(&d.join("")), trim_trash(&d), "a trailing slash names the same sibling");
++        let mut said: Vec<String> = Vec::new();
++        // a file where the trash goes: no trim at all
++        let trash = trim_trash(&d);
++        std::fs::write(&trash, "x").unwrap();
++        assert_eq!(trim_template(&d, &mut |l: &str| said.push(l.to_string())), 0);
++        assert!(d.join("data/var/log/a.log").exists());
++        assert!(said.iter().any(|l| l.contains("no trim this time")), "{said:?}");
++        std::fs::remove_file(&trash).unwrap();
++        // a folder whose parent cannot be written stays, both files in it; the rest goes (root writes anyway: then
++        // this part cannot be tested)
++        let parent = d.join("data/Library/Spotlight/CoreSpotlight");
++        std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o555)).unwrap();
++        if std::fs::write(parent.join("probe"), "").is_err() {
++            said.clear();
++            assert_eq!(trim_template(&d, &mut |l: &str| said.push(l.to_string())), 4);
++            assert!(parent.join("index.spotlightV2/i").exists() && parent.join("index.spotlightV2/j").exists());
++            assert!(said.iter().any(|l| l.contains("index.spotlightV2: kept")), "{said:?}");
++            assert!(!trash.exists());
++        }
++        std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o755)).unwrap();
++        std::fs::remove_dir_all(&d).unwrap();
++    }
++
++    /// simyard 0072, for the R1-C fidelity check (not a unit test, ignored by default): runs prepare_template's own
++    /// `trim_template` on the stopped template folder X86SIM_TRIM_TEMPLATE names, and prints the bytes freed and the
++    /// size of each part of the template before and after (apparent bytes). Refuses unless the folder's name is a pool
++    /// template's (device-a64-<pool>-template or -watch-template), its first boot reached Home (`.home-reached`), and
++    /// no process has its data folder open (devlife::data_procs, the check prepare_template's wait_gone makes):
++    ///   X86SIM_TRIM_TEMPLATE=<dir> cargo test -p x86sim-core --lib pool::tests::trim_a_stopped_template -- --ignored --exact --nocapture
++    #[test]
++    #[ignore]
++    fn trim_a_stopped_template() {
++        fn bytes(p: &Path) -> u64 {
++            match std::fs::symlink_metadata(p) {
++                Ok(m) if m.is_dir() => std::fs::read_dir(p).into_iter().flatten().flatten().map(|e| bytes(&e.path())).sum(),
++                Ok(m) => m.len(),
++                Err(_) => 0,
++            }
++        }
++        let dir = PathBuf::from(std::env::var("X86SIM_TRIM_TEMPLATE").expect("X86SIM_TRIM_TEMPLATE: the template's folder"));
++        let name = dir.file_name().and_then(|n| n.to_str()).unwrap_or_default();
++        assert!(name.starts_with("device-a64-") && name.ends_with("template"), "{}: not a pool template's folder", dir.display());
++        assert!(instance::home_marker(&dir).exists(), "{}: its first boot has not reached Home", dir.display());
++        let procs = crate::devlife::data_procs(&dir);
++        assert_eq!(procs, 0, "{}: not stopped, {procs} process(es) have its data folder", dir.display());
++        // (what template.sh measured, for the table in the PR; not the trim's own list)
++        let parts = ["var/log", "var/run", "tmp", "var/db/diagnostics", "var/db/uuidtext", "var/db/lsd", "Library/Spotlight", "Containers", "Library/Preferences"];
++        let sizes = || (bytes(&dir), parts.map(|p| bytes(&dir.join("data").join(p))));
++        let before = sizes();
++        let freed = trim_template(&dir, &mut |l: &str| println!("{l}"));
++        let after = sizes();
++        println!("{}: {freed} bytes freed", dir.display());
++        println!("template {} -> {}", before.0, after.0);
++        for (i, p) in parts.iter().enumerate() {
++            println!("  {p} {} -> {}", before.1[i], after.1[i]);
++        }
++        assert!(!trim_trash(&dir).exists(), "its trash is left: {}", trim_trash(&dir).display());
 +    }
 +
      #[test]
