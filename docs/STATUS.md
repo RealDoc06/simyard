@@ -269,8 +269,15 @@ One switch only you can flip, and two things to know:
   - **PR #75** (speed agent, draft, docs only): the three file-system runs in `docs/BENCHMARKS.md`, with
     Neon's ruling and the disk-wait totals both ways (btrfs 4% lower without the dedup and autodefrag
     phases, equal counting every phase). With Neon for review. The short ext4 against tuned-btrfs repeat is
-    scripted, not run; it needs 100 to 140 minutes, not 70, because no template exists on that lab home.
-    Neon decides how to shorten it.
+    scripted, not run. **Neon's review, 2026-12-13: changes requested on PR #75**, six wording fixes (the
+    clone row mixed two measures: on btrfs x86Sim's erase plus clone took 7.2 and 163 s, the copy itself
+    under 1 s; the XFS failures were one screen read and one launch, not two launches; the 4% lower disk
+    wait is over the six phases both runs share; asset counts per run; two small ones). Every other number
+    traced to the lab's files. **Repeat: all four cycles, cap 180 minutes** (Neon expects 75 to 110), page
+    cache dropped before each cycle (otherwise ext4 reads the template from memory and btrfs from disk),
+    five script fixes first (a true median, stop on a failed boot or bench, first install judged apart from
+    repeat installs, no verdict on an incomplete or memory-flagged run). Lab order: build A, fidelity prep,
+    build B, fidelity check, the repeat, then 0036's test.
   - **Two new orders from Neon (2026-12-12).** Speed agent: the namespace holder is made with slave mount
     propagation and checked against the host's view, never replaced while a phone runs in it, stale ones
     cleaned up (`scripts/userns/bin/darling`, `scripts/runtime.sh`). Patch agent: patch 0036, a boot fails in
@@ -1205,3 +1212,5 @@ Doc's instruction on 2026-12-04: finish everything still open.
   compress=zstd:1,commit=60,space_cache=v2,noatime,nodiscard /dev/loopN ~/sy/b/x86sim/data/var` three times
   (setup and each btrfs cycle); `chown doc:doc` of that mount point once; `umount` of it after each mount;
   `losetup -d /dev/loopN` once at the end. Nothing on devbox.
+  Added 2026-12-13 on Neon's ruling, logged before use: `tee /proc/sys/vm/drop_caches` (writing `3`, after
+  `sync`) before each of the four cycles, so both file systems boot from a cold page cache.
