@@ -1176,6 +1176,80 @@ The cause is not established. Bytes added on ext4 are the host file system's, wh
 first ext4 run also overlapped the write-back of a 2.1 GB copy, hence the second. A phone already booted once is
 not covered here.
 
+### Phone volume: ext4, XFS or btrfs (R2-1, 2026-12-11 to 12)
+
+Lab VM (rotating disk), home `~/sy/b`, iPhone 17 Pro, iOS 27.3 beta 2 (24C5049d). `x86sim/data/var` is the
+home's ext4 root, or a 20 GB image (fallocate, not sparse) with XFS (`-m reflink=1,crc=1`, mounted
+`loop,noatime`) or btrfs (mounted `loop,compress=zstd:3,noatime,nodiscard`, autodefrag off). Sequence: the
+template's first boot and phone 1 (`pool up 1`), phone 2 420 s after phone 1 reached its home screen, both held
+until each holds Apple's assets (about 995 MB of MobileAsset), then a launch check, the speed bench (install and
+two launches of a small app), 300 s at rest, release, a warm take, the pool stopped, a take from the stopped pool.
+Scripts and logs stay on the lab (`~/wt/r1-tools/r21/`, `~/logs/r21/{ext4,ext4-redo,xfs,btrfs}/`).
+
+Every column is a single run. The first ext4 run is flagged (the lab's balloon moved MemTotal during it) and was
+run again; both are shown, so the run-to-run noise is visible.
+
+| Single runs | ext4, flagged | ext4, redo | XFS | btrfs |
+|---|---:|---:|---:|---:|
+| Template and phone 1 to home screen | 1,357 s | 878 s | 1,079 s | 1,144 s |
+| Phone 2 to home screen | 1,179 s | 599 s | 701 s | 660 s |
+| Clone of the template | full copy | full copy, 4 to 6 s | reflink | reflink, about 1 s |
+| Disk at the end of the hold (template and 2 phones) | 3.80 GB (du) | 3.88 GB (du) | 3.25 GB used, 0.46 GB of it the empty file system | 2.04 GB used |
+| Tap, median | 1.9 s | 1.8 s | 2.1 s | 1.8 s |
+| Speed bench: install / total | 207 / 230 s | 80 / 105 s | 230 / 287 s | 124 / 143 s |
+| iowait, s per min: template / phone 2 / bench / rest | 222 / 269 / 229 / 13 | 149 / 181 / 163 / 30 | 156 / 197 / 321 / 27 | 202 / 244 / 194 / 19 |
+| Warm take / take from the stopped pool | 13.9 / 188 s | 5.6 / 127 s | 9.0 / 209 s | 4.7 / 150 s ¹ |
+| iowait, s per min: warm take / take from stopped | 113 / 198 | 159 / 129 | 117 / 255 | 90 / 148 ¹ |
+| Settings launch, check after the hold | not run | 2 of 2 ok | not run | 1 of 2 ok, the other on its retry ² |
+| MemTotal | 13.6 to 25.2 GB | 25.2 GB | 15.5 to 25.2 GB | 25.2 GB |
+| MemAvailable (5 s samples) | 5.9 to 23.1 GB | 15.5 to 22.7 GB | 5.7 to 23.1 GB | 15.3 to 23.0 GB |
+
+¹ After 20:35:07 the btrfs run had autodefrag on by mistake (a parsing bug turned it on; fixed since): the warm
+take, the take from the stopped pool and the dedup pass below ran with it.
+² Launches that got no answer in 50 s (XFS twice, right after a dedup pass with the phones running; btrfs once, at
+load1 10 to 16) all came 25 to 43 minutes after the home screen, with the assets complete. The ext4 redo's phones
+passed at the same age at load1 1 to 12. Their logs do not name a cause:
+[#74](https://github.com/RealDoc06/simyard/issues/74).
+
+iowait over the whole run, btrfs against XFS: 7,553 against 7,890 s with the dedup and autodefrag phases left out,
+8,415 against 8,411 s counting every phase. The reviewer's "4% less over the whole run" uses the first pair.
+
+The two phones' assets are the same bytes: 992.9 of 995.2 MB (99.8%) are files with the same path and SHA-256 in
+both (490 large files hold 984.8 MB; 290 small files, 2.3 MB, differ), on btrfs and on the ext4 redo alike. One
+duperemove pass (`-dr -b 4k`, phones stopped, with autodefrag on ¹) saved 110 MB of btrfs volume and left those
+identical files unshared (why is not established), so sharing them is planned through cloning them (reflink
+seeding, idea 3), not through dedup afterwards.
+
+How the runs differ:
+
+- XFS and the flagged ext4 run used an older script: no launch check, no overlap count; XFS also ran duperemove
+  while both phones ran. The btrfs run and the ext4 redo used the same later script: a launch check, a calm step
+  and a second check after the hold, the overlap count after the bench, dedup only with the phones stopped and
+  only on btrfs.
+- ext4 has no reflinks, so x86Sim made full copies, and its volume is the host's root: its disk row is `du` of the
+  phones' folders, which counts each copy.
+- Load was not the same: the speed bench ran at load1 about 11 to 13 on the ext4 redo, 12 to 14 on btrfs, 8 to 15
+  on the flagged ext4 run, 17 to 30 on XFS.
+
+Decision (Neon, reviewer), with its reasons:
+
+- The default stays the host's own file system, with no sudo: ext4 works as it is with full copies, and hosts
+  already on btrfs or XFS get reflinks by themselves.
+- A btrfs volume is the recommended opt-in for ext4 hosts (one sudo setup), paired with idea 3 (seeding MobileAsset
+  by reflink). XFS is dropped from the plan: btrfs beat it on disk (37% less), phone 2's boot (6% less), install
+  (46% less), taps (14% less), the warm take, the take from the stopped pool and iowait at rest.
+- Against ext4, Neon's inference (not measured): 10 to 20% of btrfs's first-boot penalty is real on a rotating disk,
+  mainly because a volume inside a file writes twice (XFS in a file was also 23% slower on the template's boot and
+  17% on phone 2's); the 55% install gap is mostly run-to-run noise (ext4 itself took 207 s in its flagged run);
+  steady-state use shows no penalty.
+- Also inferred: the lab's rotating disk does not stand for an SSD's timing; the disk saving does not depend on the
+  hardware.
+- Autodefrag stays off in the final mount options.
+- Not final until one short repeat: bare ext4 against a tuned btrfs volume (`losetup --direct-io=on`; mounted
+  `compress=zstd:1,commit=60,space_cache=v2,noatime,nodiscard`), alternating ext4, btrfs, ext4, btrfs, from an
+  existing template: clone, boot to the home screen, three installs of the small app, five taps. btrfs stays the
+  recommended opt-in if its median phone boot and median install are within 15% of ext4's.
+
 ### A template that holds Apple's assets (measured, not adopted)
 
 2026-12-06, lab VM, home `~/sy/c` on XFS, iPhone 17 Pro, iOS 27.3 beta 2. The idea: if the pool's template held the
