@@ -171,7 +171,11 @@ One switch only you can flip, and two things to know:
     check with real phones, after the three file-system runs: a holder started before a volume is mounted
     sees it and boots a phone, commands reach a phone in an old holder, the old holder goes when its phone
     stops, the runtime unmounts cleanly.
-  - Lab queue: XFS run, the patch agent's chain for 0071 and 0072 (about 5 h), btrfs, the ext4 redo, then
+  - **XFS run (two phones) ended 2026-12-12 08:39 lab time, clean.** Template first boot 1079 s, phone 2
+    ready in 701 s. Flagged: the lab's memory moved from 25.2 to 15.7 GB during it (the balloon), and after
+    dedup one snapshot failed once on phone 1 and Settings did not launch on phone 2 (being looked at; write-up
+    owed). Numbers go to Neon with btrfs and the ext4 redo.
+  - Lab queue: XFS run (done), the patch agent's chain for 0071 and 0072 (about 5 h), btrfs, the ext4 redo, then
     the checks of the two new orders. The final five-phone table needs the lab at 24 GB (see the top).
   - **PR #68 merged 2026-12-11** (the two notes; approved by Neon). Neon also ruled that the round 2 file-system
     run starts now on `main`, the same commit for ext4, XFS and btrfs; only the absolute totals are measured
