@@ -30,7 +30,8 @@ self=$(readlink -f "$0")
 source "${self%/*}/../holders.sh"
 
 stock=$X86SIM_ROOT/darling-prefix/bin/darling
-read -r ID < "$X86SIM_ROOT/darling-prefix/.x86sim-complete"
+ID=
+read -r ID < "$X86SIM_ROOT/darling-prefix/.x86sim-complete" || [[ -n $ID ]]
 trim "${X86SIM_SCRATCH:-${XDG_CACHE_HOME:-$HOME/.cache}/x86sim}"
 base=$TRIMMED
 [[ $base == /* ]] || base=$PWD/$base
@@ -43,17 +44,14 @@ paths=("$X86SIM_ROOT/var")
 name=${prefix##*/}
 if [[ $name == a64prefix-* ]]; then
 	device=$X86SIM_ROOT/var/device-a64-${name#a64prefix-}
-	if [[ -f $device/runtime ]]; then
-		read -r runtime < "$device/runtime"
-		paths+=("$X86SIM_ROOT/runtimes/$runtime/RuntimeRoot")
-	fi
+	runtime=
+	if [[ -f $device/runtime ]]; then read -r runtime < "$device/runtime" || true; fi
+	if [[ -n $runtime ]]; then paths+=("$X86SIM_ROOT/runtimes/$runtime/RuntimeRoot"); fi
 	paths+=("$device" "$device/data" "$device/data/var" "$device/data/var/run")
 fi
 # AOT builds run with a test prefix and name their runtime here.
 if [[ -n ${A64_RUNTIME:-} ]]; then paths+=("$A64_RUNTIME"); fi
 mapfile -t paths < <(realpath -m -- "${paths[@]}")
-present=()
-for p in "${paths[@]}"; do if [[ -e $p ]]; then present+=("$p"); fi; done
 
 # view ROOT: dev:ino of each present path as seen through ROOT ("" is the host, /proc/PID/root a holder's namespace).
 view() {
@@ -62,8 +60,6 @@ view() {
 	out=$(stat -Lc '%n=%d:%i' -- "${present[@]/#/$1}" 2> /dev/null || true)
 	printf '%s' "${out//"$1/"//}"
 }
-host=$(view "")
-
 # sees PID: holder PID sees what the host sees (its view is read once per command).
 sees() {
 	if [[ ${viewed:-} != "$1" ]]; then
@@ -140,6 +136,10 @@ key() { printf '%s\n' "$top/view-$(printf '%s' "$host" | sha256sum | cut -c1-16)
 [[ -d $top ]] || mkdir -p "$top"
 exec 9> "$top/.holder.lock"
 flock 9
+# What the host sees, read under the lock: a mount made while this command waited for it counts.
+present=()
+for p in "${paths[@]}"; do if [[ -e $p ]]; then present+=("$p"); fi; done
+host=$(view "")
 home_holders "$base" # and procs: SERVERS
 
 dir= pid=

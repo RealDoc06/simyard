@@ -14,7 +14,7 @@ trim() {
 # is_holder PID: PID is a holder (its command line and a marker in its namespace).
 is_holder() {
 	local -a argv=()
-	[[ $1 =~ ^[0-9]+$ ]] || return 1
+	[[ $1 =~ ^[1-9][0-9]*$ ]] || return 1
 	mapfile -d '' -t argv 2> /dev/null < "/proc/$1/cmdline" || return 1
 	[[ ${#argv[@]} == 2 && ${argv[0]} == sleep && ${argv[1]} == 2147483647 ]] || return 1
 	compgen -G "/proc/$1/root/opt/x86sim/.holder-*" > /dev/null
@@ -92,7 +92,8 @@ home_holders() {
 	for f in "$s"/userns-*.pid "$s"/simyard-userns/*/userns-*.pid; do
 		p=
 		if [[ -f $f ]]; then read -r p 2> /dev/null < "$f" || true; fi
-		if [[ $p =~ ^[0-9]+$ ]]; then seen[$p]=1; fi
+		# a pid is an array index here: no leading zero (08 is not a number in bash, 010 is 8)
+		if [[ $p =~ ^[1-9][0-9]*$ ]]; then seen[$p]=1; fi
 	done
 	procs
 	for p in "${SLEEPS[@]}"; do
@@ -113,9 +114,20 @@ holder_dir() {
 }
 
 # private_copy HOLDER TREE: HOLDER has a copy of a mount under TREE that is not a slave of the host's (no master:
-# among its optional fields), so the host's unmount does not reach it.
+# among its optional fields), so the host's unmount does not reach it. mountinfo octal-escapes spaces, tabs, newlines
+# and backslashes in mount points; TREE goes through the environment, which awk takes literally.
 private_copy() {
-	awk -v t="$2/" 'index($5, t) == 1 {
+	trim "$2"
+	TREE=$TRIMMED/ awk 'function unescape(s,   out, c) {
+		out = ""
+		while (match(s, /\\[0-7][0-7][0-7]/)) {
+			c = substr(s, RSTART + 1, 3)
+			out = out substr(s, 1, RSTART - 1) sprintf("%c", substr(c, 1, 1) * 64 + substr(c, 2, 1) * 8 + substr(c, 3, 1))
+			s = substr(s, RSTART + 4)
+		}
+		return out s
+	}
+	index(unescape($5), ENVIRON["TREE"]) == 1 {
 		for (i = 7; i <= NF && $i != "-"; i++) if ($i ~ /^master:/) next
 		found = 1; exit
 	} END { exit !found }' "/proc/$1/mountinfo" 2> /dev/null

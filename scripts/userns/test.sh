@@ -108,6 +108,11 @@ if [[ $mode == shared ]]; then
 	(cd "$T/app" && darling B true)
 	first=$(main)
 	check "the holder runs in /, not in its caller's folder" '[[ $(readlink "/proc/$first/cwd") == / ]]'
+	printf '%s' "$ID" > "$T/app/darling-userns/.x86sim-complete" && printf rt > "$R/var/device-a64-D/runtime"
+	echo 08 > "$S/userns-stray.pid"
+	check "a Darling id and a device runtime without a newline, and a pidfile holding 08, are read, with no error" '[[ $(darling D readlink /proc/self/ns/user 2>&1) == "$(userns "$first")" ]]'
+	echo "$ID" > "$T/app/darling-userns/.x86sim-complete" && echo rt > "$R/var/device-a64-D/runtime"
+	rm "$S/userns-stray.pid"
 	check "the holder's / is a slave" '[[ $(nsenter --preserve-credentials -t "$first" -U -m findmnt -no PROPAGATION /) == *slave* ]]'
 	phone A "$first"
 	check "a phone in its own mount namespace counts as busy" 'busy "$first"'
@@ -228,16 +233,18 @@ if [[ $mode == shared ]]; then
 	umount "$R/runtimes/rt/RuntimeRoot"
 
 	# A slave holder whose copy of the runtime is private (the host's mount was private when the holder started): the
-	# host's unmount does not reach that copy, so it is stopped.
+	# host's unmount does not reach that copy, so it is stopped. The runtime's path has a space (mountinfo escapes it)
+	# and is given with a trailing slash.
 	for h in $(count > /dev/null; echo "${HOLDERS[@]}"); do kill "$h"; done
 	sleep 0.2
-	mount -t tmpfs rt "$R/runtimes/rt/RuntimeRoot" && mount --make-private "$R/runtimes/rt/RuntimeRoot"
+	mkdir -p "$R/runtimes/r t/RuntimeRoot"
+	mount -t tmpfs rt "$R/runtimes/r t/RuntimeRoot" && mount --make-private "$R/runtimes/r t/RuntimeRoot"
 	darling B true
 	pinned=$(main)
 	age "$S/simyard-userns/main/.picked-$ID"
-	reap_runtime_holders "$S" "$R/runtimes/rt"
-	check "a slave holder with a private copy of the runtime is stopped" '! alive "$pinned"'
-	umount "$R/runtimes/rt/RuntimeRoot"
+	reap_runtime_holders "$S" "$R/runtimes/r t/"
+	check "a slave holder with a private copy of the runtime (a space in its path) is stopped" '! alive "$pinned"'
+	umount "$R/runtimes/r t/RuntimeRoot"
 
 	# Two first boots at once start one holder; a scratch path with a trailing slash is the same home.
 	for h in $(count > /dev/null; echo "${HOLDERS[@]}"); do kill "$h"; done
