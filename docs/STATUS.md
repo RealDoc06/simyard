@@ -209,8 +209,9 @@ One switch only you can flip, and two things to know:
     final takes need no rerun.
   - **PR #73's lab build passed, 2026-12-12 23:37 lab time** (build A: main + 0071 only, lab home c): patch
     check clean, build in 497 s, 0 clippy warnings in our file, 41 unit tests three times including the two
-    new ones. The lab's memory moved during it, which does not matter for a build. With Neon for the final
-    confirmation. The fidelity agent now boots the untrimmed template and two clones on this build; build B
+    new ones. The lab's memory moved during it, which does not matter for a build. **Neon confirmed it
+    against the lab's files and PR #73 is merged (2026-12-13, squash 01be8a2)**; Neon ruled it need not wait for
+    the fidelity check, which gates the template trim (PR #72) only. The fidelity agent now boots the untrimmed template and two clones on this build; build B
     (0071 + 0072) follows on my word.
   - **PR #72** (patch agent, draft: 0071 live log trim + 0072 template trim). **Neon, 2026-12-12: changes
     needed.** (1) The template trim's headline was wrong for our target: the 126 MB "saved" was almost all
