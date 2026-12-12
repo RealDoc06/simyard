@@ -165,6 +165,15 @@ One switch only you can flip, and two things to know:
     boots are not affected), and it found three real faults in those paths. Folding the training files and
     removing the builders' test prefix alone saves 1.75 GB at no later cost. So 0070 keeps only those two, with
     one fix to the fold (an unreadable archive must not be overwritten). Chunk pruning may return as an opt-in.
+  - **PR #69 lab run, 2026-12-12 (head 712f473 built on the lab): 4 of Neon's 6 conditions met.** Met: the
+    fold changes nothing it should not (image and listings byte-identical), it folded 121 of 121 training
+    files from one boot (1.88 GB saved, cache 3.77 to 1.90 GB, 6 s), status and the next boot unchanged (Home
+    in 191 s), memory fine. Not met yet: one new clippy warning (fixed in d7768c9, re-run owed), and the timed
+    installs, because that lab home's cache was damaged by the dropped chunk pruning (no other home has that).
+    One extra lab window (up to 60 min, after the patch agent's chain, before btrfs) rebuilds the cache and
+    repeats both on d7768c9. Then Neon confirms. For scale: an ordinary v0.12.0 home on the lab holds 2.46 GB
+    of training files in a 5.9 GB cache. For the upstream list: an install on a cache with missing chunk
+    files says "ok" without assembling.
   - **Two new orders from Neon (2026-12-12).** Speed agent: the namespace holder is made with slave mount
     propagation and checked against the host's view, never replaced while a phone runs in it, stale ones
     cleaned up (`scripts/userns/bin/darling`, `scripts/runtime.sh`). Patch agent: patch 0036, a boot fails in
