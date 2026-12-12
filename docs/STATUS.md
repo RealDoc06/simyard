@@ -184,6 +184,12 @@ One switch only you can flip, and two things to know:
     both phones holding the Siri download, 3.03 GB at the end; dedup saved only 0.2 GB because the two
     downloads differ. Takes 8.3 and 6.8 s, taps median 2.1 s, rest 27.9 CPU s/min. Numbers go to Neon with
     btrfs and the ext4 redo.
+  - **Neon's rulings after the XFS run (2026-12-12).** No dedup on phones that are running, ever (its disk
+    load is the likely cause of the two failures; not proven). One dedup pass after release stays in the
+    btrfs run. The Siri download is shared later through idea 3 (seed new phones from one copy) instead of
+    through dedup. XFS is not redone unless btrfs lands within 5% of a decision line. btrfs and the ext4
+    redo get one extra check (screen read and a cold Settings launch, before and after, full logs kept, one
+    retry) and record how much of the two phones' Siri downloads is byte-identical.
   - Lab queue: XFS run (done), the patch agent's chain for 0071 and 0072 (about 5 h), btrfs, the ext4 redo, then
     the checks of the two new orders. The final five-phone table needs the lab at 24 GB (see the top).
   - **PR #68 merged 2026-12-11** (the two notes; approved by Neon). Neon also ruled that the round 2 file-system
