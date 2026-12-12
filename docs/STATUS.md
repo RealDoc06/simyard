@@ -242,7 +242,15 @@ One switch only you can flip, and two things to know:
     the 1 GB download. The launch that gets no answer in 50 s is tracked as a product issue under load
     (seen 25 to 43 minutes after Home on phones whose download was complete), not as a file-system
     problem; an issue follows after the ext4 redo. **For Doc: using btrfs on devbox needs one sudo mount
-    of a volume for the phones, your decision.** The ext4 redo is running; then PR #70's lab check, then
+    of a volume for the phones, your decision.**
+  - **ext4 redo done 2026-12-12 22:27 lab time, clean, memory flat. It is faster than both volumes:**
+    template to Home 878 s (XFS 1079, btrfs 1144), phone 2 599 s (701, 660), install 80 s (230, 124), taps
+    1.8 s; but 3.88 GB for two phones (XFS 3.25, btrfs 2.04), every clone a full copy. So against today's
+    default btrfs saves 1.84 GB and costs 30% on a template's first boot and 55% on an install, on single
+    runs; and the noise between runs is large (the first ext4 run, with moving memory, had 1060 s and
+    206 s for the same two steps). Asked Neon whether its choice stands against ext4 and whether repeats
+    are needed first. The launch check passed on both ext4 phones, at the same phone age as the failures
+    but at lower load on one of them; the logs cannot name a cause. PR #70's lab check is running; then
     the builds and the fidelity check for PRs #72 and #73.
   - **Two new orders from Neon (2026-12-12).** Speed agent: the namespace holder is made with slave mount
     propagation and checked against the host's view, never replaced while a phone runs in it, stale ones
