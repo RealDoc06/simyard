@@ -25,7 +25,7 @@ holder_id() {
 	local m
 	HOLDER_ID=
 	for m in "/proc/$1/root/opt/x86sim/.holder-"*; do
-		if [[ -e $m ]]; then HOLDER_ID=${m##*/.holder-}; return; fi
+		if [[ -e $m ]]; then HOLDER_ID=${m##*/.holder-}; return 0; fi
 	done
 }
 
@@ -36,7 +36,7 @@ env_of() {
 	ENV_VALUE=$3
 	mapfile -d '' -t env 2> /dev/null < "/proc/$1/environ" || return 0
 	for v in "${env[@]}"; do
-		if [[ $v == "$2="* ]]; then ENV_VALUE=${v#"$2="}; return; fi
+		if [[ $v == "$2="* ]]; then ENV_VALUE=${v#"$2="}; return 0; fi
 	done
 }
 
@@ -45,7 +45,9 @@ env_of() {
 ns_members() {
 	local q
 	MEMBERS=()
-	if ! [[ /proc/$1/ns/user -ef /proc/$1/ns/user ]]; then [[ ! -e /proc/$1 ]]; return; fi
+	if ! [[ /proc/$1/ns/user -ef /proc/$1/ns/user ]]; then
+		if [[ ! -e /proc/$1 ]]; then return 0; else return 1; fi
+	fi
 	for q in /proc/[0-9]*; do
 		if [[ $q != "/proc/$1" && $q/ns/user -ef /proc/$1/ns/user ]]; then MEMBERS+=("${q#/proc/}"); fi
 	done
@@ -53,6 +55,13 @@ ns_members() {
 
 # busy PID: a phone runs in holder PID, or that cannot be told.
 busy() { ! ns_members "$1" || ((${#MEMBERS[@]} > 0)); }
+
+# gone PID: PID has ended (a zombie counts: it holds nothing).
+gone() {
+	local state=Z
+	read -r _ _ state _ 2> /dev/null < "/proc/$1/stat" || true
+	[[ $state == Z ]]
+}
 
 # recent FILE: FILE was touched in the last 30 s (a command picked that holder and may not have joined it yet).
 recent() { [[ -n $(find "$1" -maxdepth 0 -newermt '30 seconds ago' 2> /dev/null) ]]; }
@@ -73,15 +82,17 @@ procs() {
 
 # home_holders SCRATCH: the holders of one home (SCRATCH: its X86SIM_SCRATCH, the x86Sim cache folder), in HOLDERS:
 # those a pidfile under SCRATCH names (x86Sim's userns-<id>.pid, simyard-userns/*/userns-<id>.pid) and orphans
-# started with an X86SIM_SCRATCH in SCRATCH whose pidfile was overwritten. Calls procs.
+# started with an X86SIM_SCRATCH in SCRATCH whose pidfile was overwritten. Lowest pid first. Calls procs.
 home_holders() {
 	local s f p
-	local -A seen=()
+	local -a seen=()
 	trim "$1"
 	s=$TRIMMED
 	HOLDERS=()
 	for f in "$s"/userns-*.pid "$s"/simyard-userns/*/userns-*.pid; do
-		if [[ -f $f ]] && read -r p 2> /dev/null < "$f" && [[ $p =~ ^[0-9]+$ ]]; then seen[$p]=1; fi
+		p=
+		if [[ -f $f ]]; then read -r p 2> /dev/null < "$f" || true; fi
+		if [[ $p =~ ^[0-9]+$ ]]; then seen[$p]=1; fi
 	done
 	procs
 	for p in "${SLEEPS[@]}"; do
@@ -101,25 +112,42 @@ holder_dir() {
 	HOLDER_DIR=$TRIMMED
 }
 
+# private_copy HOLDER TREE: HOLDER has a copy of a mount under TREE that is not a slave of the host's (no master:
+# among its optional fields), so the host's unmount does not reach it.
+private_copy() {
+	awk -v t="$2/" 'index($5, t) == 1 {
+		for (i = 7; i <= NF && $i != "-"; i++) if ($i ~ /^master:/) next
+		found = 1; exit
+	} END { exit !found }' "/proc/$1/mountinfo" 2> /dev/null
+}
+
 # reap_runtime_holders SCRATCH RUNTIME: before RUNTIME's unmount (scripts/runtime.sh), stops the home's holders that
 # hold a private copy of its mounts (an old holder's copy keeps the FUSE daemons alive and the image busy), orphans
-# included. A slave holder is left: its copy goes with the host's unmount. So is one a phone runs in, or one picked
-# in the last 30 s. Under the wrapper's lock, so it never stops a holder a command is about to join.
+# included, and waits up to 1 s for them to end. A slave copy is left: it goes with the host's unmount. So is a holder
+# a phone runs in, or one picked in the last 30 s. Under the wrapper's lock, so it never stops a holder a command is
+# about to join.
 reap_runtime_holders() {
-	local h root
+	local h i
+	local -a killed=()
 	mkdir -p "$1/simyard-userns"
 	exec 8> "$1/simyard-userns/.holder.lock"
 	flock 8
 	home_holders "$1"
 	for h in "${HOLDERS[@]}"; do
-		grep -qF " $2/" "/proc/$h/mountinfo" 2> /dev/null || continue
-		root=$(awk '$5 == "/" { print; exit }' "/proc/$h/mountinfo" 2> /dev/null || true)
-		[[ $root == *master:* ]] && continue
+		private_copy "$h" "$2" || continue
 		busy "$h" && continue
 		holder_dir "$h" "$1"
 		holder_id "$h"
 		recent "$HOLDER_DIR/.picked-$HOLDER_ID" && continue
-		kill "$h" 2> /dev/null || true
+		# a holder that ended since the scan may have left its pid to another process
+		[[ -n $HOLDER_ID ]] && is_holder "$h" || continue
+		if kill "$h" 2> /dev/null; then killed+=("$h"); fi
 	done
 	exec 8>&-
+	for h in "${killed[@]}"; do
+		for ((i = 0; i < 20; i++)); do
+			gone "$h" && break
+			sleep 0.05
+		done
+	done
 }

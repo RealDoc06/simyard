@@ -23,8 +23,10 @@ if [[ $mode == shared ]]; then mount --make-rshared /; else mount --make-rprivat
 T=$(mktemp -d)
 S=$T/cache R=$T/data ID=testid
 fails=0
+# On EXIT, also after a FAIL or an error: no holder, phone or folder is left behind.
 cleanup() {
 	local h m
+	set +e
 	home_holders "$S"
 	for h in "${HOLDERS[@]}"; do
 		ns_members "$h" || true
@@ -65,7 +67,7 @@ phone() {
 	nsenter --preserve-credentials -t "$2" -U -m -- unshare -m bash -c '
 		if [[ $2 != noserver ]]; then
 			(exec -a darlingserver python3 "$1") &
-			[[ $2 == noinit ]] || echo $! > "$1/.init.pid"
+			[[ $2 == noinit ]] || printf "%s" $! > "$1/.init.pid"
 		fi
 		DPREFIX=$1 A64_DPREFIX=$1 exec sleep 600' sh "$pre" "${3:-}" < /dev/null > /dev/null 2>&1 &
 	sleep 0.5
@@ -83,16 +85,16 @@ old_holder() {
 	mkdir -p "$1/userns-opt-$ID/x86sim" && : > "$1/userns-opt-$ID/x86sim/.holder-$ID"
 	X86SIM_SCRATCH=$1 setsid unshare -r -m bash -c 'mount --bind "$1" /opt && echo $$ > "$2" && exec sleep 2147483647' \
 		sh "$1/userns-opt-$ID" "$1/userns-$ID.pid" < /dev/null > /dev/null 2>&1 &
-	for _ in $(seq 50); do [[ -s $1/userns-$ID.pid ]] && break; sleep 0.1; done
-	cat "$1/userns-$ID.pid"
+	local p=
+	for _ in $(seq 50); do
+		read -r p 2> /dev/null < "$1/userns-$ID.pid" && is_holder "$p" && break
+		sleep 0.1
+	done
+	echo "$p"
 }
 age() { touch -d '1 minute ago' "$@"; }
 # alive PID: PID runs (a holder this script started stays its zombie child until bash reaps it)
-alive() {
-	local state=Z
-	read -r _ _ state _ 2> /dev/null < "/proc/$1/stat" || true
-	[[ $state != Z ]]
-}
+alive() { ! gone "$1"; }
 # timed N DEVICE: milliseconds per wrapper call, the mean of N
 timed() {
 	local t0 i
@@ -103,8 +105,9 @@ timed() {
 
 if [[ $mode == shared ]]; then
 	# A volume mounted on a device's data/var after the holder started is seen; a phone in that holder is busy.
-	darling B true
+	(cd "$T/app" && darling B true)
 	first=$(main)
+	check "the holder runs in /, not in its caller's folder" '[[ $(readlink "/proc/$first/cwd") == / ]]'
 	check "the holder's / is a slave" '[[ $(nsenter --preserve-credentials -t "$first" -U -m findmnt -no PROPAGATION /) == *slave* ]]'
 	phone A "$first"
 	check "a phone in its own mount namespace counts as busy" 'busy "$first"'
@@ -146,6 +149,27 @@ if [[ $mode == shared ]]; then
 	check "once they stop, the old holder and its folder go" '! alive "$old" && [[ ! -e $S/simyard-userns/rt-57 ]]'
 	check "one holder left" '[[ $(count) == 1 ]]'
 	umount "$R/var/device-a64-B/data/var"
+
+	# A reused pid: A's .init.pid names C's darlingserver, in another holder. A still reaches its own.
+	phone A "$(main)"
+	cheld=$(old_holder "$S/simyard-userns/rt-59")
+	phone C "$cheld"
+	cp "$S/a64prefix-C/.init.pid" "$S/a64prefix-A/.init.pid"
+	check "a .init.pid naming another prefix's server is not followed" '[[ $(darling A readlink /proc/self/ns/user) == "$(userns "$(main)")" ]]'
+	stop "$cheld"
+	stop "$(main)"
+
+	# D, with no server, shows in two holders' environments: an orphan's (no pidfile, the lower pid, scanned first)
+	# and one a pidfile names. D reaches the second.
+	orphan=$(old_holder "$S/other") && rm -f "$S/other/userns-$ID.pid"
+	phone D "$orphan" noserver
+	named=$(old_holder "$S/simyard-userns/rt-60")
+	phone D "$named" noserver
+	check "an unusable holder does not hide a usable one" '[[ $(darling D readlink /proc/self/ns/user) == "$(userns "$named")" ]]'
+	stop "$orphan"
+	stop "$named"
+	age "$S/simyard-userns/rt-59/.picked-$ID" "$S/simyard-userns/rt-60/.picked-$ID" 2> /dev/null || true
+	darling B true
 
 	# Two holders name A: an orphan where only A's environment shows, and the one A's darlingserver runs in.
 	orphan=$(old_holder "$S/other") && rm -f "$S/other/userns-$ID.pid"
@@ -203,6 +227,18 @@ if [[ $mode == shared ]]; then
 	stop "$busyold"
 	umount "$R/runtimes/rt/RuntimeRoot"
 
+	# A slave holder whose copy of the runtime is private (the host's mount was private when the holder started): the
+	# host's unmount does not reach that copy, so it is stopped.
+	for h in $(count > /dev/null; echo "${HOLDERS[@]}"); do kill "$h"; done
+	sleep 0.2
+	mount -t tmpfs rt "$R/runtimes/rt/RuntimeRoot" && mount --make-private "$R/runtimes/rt/RuntimeRoot"
+	darling B true
+	pinned=$(main)
+	age "$S/simyard-userns/main/.picked-$ID"
+	reap_runtime_holders "$S" "$R/runtimes/rt"
+	check "a slave holder with a private copy of the runtime is stopped" '! alive "$pinned"'
+	umount "$R/runtimes/rt/RuntimeRoot"
+
 	# Two first boots at once start one holder; a scratch path with a trailing slash is the same home.
 	for h in $(count > /dev/null; echo "${HOLDERS[@]}"); do kill "$h"; done
 	sleep 0.2
@@ -213,17 +249,29 @@ else
 	# No propagation on this host: main does not see a later mount, so it is replaced while idle, and a holder keyed
 	# by the view serves while a phone runs in main.
 	darling B true
+	# An AOT build (a test prefix, the runtime in A64_RUNTIME) sees a runtime mounted later.
+	mount -t tmpfs rt "$R/runtimes/rt/RuntimeRoot" && echo rt > "$R/runtimes/rt/RuntimeRoot/f"
+	age "$S/simyard-userns/main/.picked-$ID"
+	check "an AOT build sees a runtime mounted later" '[[ $(X86SIM_ROOT=$R X86SIM_SCRATCH=$S DPREFIX=$S/a64testprefix A64_RUNTIME=$R/runtimes/rt/RuntimeRoot "$here/bin/darling" cat "$R/runtimes/rt/RuntimeRoot/f") == rt ]]'
+	umount "$R/runtimes/rt/RuntimeRoot"
+	age "$S/simyard-userns/main/.picked-$ID"
+	darling B true
 	first=$(main)
 	mount -t tmpfs vol "$R/var/device-a64-B/data/var" && mkdir "$R/var/device-a64-B/data/var/run" && plist volume
 	age "$S/simyard-userns/main/.picked-$ID"
 	check "idle main that does not see a later mount is replaced" '[[ $(darling B cat "$bplist") == volume ]] && ! alive "$first" && [[ $(count) == 1 ]]'
 	busymain=$(main)
 	phone A "$busymain"
+	phone D "$busymain" noserver
 	mount -t tmpfs run "$R/var/device-a64-B/data/var/run" && plist again
+	mount -t tmpfs dvol "$R/var/device-a64-D/data/var"
+	age "$S/simyard-userns/main/.picked-$ID"
+	check "D, starting in a stale main with no server yet, still reaches it" '[[ $(darling D readlink /proc/self/ns/user) == "$(userns "$busymain")" && $(count) == 1 ]]'
 	age "$S/simyard-userns/main/.picked-$ID"
 	check "with a phone in main, a view-keyed holder serves" '[[ $(darling B cat "$bplist") == again ]] && alive "$busymain" && [[ -n $(compgen -G "$S/simyard-userns/view-*") ]]'
 	check "A still reaches main" '[[ $(darling A readlink /proc/self/ns/user) == "$(userns "$busymain")" ]]'
 	stop "$busymain"
+	umount "$R/var/device-a64-D/data/var"
 	umount "$R/var/device-a64-B/data/var/run"
 	umount "$R/var/device-a64-B/data/var"
 fi

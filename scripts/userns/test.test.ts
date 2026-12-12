@@ -14,7 +14,7 @@ it.skipIf(!userns && !process.env.CI)(
 		const lines = run.stdout.trim().split("\n");
 		const checks = lines.filter((line) => !line.startsWith("TIME"));
 		expect(checks.filter((line) => !line.startsWith("PASS"))).toEqual([]);
-		expect(checks).toHaveLength(27);
+		expect(checks).toHaveLength(33);
 		expect(run.status).toBe(0);
 	},
 	120_000,
