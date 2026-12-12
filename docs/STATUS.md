@@ -1168,3 +1168,7 @@ Doc's instruction on 2026-12-04: finish everything still open.
   2026-12-12, logged before use: the btrfs mount becomes `mount -o loop,compress=zstd:3,noatime,nodiscard`,
   because the kernel turns `discard=async` on by itself for btrfs on a loop device and Neon ruled no discard.
   Nothing on devbox.
+- Lab VM, logged 2026-12-12 before any of it runs (speed agent, PR #70's lab check, home b only, two XFS
+  images under `~/sy/b/tmp`, deleted at the end): `mount -o loop,noatime` of one image on
+  `~/sy/b/x86sim/data/var` and of a second on one test phone's `data/var` under it, `chown doc:doc` of each
+  mount point, `umount` of both at the end. Nothing on devbox.
