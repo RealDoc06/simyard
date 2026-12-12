@@ -9,11 +9,14 @@ the lab's free memory. **Question for Doc:** may I set `balloon: 0` on VM 122 so
 takes about 12 GB from what nodo-3 has left for your other guests (about 24 GB available now). Until then
 measurements run with two phones and record the lab's memory in every window.
 
-**devbox disk at 9.0 GB free, 2026-12-12 (floor: 8 GB).** It was 23 to 24 GB yesterday. simyard's share did
-not grow (about 35 GB: runtimes 17, translated code 8, phones 6.6, the rest small), so the drop comes from
-other projects; I did not look into them and delete nothing. Also `/tmp` (4.9 GB, in memory) is 95% full:
-OpenSpot 2.1 GB, Musicah 1.2 GB, simyard agents about 1 GB (told to clean their own). Until there is room
-again simyard agents build nothing on devbox and copy only logs here.
+**devbox disk under the floor: 7.4 GB free at about 17:10 on 2026-12-12 (floor: 8 GB).** It was 23 to 24 GB
+yesterday and 9.0 GB this morning. simyard's share did not grow (measured twice today: runtimes 17, translated
+code 8, phones 6.6, the rest small, about 35 GB), so the drop comes from other projects; I did not look into
+them and delete nothing outside simyard. simyard agents now write nothing to devbox (no builds, no copies,
+not even logs); only small git commits and this file. **Consequence: results of lab runs from 16:07 on live
+only on the lab VM** (`~/logs/` there) until devbox has room. Doc: freeing space in the other projects is
+yours to decide; tell me if simyard should give something up (iOS 27.2's translated code is 5.4 GB, but
+phones of your other projects use it).
 
 **Power event at 09:05 on 2026-12-06: nodo-3 and devbox both went down hard and restarted by themselves
 (09:08 and 09:09).** Neither log has a shutdown or a kernel error, so it was not the lab VM's load. Your other
@@ -174,6 +177,13 @@ One switch only you can flip, and two things to know:
     repeats both on d7768c9. Then Neon confirms. For scale: an ordinary v0.12.0 home on the lab holds 2.46 GB
     of training files in a 5.9 GB cache. For the upstream list: an install on a cache with missing chunk
     files says "ok" without assembling.
+  - **Patch agent's lab chain done 2026-12-12 16:07 (0070 + 0071 + 0072 built together).** Template trim
+    (0072): 432 to 306 MB, the clone boots to Home. Live log trim (0071): a phone held 75 minutes stays under
+    35 MB of logs, `simyard logs` and `log show` still work. Idle proofs pass. **Three dirty-member proofs
+    failed ("Counter not installed", cause unknown) and one did not run**, so the PR for 0071 and 0072 does
+    not open until the cause is known. The three-phone part of the cache probe did not finish (the third
+    phone needed 16 minutes to boot with two up, longer than the take waits). The lab's memory moved again
+    (down to 15.5 GB). The extra window for PR #69 is running.
   - **Two new orders from Neon (2026-12-12).** Speed agent: the namespace holder is made with slave mount
     propagation and checked against the host's view, never replaced while a phone runs in it, stale ones
     cleaned up (`scripts/userns/bin/darling`, `scripts/runtime.sh`). Patch agent: patch 0036, a boot fails in
