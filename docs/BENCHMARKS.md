@@ -1193,42 +1193,46 @@ run again; both are shown, so the run-to-run noise is visible.
 |---|---:|---:|---:|---:|
 | Template and phone 1 to home screen | 1,357 s | 878 s | 1,079 s | 1,144 s |
 | Phone 2 to home screen | 1,179 s | 599 s | 701 s | 660 s |
-| Clone of the template | full copy | full copy, 4 to 6 s | reflink | reflink, about 1 s |
+| Clone of the template (x86Sim erase+clone, phone 1 / 2) | full copy, 26 / 285 s | full copy, 3.8 / 6.0 s (`cp` 1 to 2 s) | reflink, 5.0 / 57 s | reflink, 7.2 / 163 s (`cp` under 1 s) |
 | Disk at the end of the hold (template and 2 phones) | 3.80 GB (du) | 3.88 GB (du) | 3.25 GB used, 0.46 GB of it the empty file system | 2.04 GB used |
 | Tap, median | 1.9 s | 1.8 s | 2.1 s | 1.8 s |
 | Speed bench: install / total | 207 / 230 s | 80 / 105 s | 230 / 287 s | 124 / 143 s |
 | iowait, s per min: template / phone 2 / bench / rest | 222 / 269 / 229 / 13 | 149 / 181 / 163 / 30 | 156 / 197 / 321 / 27 | 202 / 244 / 194 / 19 |
 | Warm take / take from the stopped pool | 13.9 / 188 s | 5.6 / 127 s | 9.0 / 209 s | 4.7 / 150 s ¹ |
 | iowait, s per min: warm take / take from stopped | 113 / 198 | 159 / 129 | 117 / 255 | 90 / 148 ¹ |
-| Settings launch, check after the hold | not run | 2 of 2 ok | not run | 1 of 2 ok, the other on its retry ² |
+| Settings launch, check after the hold | 2 of 2 ok (older script; 1 screen read failed) | 2 of 2 ok | 1 of 2 ok (older script; 1 screen read failed) ² | 1 of 2 ok, the other on its retry ² |
 | MemTotal | 13.6 to 25.2 GB | 25.2 GB | 15.5 to 25.2 GB | 25.2 GB |
 | MemAvailable (5 s samples) | 5.9 to 23.1 GB | 15.5 to 22.7 GB | 5.7 to 23.1 GB | 15.3 to 23.0 GB |
 
 ¹ After 20:35:07 the btrfs run had autodefrag on by mistake (a parsing bug turned it on; fixed since): the warm
-take, the take from the stopped pool and the dedup pass below ran with it.
-² Launches that got no answer in 50 s (XFS twice, right after a dedup pass with the phones running; btrfs once, at
-load1 10 to 16) all came 25 to 43 minutes after the home screen, with the assets complete. The ext4 redo's phones
-passed at the same age at load1 1 to 12. Their logs do not name a cause:
-[#74](https://github.com/RealDoc06/simyard/issues/74).
+take, the dedup pass below (and its volume reading), and the take from the stopped pool ran with it.
+² Post-hold failures under load, on XFS right after live dedup (phone 1 screen read "snapshot failed", launch ok;
+phone 2 Settings launch failed), and on btrfs with no dedup (phone 1 Settings launch got no answer in 50 s at load1
+10 to 16, passed on retry), all came 24 to 43 minutes after the home screen, with the assets complete (on flagged
+ext4, phone 1's screen read also failed while both launches passed). The ext4 redo's phones passed at the same age
+at load1 1 to 12. Their logs do not name a cause: [#74](https://github.com/RealDoc06/simyard/issues/74).
 
-iowait over the whole run, btrfs against XFS: 7,553 against 7,890 s with the dedup and autodefrag phases left out,
-8,415 against 8,411 s counting every phase. The reviewer's "4% less over the whole run" uses the first pair.
+iowait over the whole run, btrfs against XFS: 7,553 against 7,890 s over the six phases both runs share (leaving out
+dedup, autodefrag, and btrfs's launch checks), 8,415 against 8,411 s counting every phase. The reviewer's "4% less
+over the whole run" uses the first pair.
 
-The two phones' assets are the same bytes: 992.9 of 995.2 MB (99.8%) are files with the same path and SHA-256 in
-both (490 large files hold 984.8 MB; 290 small files, 2.3 MB, differ), on btrfs and on the ext4 redo alike. One
+The two phones' assets are 99.8% the same bytes (same path and SHA-256 in both) on both runs: 992.9 of 995.2 MB on
+the ext4 redo (490 large files hold 984.8 MB; 290 files, 287 small and 3 large, 2.3 MB, differ) and 997.2 of
+999.3 MB on btrfs (491 large files hold 989.0 MB; 280 files, 278 small and 2 large, 2.1 MB, differ). One
 duperemove pass (`-dr -b 4k`, phones stopped, with autodefrag on ¹) saved 110 MB of btrfs volume and left those
 identical files unshared (why is not established), so sharing them is planned through cloning them (reflink
 seeding, idea 3), not through dedup afterwards.
 
 How the runs differ:
 
-- XFS and the flagged ext4 run used an older script: no launch check, no overlap count; XFS also ran duperemove
+- XFS and the flagged ext4 run used an older script: only a one-shot screen-and-launch check (no retry, no calm
+  step, no second check, no full command logs) and no overlap count; XFS also ran duperemove
   while both phones ran. The btrfs run and the ext4 redo used the same later script: a launch check, a calm step
   and a second check after the hold, the overlap count after the bench, dedup only with the phones stopped and
   only on btrfs.
 - ext4 has no reflinks, so x86Sim made full copies, and its volume is the host's root: its disk row is `du` of the
   phones' folders, which counts each copy.
-- Load was not the same: the speed bench ran at load1 about 11 to 13 on the ext4 redo, 12 to 14 on btrfs, 8 to 15
+- Load was not the same: the speed bench ran at load1 about 11 to 14 on the ext4 redo, 12 to 14 on btrfs, 8 to 15
   on the flagged ext4 run, 17 to 30 on XFS.
 
 Decision (Neon, reviewer), with its reasons:
