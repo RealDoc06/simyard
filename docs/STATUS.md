@@ -248,10 +248,17 @@ One switch only you can flip, and two things to know:
     1.8 s; but 3.88 GB for two phones (XFS 3.25, btrfs 2.04), every clone a full copy. So against today's
     default btrfs saves 1.84 GB and costs 30% on a template's first boot and 55% on an install, on single
     runs; and the noise between runs is large (the first ext4 run, with moving memory, had 1060 s and
-    206 s for the same two steps). Asked Neon whether its choice stands against ext4 and whether repeats
-    are needed first. The launch check passed on both ext4 phones, at the same phone age as the failures
-    but at lower load on one of them; the logs cannot name a cause. PR #70's lab check is running; then
-    the builds and the fidelity check for PRs #72 and #73.
+    206 s for the same two steps). The launch check passed on both ext4 phones, at the same phone age as
+    the failures but at lower load on one of them; the logs cannot name a cause: issue #74.
+  - **Neon's ruling after ext4 (2026-12-12): the default stays the host's own file system, no sudo.** A
+    btrfs volume becomes the recommended opt-in for ext4 hosts (one sudo setup), together with idea 3; XFS
+    is dropped from the plan. Neon reads 10 to 20% of the first-boot penalty as real on a rotating disk
+    (a volume in a file writes twice; XFS showed it too) and the install gap as mostly noise. One short
+    repeat settles it after the current queue: ext4 against a tuned btrfs volume, two runs each,
+    alternating, clone + boot + three installs + taps, about 70 minutes; btrfs stays the opt-in if boot
+    and install are within 15% of ext4. The lab's rotating disk is not representative of devbox's SSD for
+    timing; a short check on devbox itself would need Doc's word (one sudo mount of a throwaway volume).
+    PR #70's lab check is running; then the builds and the fidelity check for PRs #72 and #73.
   - **Two new orders from Neon (2026-12-12).** Speed agent: the namespace holder is made with slave mount
     propagation and checked against the host's view, never replaced while a phone runs in it, stale ones
     cleaned up (`scripts/userns/bin/darling`, `scripts/runtime.sh`). Patch agent: patch 0036, a boot fails in
