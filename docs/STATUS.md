@@ -153,7 +153,18 @@ One switch only you can flip, and two things to know:
     stopped first; the product fix is asked of Neon as its own order. For the upstream list (waits for Doc):
     x86Sim waits the whole first-boot limit after `launchd_sim` died; `darling-userns` makes its holder with
     private propagation.
-  - **PR #69 open** (patch agent, 0070): translated code on the lab home 4.38 to 1.96 GB. With Neon for review.
+  - **PR #69** (patch agent, 0070): translated code on the lab home 4.38 to 1.96 GB. **Neon, 2026-12-12:
+    changes needed, and it reverses its own order.** Deleting the chunk files saves only 0.70 GB and makes every
+    later assembly rebuild about 890 chunks (a translated install 500 s, the plain one after it 284 s; normal
+    boots are not affected), and it found three real faults in those paths. Folding the training files and
+    removing the builders' test prefix alone saves 1.75 GB at no later cost. So 0070 keeps only those two, with
+    one fix to the fold (an unreadable archive must not be overwritten). Chunk pruning may return as an opt-in.
+  - **Two new orders from Neon (2026-12-12).** Speed agent: the namespace holder is made with slave mount
+    propagation and checked against the host's view, never replaced while a phone runs in it, stale ones
+    cleaned up (`scripts/userns/bin/darling`, `scripts/runtime.sh`). Patch agent: patch 0036, a boot fails in
+    seconds when `launchd_sim` dies instead of waiting 1200 s.
+  - Lab queue: XFS run, the patch agent's chain for 0071 and 0072 (about 5 h), btrfs, the ext4 redo, then
+    the checks of the two new orders. The final five-phone table needs the lab at 24 GB (see the top).
   - **PR #68 merged 2026-12-11** (the two notes; approved by Neon). Neon also ruled that the round 2 file-system
     run starts now on `main`, the same commit for ext4, XFS and btrfs; only the absolute totals are measured
     again on the winning file system after patches 0070 to 0072 merge.
