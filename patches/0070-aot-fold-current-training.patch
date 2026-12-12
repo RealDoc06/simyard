@@ -1,0 +1,290 @@
+Subject: [PATCH] aot: fold the current key's training into the archives
+
+Once the image of the current placement table exists, two things in the
+cache dir are not read again: the current key's training .bin files
+(written by training boots before the image; no process on the image reads
+or writes one, libarm64jit Speed 9) and the builders' test prefix. On the
+lab (iOS 27.3 beta 2) that is 1.9 GB of .bin and 30 MB of prefix.
+
+A thorough cleanup (appcache::collect_with: each finished build and each
+boot's `aot maintain`) now:
+- folds the current key's .bin files older than 15 min into the
+  per-program archives, as it does an old key's, and deletes them. Only a
+  file whose blocks the archive keeps whole, into an archive that keeps its
+  own whole, and none while a training cutoff (Config::train_until) is set:
+  the hot set, so the plan, stays exactly the same (the unit test checks
+  it). launchd_sim's stays (it never runs on the image and loads its .bin),
+  and .live files are never touched;
+- removes the test prefix, only while no build holds its lock and no
+  darlingserver of it runs. It is renamed first, so a removal cut off at
+  any point leaves nothing partial under the name builds use.
+
+The fold itself is made safer for every key: each file is read once (the
+blocks checked are the blocks folded), an archive that exists and cannot
+be read is not written over (its group waits), nothing is written when no
+file of a group could be read, and only the files read go.
+
+Chunk files are not touched: a build that assembles reads them all.
+
+Each step removes one file or renames one folder, under the cache dir's
+lock; a cleanup killed at any point leaves a cache that boots, and the next
+cleanup finishes the job (a file both folded and not yet deleted is
+deduplicated by the archive).
+---
+ tools/launcher/core/src/aot.rs      |  21 ++++
+ tools/launcher/core/src/appcache.rs | 176 ++++++++++++++++++++++------
+ 2 files changed, 161 insertions(+), 36 deletions(-)
+
+diff --git a/tools/launcher/core/src/aot.rs b/tools/launcher/core/src/aot.rs
+index 40c5764..f4d5a36 100644
+--- a/tools/launcher/core/src/aot.rs
++++ b/tools/launcher/core/src/aot.rs
+@@ -1308,6 +1308,27 @@ pub fn drop_other_images(p: &Paths, keep: &str) {
+ 
+ const POOL_FULL: &str = "the constant pool is nearly full";
+ 
++/// simyard 0070: removes the builders' test prefix (cache/a64testprefix, 30 MB) between builds, from a thorough
++/// cleanup (appcache::collect_with); the next build's first builder sets it up again. Only while no build holds it
++/// (its lock, taken without waiting) and no darlingserver of it runs. It is renamed first, so a removal cut off at any
++/// point leaves no partial prefix under the name builds use; such a leftover goes next time. Its overlay work folder
++/// (`<prefix>.workdir`, a few KB) stays: overlayfs leaves its `work` folder mode 000 (root-owned with a setuid
++/// Darling), and the next prefix uses it again. Returns whether a prefix was removed.
++pub fn drop_test_prefix(cfg: &Config) -> Result<bool> {
++    let Some(_lock) = Lock::try_acquire(&prefix_lock_path(cfg))? else { return Ok(false) };
++    let prefix = &cfg.test_prefix;
++    let gone = PathBuf::from(format!("{}.gone", prefix.display()));
++    if gone.exists() {
++        std::fs::remove_dir_all(&gone).with_context(|| format!("removing {}", gone.display()))?;
++    }
++    if !prefix.exists() || !prefix_servers(prefix).is_empty() {
++        return Ok(false);
++    }
++    std::fs::rename(prefix, &gone).with_context(|| format!("renaming {}", prefix.display()))?;
++    std::fs::remove_dir_all(&gone).with_context(|| format!("removing {}", gone.display()))?;
++    Ok(true)
++}
++
+ fn build_once(p: &Paths, cfg: &Config, opts: &BuildOpts, on_progress: &mut dyn FnMut(&Progress)) -> Result<Progress> {
+     let t0 = Instant::now();
+     let mut prog = Progress { state: "planning".into(), pid: std::process::id(), workers: opts.workers, ..Default::default() };
+diff --git a/tools/launcher/core/src/appcache.rs b/tools/launcher/core/src/appcache.rs
+index b79becb..c7f4d80 100644
+--- a/tools/launcher/core/src/appcache.rs
++++ b/tools/launcher/core/src/appcache.rs
+@@ -283,13 +283,18 @@ pub fn collect(p: &Paths, cfg: &Config, thorough: bool) -> Result<Collected> {
+ /// `now`: programs (executable names) whose old-key per-process files go right away, without the grace period: an
+ /// app that was just installed again (its previous build's .bin / .live describe code at its old slot)
+ pub fn collect_with(p: &Paths, cfg: &Config, thorough: bool, now: &HashSet<String>) -> Result<Collected> {
++    let uuid = crate::dyldcache::Cache::open(&cfg.runtime_root).context("opening the dyld cache")?.uuid_hex();
++    collect_for(p, cfg, &uuid, thorough, now)
++}
++
++/// `collect_with` for the dyld cache `uuid` (32 hex digits)
++fn collect_for(p: &Paths, cfg: &Config, uuid: &str, thorough: bool, now: &HashSet<String>) -> Result<Collected> {
+     let mut c = Collected::default();
+     let size0 = dir_size(&p.jc);
+     let table = p.jc.join("placement.txt");
+-    let uuid = crate::dyldcache::Cache::open(&cfg.runtime_root).context("opening the dyld cache")?.uuid_hex();
+     let build = key::build_id(&table);
+     let cur_key = format!("{build:016x}");
+-    let cur_image = key::image_name(&uuid, build);
++    let cur_image = key::image_name(uuid, build);
+     let placements = discover::read_placement(&table);
+     let placed: HashSet<&str> = placements.iter().map(|pl| pl.key.as_str()).collect();
+ 
+@@ -340,8 +345,22 @@ pub fn collect_with(p: &Paths, cfg: &Config, thorough: bool, now: &HashSet<Strin
+         aot::drop_other_images(p, &cur_image);
+         c.freed = before + sizes;
+     }
++    // simyard 0070: the builders' test prefix, between builds (the next build's first builder sets it up again)
++    let image_now = p.jc.join(&cur_image).exists();
++    if thorough && !p.is_staged() {
++        match aot::drop_test_prefix(cfg) {
++            Ok(true) => c.dirs.push("the builders' test prefix".into()),
++            Ok(false) => {}
++            Err(e) => eprintln!("x86sim-aot: the builders' test prefix: {e:#}"),
++        }
++    }
+     // the cache dir's own files
+-    let mut fold: BTreeMap<(String, String), Vec<PathBuf>> = BTreeMap::new(); // (exe, ext) -> old keys' files
++    // (exe, ext) -> the files to fold: old keys' files, and the current key's with their blocks already read
++    let mut fold: BTreeMap<(String, String), Vec<(PathBuf, Option<Vec<u64>>)>> = BTreeMap::new();
++    // simyard 0070: the current key's training .bin files (written by training boots, before there was an image): no
++    // process on the image reads or writes one (libarm64jit Speed 9), so with the image there they are training only,
++    // and go into the archives like an old key's. Not launchd_sim's: it never runs on the image and loads its .bin.
++    let mut cur_bins: Vec<(String, PathBuf)> = vec![];
+     let mut keys_left: HashSet<String> = HashSet::new();
+     let mut stubs: Vec<(PathBuf, String, std::fs::Metadata)> = vec![];
+     for e in std::fs::read_dir(&p.jc)?.flatten() {
+@@ -368,6 +387,11 @@ pub fn collect_with(p: &Paths, cfg: &Config, thorough: bool, now: &HashSet<Strin
+             }
+             continue;
+         }
++        // (not under a training cutoff, hot.rs `until`: an archive made newer by a fold could fall out of the hot set)
++        if k == cur_key && thorough && image_now && cfg.train_until.is_none() && rest.ends_with(".bin") && rest != "launchd_sim.bin" && older(&m, GRACE) {
++            cur_bins.push((rest[..rest.len() - 4].to_string(), e.path()));
++            continue;
++        }
+         if k == cur_key || k == ARCHIVE {
+             continue;
+         }
+@@ -382,41 +406,63 @@ pub fn collect_with(p: &Paths, cfg: &Config, thorough: bool, now: &HashSet<Strin
+             keys_left.insert(k.to_string());
+             continue;
+         }
+-        fold.entry((exe, ext.to_string())).or_default().push(e.path());
+-    }
+-    if !fold.is_empty() {
+-        // the placed system files' slots by start, each with the furthest end up to it: a pc is in one of them when the
+-        // furthest end of those starting at or below it lies above it
+-        let mut sys: Vec<(u64, u64)> = placements.iter().filter(|pl| !pl.key.starts_with("Containers/")).map(|pl| (pl.addr, pl.addr + pl.slot)).collect();
+-        sys.sort_unstable();
+-        let mut end = 0;
+-        for r in &mut sys {
+-            end = end.max(r.1);
+-            r.1 = end;
++        fold.entry((exe, ext.to_string())).or_default().push((e.path(), None));
++    }
++    // the placed system files' slots by start, each with the furthest end up to it: a pc is in one of them when the
++    // furthest end of those starting at or below it lies above it
++    let mut sys: Vec<(u64, u64)> = placements.iter().filter(|pl| !pl.key.starts_with("Containers/")).map(|pl| (pl.addr, pl.addr + pl.slot)).collect();
++    sys.sort_unstable();
++    let mut end = 0;
++    for r in &mut sys {
++        end = end.max(r.1);
++        r.1 = end;
++    }
++    let keep = |d: u64| {
++        let pc = d & PC_MASK;
++        let i = sys.partition_point(|r| r.0 <= pc);
++        !(WINDOW_LO..STUB_BASE).contains(&pc) || (i > 0 && pc < sys[i - 1].1)
++    };
++    // (only a file the archive keeps whole, into an archive it keeps whole: the archive is written again through
++    // `keep`, and the hot set stays exactly what it was, so no plan changes. Each file is read once: its blocks go on
++    // to the fold.)
++    let whole = |f: &Path| crate::hot::read_descs(f).filter(|v| v.iter().all(|&d| keep(d)));
++    for (exe, f) in cur_bins {
++        let arch = p.jc.join(format!("{uuid}-{ARCHIVE}.{exe}.bin"));
++        if let Some(v) = whole(&f).filter(|_| !arch.exists() || whole(&arch).is_some()) {
++            fold.entry((exe, "bin".into())).or_default().push((f, Some(v)));
+         }
+-        let keep = |d: u64| {
+-            let pc = d & PC_MASK;
+-            let i = sys.partition_point(|r| r.0 <= pc);
+-            !(WINDOW_LO..STUB_BASE).contains(&pc) || (i > 0 && pc < sys[i - 1].1)
+-        };
+-        for ((exe, ext), files) in &fold {
+-            let arch = p.jc.join(format!("{uuid}-{ARCHIVE}.{exe}.{ext}"));
+-            let mut descs: Vec<u64> = crate::hot::read_descs(&arch).unwrap_or_default();
+-            let mut newest = std::fs::metadata(&arch).and_then(|m| m.modified()).ok();
+-            for f in files {
+-                let Some(v) = crate::hot::read_descs(f) else { continue };
+-                descs.extend(v);
+-                let t = std::fs::metadata(f).and_then(|m| m.modified()).ok();
+-                newest = newest.max(t);
+-            }
+-            descs.retain(|&d| keep(d));
+-            descs.sort_unstable();
+-            descs.dedup();
+-            write_archive(&arch, &uuid, &descs, newest)?;
+-            for f in files {
+-                rm(f, &mut c);
+-                c.folded += 1;
++    }
++    for ((exe, ext), files) in fold {
++        let arch = p.jc.join(format!("{uuid}-{ARCHIVE}.{exe}.{ext}"));
++        // an archive that is there and cannot be read is not written over: its group waits for the next cleanup
++        let mut descs = match crate::hot::read_descs(&arch) {
++            Some(v) => v,
++            None if arch.exists() => {
++                eprintln!("x86sim-aot: {} could not be read: its training files stay", arch.display());
++                continue;
+             }
++            None => vec![],
++        };
++        let mut newest = std::fs::metadata(&arch).and_then(|m| m.modified()).ok();
++        // (only the files read whole go: one that could not be read stays for the next cleanup)
++        let mut read = vec![];
++        for (f, pre) in files {
++            let Some(v) = pre.or_else(|| crate::hot::read_descs(&f)) else { continue };
++            descs.extend(v);
++            let t = std::fs::metadata(&f).and_then(|m| m.modified()).ok();
++            newest = newest.max(t);
++            read.push(f);
++        }
++        if read.is_empty() {
++            continue;
++        }
++        descs.retain(|&d| keep(d));
++        descs.sort_unstable();
++        descs.dedup();
++        write_archive(&arch, uuid, &descs, newest)?;
++        for f in read {
++            rm(&f, &mut c);
++            c.folded += 1;
+         }
+     }
+     for (path, k, m) in stubs {
+@@ -516,4 +562,62 @@ mod tests {
+         assert_eq!(crate::hot::read_descs(&f), Some(vec![1, 5, 9]));
+         let _ = std::fs::remove_dir_all(&d);
+     }
++
++    /// 0070: with the current image there, a thorough cleanup folds the current key's training .bin files into the
++    /// archives (not launchd_sim's, not one too young or one the archive would not keep whole, never a .live, and not
++    /// into an archive it cannot read) and removes the builders' test prefix; the chunks and their files stay
++    #[test]
++    fn a_thorough_cleanup_folds_the_current_training() {
++        use crate::aot::{ChunkRec, Image, Manifest};
++        use crate::discover::Kind;
++        let d = std::env::temp_dir().join(format!("x86sim-fold-{}", std::process::id()));
++        let _ = std::fs::remove_dir_all(&d);
++        let jc = d.join("jc-T1");
++        let p = Paths::new(&jc);
++        std::fs::create_dir_all(p.chunks()).unwrap();
++        std::fs::write(p.placement(), "").unwrap();
++        let uuid = "c54ad6fa9ff23edb9c8a53a82682d342";
++        let build = key::build_id(&p.placement());
++        let (cur, image) = (format!("{uuid}-{build:016x}"), key::image_name(uuid, build));
++        std::fs::write(jc.join(&image), b"image").unwrap();
++        let mut man = Manifest { image: Some(Image { file: image.clone(), built_at: 200, ..Default::default() }), ..Default::default() };
++        std::fs::write(p.chunks().join("a.aotc"), b"chunk").unwrap();
++        man.chunks.insert("lib/A".into(), ChunkRec { name: "lib/A".into(), kind: Some(Kind::Cache), file: Some("a.aotc".into()), state: "built".into(), built_at: 100, ..Default::default() });
++        crate::aot::write_json(&p.manifest(), &man).unwrap();
++        let old = Some(SystemTime::now() - Duration::from_secs(3600));
++        let in_window = WINDOW_LO + 0x1000;
++        for (exe, descs, mtime) in [("SpringBoard.bin", vec![0x1000, 0x2000], old), ("launchd_sim.bin", vec![0x3000], old), ("SpringBoard.live", vec![0x4000], old), ("newd.bin", vec![0x5000], None), ("appd.bin", vec![in_window], old), ("brokend.bin", vec![0x7000], old)] {
++            write_archive(&jc.join(format!("{cur}.{exe}")), uuid, &descs, mtime).unwrap();
++        }
++        // (an older key's training of the same program, already in its archive; and an archive that cannot be read)
++        write_archive(&jc.join(format!("{uuid}-{ARCHIVE}.SpringBoard.bin")), uuid, &[0x2000, 0x6000], old).unwrap();
++        let broken = jc.join(format!("{uuid}-{ARCHIVE}.brokend.bin"));
++        std::fs::write(&broken, b"not an archive").unwrap();
++        // (an older key's file of that program: the fold of its group must not write over that archive either)
++        let old_key = jc.join(format!("{uuid}-00000000000000aa.brokend.bin"));
++        write_archive(&old_key, uuid, &[0x8000], old).unwrap();
++        let prefix = d.join("a64testprefix");
++        std::fs::create_dir_all(prefix.join("usr")).unwrap();
++        let cfg = Config { test_prefix: prefix.clone(), ..Default::default() };
++        // the training hot set (each block's rank: how many programs ran it, whether one translated it live)
++        let hot = |cache: &str| crate::hot::load(std::slice::from_ref(&jc), uuid, &d.join(cache), None, None).unwrap().blocks;
++        let hot_before = hot("hot-before.bin");
++        let c = collect_for(&p, &cfg, uuid, true, &HashSet::new()).unwrap();
++        let hot_after = hot("hot-after.bin");
++        let has = |n: &str| jc.join(n).exists();
++        let chunk_kept = p.chunks().join("a.aotc").exists();
++        let archive = crate::hot::read_descs(&jc.join(format!("{uuid}-{ARCHIVE}.SpringBoard.bin")));
++        let left = [has(&format!("{cur}.SpringBoard.bin")), has(&format!("{cur}.launchd_sim.bin")), has(&format!("{cur}.SpringBoard.live")), has(&format!("{cur}.newd.bin")), has(&format!("{cur}.appd.bin")), has(&format!("{cur}.brokend.bin"))];
++        let broken_kept = std::fs::read(&broken).ok();
++        let old_key_kept = old_key.exists();
++        let prefix_gone = !prefix.exists();
++        let _ = std::fs::remove_dir_all(&d);
++        assert!(chunk_kept, "the chunks' files stay");
++        assert_eq!(archive, Some(vec![0x1000, 0x2000, 0x6000]));
++        assert_eq!(left, [false, true, true, true, true, true]);
++        assert_eq!(broken_kept.as_deref(), Some(b"not an archive".as_slice()), "an archive that cannot be read is not written over");
++        assert!(old_key_kept, "and the files of its group stay");
++        assert_eq!(hot_before, hot_after, "the fold leaves the hot set as it was");
++        assert!(prefix_gone && c.dirs.iter().any(|n| n.contains("test prefix")), "{c}");
++    }
+ }
