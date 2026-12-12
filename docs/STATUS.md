@@ -277,7 +277,9 @@ One switch only you can flip, and two things to know:
     cache dropped before each cycle (otherwise ext4 reads the template from memory and btrfs from disk),
     five script fixes first (a true median, stop on a failed boot or bench, first install judged apart from
     repeat installs, no verdict on an incomplete or memory-flagged run). Lab order: build A, fidelity prep,
-    build B, fidelity check, the repeat, then 0036's test.
+    build B, fidelity check, the repeat, then 0036's test. **Neon's re-check, 2026-12-13: PR #75 approved and
+    merged (squash 6edc8ec); the repeat script approved to run** (lab `~/wt/r1-tools/repeat/repeat.sh`, sha256
+    053ee60e). Its new median and verdict logic were tested on made-up data only; it has not run on phones.
   - **Two new orders from Neon (2026-12-12).** Speed agent: the namespace holder is made with slave mount
     propagation and checked against the host's view, never replaced while a phone runs in it, stale ones
     cleaned up (`scripts/userns/bin/darling`, `scripts/runtime.sh`). Patch agent: patch 0036, a boot fails in
