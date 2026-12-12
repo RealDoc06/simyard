@@ -32,8 +32,8 @@ cleanup finishes the job (a file both folded and not yet deleted is
 deduplicated by the archive).
 ---
  tools/launcher/core/src/aot.rs      |  21 ++++
- tools/launcher/core/src/appcache.rs | 176 ++++++++++++++++++++++------
- 2 files changed, 161 insertions(+), 36 deletions(-)
+ tools/launcher/core/src/appcache.rs | 180 ++++++++++++++++++++++------
+ 2 files changed, 165 insertions(+), 36 deletions(-)
 
 diff --git a/tools/launcher/core/src/aot.rs b/tools/launcher/core/src/aot.rs
 index 40c5764..f4d5a36 100644
@@ -68,7 +68,7 @@ index 40c5764..f4d5a36 100644
      let t0 = Instant::now();
      let mut prog = Progress { state: "planning".into(), pid: std::process::id(), workers: opts.workers, ..Default::default() };
 diff --git a/tools/launcher/core/src/appcache.rs b/tools/launcher/core/src/appcache.rs
-index b79becb..c7f4d80 100644
+index b79becb..a92b373 100644
 --- a/tools/launcher/core/src/appcache.rs
 +++ b/tools/launcher/core/src/appcache.rs
 @@ -283,13 +283,18 @@ pub fn collect(p: &Paths, cfg: &Config, thorough: bool) -> Result<Collected> {
@@ -92,13 +92,14 @@ index b79becb..c7f4d80 100644
      let placements = discover::read_placement(&table);
      let placed: HashSet<&str> = placements.iter().map(|pl| pl.key.as_str()).collect();
  
-@@ -340,8 +345,22 @@ pub fn collect_with(p: &Paths, cfg: &Config, thorough: bool, now: &HashSet<Strin
+@@ -340,8 +345,23 @@ pub fn collect_with(p: &Paths, cfg: &Config, thorough: bool, now: &HashSet<Strin
          aot::drop_other_images(p, &cur_image);
          c.freed = before + sizes;
      }
-+    // simyard 0070: the builders' test prefix, between builds (the next build's first builder sets it up again)
++    // simyard 0070: the builders' test prefix, between builds, once the image is there (the next build's first builder
++    // sets it up again)
 +    let image_now = p.jc.join(&cur_image).exists();
-+    if thorough && !p.is_staged() {
++    if thorough && image_now && !p.is_staged() {
 +        match aot::drop_test_prefix(cfg) {
 +            Ok(true) => c.dirs.push("the builders' test prefix".into()),
 +            Ok(false) => {}
@@ -116,7 +117,7 @@ index b79becb..c7f4d80 100644
      let mut keys_left: HashSet<String> = HashSet::new();
      let mut stubs: Vec<(PathBuf, String, std::fs::Metadata)> = vec![];
      for e in std::fs::read_dir(&p.jc)?.flatten() {
-@@ -368,6 +387,11 @@ pub fn collect_with(p: &Paths, cfg: &Config, thorough: bool, now: &HashSet<Strin
+@@ -368,6 +388,11 @@ pub fn collect_with(p: &Paths, cfg: &Config, thorough: bool, now: &HashSet<Strin
              }
              continue;
          }
@@ -128,7 +129,7 @@ index b79becb..c7f4d80 100644
          if k == cur_key || k == ARCHIVE {
              continue;
          }
-@@ -382,41 +406,63 @@ pub fn collect_with(p: &Paths, cfg: &Config, thorough: bool, now: &HashSet<Strin
+@@ -382,41 +407,66 @@ pub fn collect_with(p: &Paths, cfg: &Config, thorough: bool, now: &HashSet<Strin
              keys_left.insert(k.to_string());
              continue;
          }
@@ -165,8 +166,11 @@ index b79becb..c7f4d80 100644
 +    let whole = |f: &Path| crate::hot::read_descs(f).filter(|v| v.iter().all(|&d| keep(d)));
 +    for (exe, f) in cur_bins {
 +        let arch = p.jc.join(format!("{uuid}-{ARCHIVE}.{exe}.bin"));
-+        if let Some(v) = whole(&f).filter(|_| !arch.exists() || whole(&arch).is_some()) {
-+            fold.entry((exe, "bin".into())).or_default().push((f, Some(v)));
++        let Some(v) = whole(&f) else { continue };
++        match arch.exists().then(|| crate::hot::read_descs(&arch)) {
++            Some(None) => eprintln!("x86sim-aot: {} could not be read: its training files stay", arch.display()),
++            Some(Some(a)) if !a.iter().all(|&d| keep(d)) => {}
++            _ => fold.entry((exe, "bin".into())).or_default().push((f, Some(v))),
          }
 -        let keep = |d: u64| {
 -            let pc = d & PC_MASK;
@@ -225,7 +229,7 @@ index b79becb..c7f4d80 100644
          }
      }
      for (path, k, m) in stubs {
-@@ -516,4 +562,62 @@ mod tests {
+@@ -516,4 +566,62 @@ mod tests {
          assert_eq!(crate::hot::read_descs(&f), Some(vec![1, 5, 9]));
          let _ = std::fs::remove_dir_all(&d);
      }
