@@ -7,7 +7,8 @@ and `free` on nodo-3; nothing changed). Effect: three phones held for 75 minutes
 five-phone measurement Doc asked for cannot run at 12 GB. This also explains the earlier unexplained dip of
 the lab's free memory. **Question for Doc:** may I set `balloon: 0` on VM 122 so it keeps its 24 GB? That
 takes about 12 GB from what nodo-3 has left for your other guests (about 24 GB available now). Until then
-measurements run with two phones and record the lab's memory in every window.
+measurements run with two phones and record the lab's memory in every window. It moved again on 2026-12-12
+at about 23:30 lab time, after seven flat hours: 24,036 to 22,336 MB during a build.
 
 **devbox disk under the floor: 4.2 GB free at 21:50 on 2026-12-12 (floor: 8 GB), still falling**
 (23 to 24 GB yesterday, 9.0 this morning, 7.4 at 17:10, 6.5 at 18:40). The folder that grows is
@@ -206,6 +207,11 @@ One switch only you can flip, and two things to know:
     cut off twice (taking a phone there takes 11 to 27 minutes at load 15 to 24). The PR for 0071 and 0072
     is now two drafts: PR #73 (0071, live log trim) and PR #72 (0072, template trim). Neon ruled the two
     final takes need no rerun.
+  - **PR #73's lab build passed, 2026-12-12 23:37 lab time** (build A: main + 0071 only, lab home c): patch
+    check clean, build in 497 s, 0 clippy warnings in our file, 41 unit tests three times including the two
+    new ones. The lab's memory moved during it, which does not matter for a build. With Neon for the final
+    confirmation. The fidelity agent now boots the untrimmed template and two clones on this build; build B
+    (0071 + 0072) follows on my word.
   - **PR #72** (patch agent, draft: 0071 live log trim + 0072 template trim). **Neon, 2026-12-12: changes
     needed.** (1) The template trim's headline was wrong for our target: the 126 MB "saved" was almost all
     `uuidtext` (130 MB), which clones share for free on XFS or btrfs and each rebuild (116 MB) when it is deleted, so
