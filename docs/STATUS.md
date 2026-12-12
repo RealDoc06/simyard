@@ -183,7 +183,13 @@ One switch only you can flip, and two things to know:
     failed ("Counter not installed", cause unknown) and one did not run**, so the PR for 0071 and 0072 does
     not open until the cause is known. The three-phone part of the cache probe did not finish (the third
     phone needed 16 minutes to boot with two up, longer than the take waits). The lab's memory moved again
-    (down to 15.5 GB). The extra window for PR #69 is running.
+    (down to 15.5 GB).
+  - **PR #69 extra window done 2026-12-12 16:58, every step passed** (head d7768c9, lab at a steady 24 GB):
+    build, patch check, clippy with no warning in our files, 41 unit tests 3 times; the damaged cache rebuilt
+    in 105 s; three installs reassembled the image without rebuilding system chunks (85, 143, 139 s); the
+    cleanup after them changed nothing. Sent to Neon for confirmation against its six conditions; merge
+    only on its approval. Lab queue now: the patch agent's dirty proofs with install output kept (45 min),
+    then btrfs, the ext4 redo, PR #70's lab check, 0036's test.
   - **Two new orders from Neon (2026-12-12).** Speed agent: the namespace holder is made with slave mount
     propagation and checked against the host's view, never replaced while a phone runs in it, stale ones
     cleaned up (`scripts/userns/bin/darling`, `scripts/runtime.sh`). Patch agent: patch 0036, a boot fails in
