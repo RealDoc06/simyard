@@ -143,6 +143,17 @@ One switch only you can flip, and two things to know:
     cases in `scripts/apply-patches.sh` (missing AppImage, a killed run, a home path with a trailing slash, a
     half-unpacked payload); each is fixed and shown by a case that damages files on the old code and not on the
     new. Two of the faults were already on main. Two minor notes from Neon go into a follow-up PR.
+  - **Found 2026-12-12: phones do not see a volume mounted after their namespace holder started.** Every first
+    boot on a freshly mounted XFS or btrfs volume failed on the lab (5 attempts). Cause, shown by a trace: Darling
+    runs in a long-lived holder namespace made with private mounts, and simyard's `scripts/userns/bin/darling`
+    reuses a holder that was started before the volume was mounted. Inside it the phone's folder is the empty
+    one underneath, so `launchd_sim` finds no `launchd_bootstrap.plist` and dies, and x86Sim waits its full 1200 s
+    before failing. Not XFS, not btrfs: ext4 works because nothing is mounted, and the patch agent's XFS home
+    works because it was mounted before its holders existed. The measurement goes on with the stale holder
+    stopped first; the product fix is asked of Neon as its own order. For the upstream list (waits for Doc):
+    x86Sim waits the whole first-boot limit after `launchd_sim` died; `darling-userns` makes its holder with
+    private propagation.
+  - **PR #69 open** (patch agent, 0070): translated code on the lab home 4.38 to 1.96 GB. With Neon for review.
   - **PR #68 merged 2026-12-11** (the two notes; approved by Neon). Neon also ruled that the round 2 file-system
     run starts now on `main`, the same commit for ext4, XFS and btrfs; only the absolute totals are measured
     again on the winning file system after patches 0070 to 0072 merge.
@@ -1037,4 +1048,6 @@ Doc's instruction on 2026-12-04: finish everything still open.
   `loop,noatime`; btrfs `loop,compress=zstd:3,noatime`), since discard would punch holes in the image.
   Correction before it ran: the package is `btrfs-compsize` in Debian 13, so the command is `apt-get install
   -y btrfs-progs duperemove btrfs-compsize` (the first attempt found no `compsize` and installed nothing).
+  2026-12-12, logged before use: the btrfs mount becomes `mount -o loop,compress=zstd:3,noatime,nodiscard`,
+  because the kernel turns `discard=async` on by itself for btrfs on a loop device and Neon ruled no discard.
   Nothing on devbox.
