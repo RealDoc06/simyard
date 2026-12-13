@@ -656,8 +656,8 @@ One switch only you can flip, and two things to know:
     rests on a wrong premise); rewriting Apple's app database and widget files is off the table for
     fidelity unless the experiment and a trace prove it. New rule for our lab scripts: end with a clean
     release and a non-forced pool down, never a forced one. The frozen SquashFS scripts are not affected.
-    Side finding (minor, not acted on): since patch 0036 x86Sim stops a phone that misses Home within
-    900 s, so the "still booting, keep waiting" fallback in `src/pool.ts` can no longer trigger.
+    Side finding (minor, not acted on): x86Sim's `pool up` (as in our patched tree) stops a phone that
+    misses Home within 900 s, so the "still booting, keep waiting" fallback in `src/pool.ts` can no longer trigger.
     Speed agent writes the scripts.
     Lab: holds for everything that measures. Only the SquashFS comparison is left there, and it waits for
     the balloon answer. Patch and fidelity agents hold; the speed agent writes the erased-first-boot note.
