@@ -502,6 +502,12 @@ One switch only you can flip, and two things to know:
     again on 0038 (new `probe-v3.sh` with a settle wait, for Neon's approval), the mtlvk observation. The
     SquashFS experiment and all timing numbers wait for the balloon (see the top of this file).
 
+    SquashFS scripts (`scripts-r22c/`), Neon's review 1 (14:27 UTC, `bench/lab-r22/neon-review-r22c-1.md`):
+    everything from his work order clean and reproduced; changes required for the balloon-off run: MemTotal
+    must not move at all (stop on the first change), the gate rejects a dirty or leased first member, the dead
+    c80 branch goes. Patch agent, after the c82 revision and `probe-v3.sh`. Note for the balloon change: the
+    VM may need a full stop and start for it to take effect; the run checks this itself.
+
     mtlvk cross-phone stall: Neon wants one short read-only lab observation (4th in the lab order, before the
     final table, because uncached shader compiles on one shared queue would put 30 s stalls into multi-phone
     numbers). Speed agent writes the script and stubs on devbox for Neon's approval.
