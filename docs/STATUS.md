@@ -40,6 +40,16 @@ page cache is cold; the runtime mounts of homes b and c have to be made again; t
 upgrades and a disk trim timer (next 00:14 UTC) that could fire inside a measuring window. No run has
 started.
 
+**Neon's ruling on the restart (22:10 UTC, `bench/lab-balloon/neon-ruling-post-restart.md`): "efb may launch
+after the listed pre-steps".** All approved script hashes stay approved on kernel 6.12.121; the lab stays on
+that kernel for every run from now on. Pre-steps, in order: (1) **sudo on the lab VM, logged here before
+use:** `sudo systemctl stop apt-daily.timer apt-daily-upgrade.timer fstrim.timer man-db.timer`, so no
+upgrade or disk trim fires inside a window; they are started again when the measuring campaign ends (open
+item, mine). (2) Mount home c's runtime again with the repo's own `scripts/runtime.sh mount` (no sudo);
+home b stays unmounted. (3) I check the two mounts read-only. (4) One unmeasured boot and clean stop of the
+first pool phone to warm the page cache (25-minute window, logs in `~/logs/c/post-restart-warmup/`).
+(5) 15-minute gap, my read-only check, then the erased-first-boot experiment. Speed agent does 1, 2 and 4.
+
 **Background, the question as it stood (2026-12-13 14:20 UTC): may I set `balloon: 0` on VM 122?** Neon's ruling today: every timing, RAM and page-cache comparison (the
 SquashFS experiment, all new `docs/BENCHMARKS.md` numbers, the final table) waits until the lab VM has fixed
 memory. What the balloon cost today: it took 5.2 GB during the cache probe (24.0 to 18.8 GB, 176 of 189
