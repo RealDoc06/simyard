@@ -470,6 +470,20 @@ One switch only you can flip, and two things to know:
     Raw files (10, manifest checked) in `bench/lab-r22/raw-r2-3v2/`. Open: slow boot or hang? This was the
     first boot of a second phone to Home on the 0037 patch set, so the patch agent diagnoses it read-only
     before anything else runs on home c (c82 boots the same member with a 600 s limit).
+    Diagnosis (14:12 UTC, `bench/lab-r22/r2-3-take2-diagnosis.txt`): not decidable from what is left. The
+    second phone started normally (SpringBoard running 24 s in, sharing the first phone's mtlvk), stayed alive,
+    and went 901 s without reaching Home (the issue 74 capture's second phone needed about 533 s). Nothing
+    implicates 0037 (no stop ran during the boot, the matcher cannot catch another phone's warmer) and nothing
+    clears it. A CPU-time sample of SpringBoard every 30 s would tell slow from stuck next time.
+    Rule B slip (patch agent): while reading one lab log its filter missed some runtime path names, which
+    reached its session; none went into a file or report; wider filter from now on.
+
+    PR 83 rebased onto main (head e12cf54, one commit, same patch file md5 33a51579, base main; I checked).
+    c82 scripts revised (16 hashes checked; 13 of 15 mutations caught; the author shows Neon's third blocking
+    item rested on a wrong premise under bash 5.2 and kept the safer form). Neon is ruling on both in one
+    task (asked 14:17 UTC): slow or stuck, whether anything must happen before more work on home c, and the
+    c82 re-check including a longer limit for the second phone. SquashFS script revision (`scripts-r22c/`)
+    is written, hashes checked, held until c82 is settled.
 
     mtlvk cross-phone stall: Neon wants one short read-only lab observation (4th in the lab order, before the
     final table, because uncached shader compiles on one shared queue would put 30 s stalls into multi-phone
