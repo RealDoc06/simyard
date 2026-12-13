@@ -220,6 +220,17 @@ One switch only you can flip, and two things to know:
     it after that until the check ends (my ruling, with Neon to confirm). To add to the upstream list:
     `x86sim --phone X clone NEW` fails where `x86sim clone X NEW` works, and `x86sim wait --help` waits for
     a phone instead of printing help.
+  - **Build B installed 2026-12-13 01:16 lab time** (main + the template trim, 0072 at cbb302a): patch check
+    clean, build in 698 s, 0 clippy warnings in our file, 43 unit tests three times with the two new ones.
+    A test pool came up with copy-on-write clones and left no trash after the trim or after its deletion.
+    Not measured yet: megabytes the trim frees, the clone time, and proof that clones share `uuidtext`
+    (the tool printed those lines where the wrapper drops them; the lab has no `filefrag`). The fidelity
+    check's hold phone fills all three. Found on the way: pre-translated chunks count as out of date as
+    soon as 32 blocks a phone translated by itself are missing from them, so every boot ages some (192
+    before a refresh, 0 after, 69 after two more boots); no key changed and PR #70 did not cause it. The
+    check therefore compares the image's identity between captures, not its out-of-date count, after one
+    more refresh. Open: two chunk files had been deleted, cause unknown; the patch agent reads the code
+    paths that can delete one (the merged fold, 0070, included) right after the fidelity check.
   - **PR #72** (patch agent, draft: 0071 live log trim + 0072 template trim). **Neon, 2026-12-12: changes
     needed.** (1) The template trim's headline was wrong for our target: the 126 MB "saved" was almost all
     `uuidtext` (130 MB), which clones share for free on XFS or btrfs and each rebuild (116 MB) when it is deleted, so
