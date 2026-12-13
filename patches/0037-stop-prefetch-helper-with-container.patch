@@ -1,0 +1,161 @@
+Subject: [PATCH] boot: the prefetch helper ends with the container
+
+`x86sim ctl boot inner` starts `x86sim ctl prefetch apply HOT...` detached
+to warm the page cache. It inherited the phone's environment and nothing
+stopped it, so it outlived a boot that failed fast (issue #80): with the
+phone's A64_DEVICE in its environment, devlife::boot_processes counted the
+phone as still booting, and clone, erase or saved save answered "stop the
+device first" until it was done reading (~40 MB/s in the phone's scope,
+holding the runtime's shared cache open).
+
+- inner starts it without A64_DEVICE, X86SIM_DEVICE, DPREFIX and
+  A64_DPREFIX (prefetch_command): it no longer reads as one of the
+  phone's processes.
+- container::stop ends it: the processes named x86sim-ctl whose argv is
+  `ctl prefetch apply` with a hot file in the boot's state dir (as given
+  or resolved), SIGKILL, then up to 2 s for them to go
+  (posix_fadvise WILLNEED can hold one in uninterruptible IO).
+---
+ tools/launcher/core/src/boot/container.rs | 108 ++++++++++++++++++++++++++++--
+ 1 file changed, 103 insertions(+), 5 deletions(-)
+
+diff --git a/tools/launcher/core/src/boot/container.rs b/tools/launcher/core/src/boot/container.rs
+index 2951c92..4cd5f1c 100644
+--- a/tools/launcher/core/src/boot/container.rs
++++ b/tools/launcher/core/src/boot/container.rs
+@@ -54,10 +54,53 @@ fn leftovers(prefix: &Path) -> Vec<u32> {
+         .collect()
+ }
+ 
+-/// Stops the phone's container (its `ctl boot inner`, its launchers, earlier boots of this device, darling shutdown,
+-/// the leftovers). simyard 0036: records the end as a stop first (`note_exit`), and kills the inner, which no longer
+-/// execs its launcher: left alive it could start one after the stop, or record the launcher's SIGKILL after a new
+-/// boot cleared the record (ending that boot), and crate::devlife would see a boot of the device still running.
++/// The boot's page-cache warmer: `x86sim ctl prefetch apply HOT...`, which `inner` starts detached in the phone's scope
++/// (its reads count against the scope's IO cap). simyard 0037: without the phone's identity in its environment.
++/// crate::devlife::boot_processes counts any process with the phone's A64_DEVICE as booting it, so a warmer that
++/// outlived a boot that failed fast made erase, clone or saved save answer "stop the device first"; DPREFIX and
++/// A64_DPREFIX would make join_scope and the darling wrapper take it for one of the container's processes.
++fn prefetch_command(me: &Path, hot: &str) -> Command {
++    let mut c = Command::new(me);
++    c.args(["ctl", "prefetch", "apply"]).args(hot.split_whitespace()).stdout(Stdio::null()).stderr(Stdio::null());
++    for k in ["A64_DEVICE", "X86SIM_DEVICE", "DPREFIX", "A64_DPREFIX"] {
++        c.env_remove(k);
++    }
++    c
++}
++
++/// The page-cache warmers of the boot whose state dir is `st` (simyard 0037): `x86sim ctl prefetch apply` with a hot
++/// file in `st` (crate::boot keeps prefetch.early and prefetch.hot there), as given or resolved. By `st`: the warmer
++/// has no DPREFIX.
++fn prefetch_helpers(st: &Path) -> Vec<u32> {
++    let dirs = [format!("{}/", st.display()), format!("{}/", proc::realpath(st).display())];
++    Proc::all()
++        .filter(|p| {
++            let argv = p.argv();
++            p.comm() == "x86sim-ctl" && argv.get(1..4).is_some_and(|a| a == ["ctl", "prefetch", "apply"]) && argv.iter().skip(4).any(|f| dirs.iter().any(|d| f.starts_with(d.as_str())))
++        })
++        .map(|p| p.0)
++        .collect()
++}
++
++/// Ends the boot's page-cache warmers (simyard 0037): SIGKILL, then up to 2 s for them to go (posix_fadvise WILLNEED
++/// can hold one in uninterruptible IO for a moment). A warmer left running reads ~40 MB/s in the phone's scope and
++/// holds the runtime's shared cache open (the runtime's unmount fails).
++fn stop_prefetch(st: &Path) {
++    let pids = prefetch_helpers(st);
++    pids.iter().for_each(|p| proc::kill(*p, libc::SIGKILL));
++    for _ in 0..40 {
++        if pids.iter().all(|p| !Proc(*p).alive()) {
++            break;
++        }
++        std::thread::sleep(Duration::from_millis(50));
++    }
++}
++
++/// Stops the phone's container (its `ctl boot inner`, its page-cache warmer, its launchers, earlier boots of this
++/// device, darling shutdown, the leftovers). simyard 0036: records the end as a stop first (`note_exit`), and kills the
++/// inner, which no longer execs its launcher: left alive it could start one after the stop, or record the launcher's
++/// SIGKILL after a new boot cleared the record (ending that boot), and crate::devlife would see a boot of the device
++/// still running.
+ pub fn stop(darling: &Path, dev: &Path, st: &Path, prefix: &Path) {
+     // a frozen phone (crate::idle) answers no shutdown, and none is frozen while it is stopped
+     let _stopping = crate::idle::hold_to_stop(dev, st);
+@@ -66,6 +109,7 @@ pub fn stop(darling: &Path, dev: &Path, st: &Path, prefix: &Path) {
+     for p in Proc::all().filter(|p| p.comm() == "x86sim-ctl" && p.argv().get(1..4).is_some_and(|a| a == ["ctl", "boot", "inner"]) && p.var("DPREFIX").is_some_and(|d| Path::new(&d) == prefix)) {
+         proc::kill(p.0, libc::SIGKILL);
+     }
++    stop_prefetch(st);
+     let pids = launchers(darling, dev, st, prefix);
+     if !pids.is_empty() {
+         pids.iter().for_each(|p| proc::kill(*p, libc::SIGKILL));
+@@ -208,7 +252,7 @@ pub fn inner() -> anyhow::Result<i32> {
+     crate::idle::note_scope(Path::new(&var("A64_SCOPE_FILE")));
+     let hot = var("A64_PREFETCH_HOT");
+     if !hot.is_empty() {
+-        let _ = proc::spawn_detached(Command::new(&me).args(["ctl", "prefetch", "apply"]).args(hot.split_whitespace()).stdout(Stdio::null()).stderr(Stdio::null()), false, false);
++        let _ = proc::spawn_detached(&mut prefetch_command(&me, &hot), false, false);
+     }
+     let cmd = std::fs::read_to_string(var("A64_CMDFILE")).map_err(failed)?;
+     let udid = cmd.split("SIMULATOR_UDID=").nth(1).map(|r| r.chars().take_while(|c| c.is_ascii_hexdigit() || *c == '-').collect::<String>()).unwrap_or_default();
+@@ -374,6 +418,60 @@ mod tests {
+         assert_eq!(got.1, sorted(vec![builder, noenv]), "the test prefix");
+     }
+ 
++    /// 0037: the page-cache warmer runs without the phone's identity (A64_DEVICE, X86SIM_DEVICE, DPREFIX, A64_DPREFIX)
++    /// and with the hot files as its arguments
++    #[test]
++    fn the_prefetch_helper_is_no_phone_process() {
++        let c = prefetch_command(Path::new("/x/x86sim"), "/st/prefetch.early /st/prefetch.hot");
++        assert_eq!(c.get_program(), "/x/x86sim");
++        let args: Vec<_> = c.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
++        assert_eq!(args, ["ctl", "prefetch", "apply", "/st/prefetch.early", "/st/prefetch.hot"]);
++        let envs: Vec<_> = c.get_envs().collect();
++        for k in ["A64_DEVICE", "X86SIM_DEVICE", "DPREFIX", "A64_DPREFIX"] {
++            assert!(envs.contains(&(std::ffi::OsStr::new(k), None)), "{k} removed");
++        }
++    }
++
++    /// 0037: a stop ends its own boot's page-cache warmers (a hot file in its state dir, also through a link to it) and
++    /// no other boot's. Stand-ins: sh run as x86sim-ctl (a link: comm x86sim-ctl) with the warmer's argv, reading the
++    /// script `ctl` from their working dir, without DPREFIX.
++    #[test]
++    fn a_stop_ends_its_prefetch_helper() {
++        let t = std::env::temp_dir().join(format!("x86sim-prefetch-{}", std::process::id()));
++        let _ = std::fs::remove_dir_all(&t);
++        let (st, other, link) = (t.join("run-a64-phone"), t.join("run-a64-other"), t.join("run-link"));
++        for d in [&st, &other] {
++            std::fs::create_dir_all(d).unwrap();
++        }
++        std::os::unix::fs::symlink(&st, &link).unwrap();
++        std::os::unix::fs::symlink("/bin/sh", t.join("x86sim-ctl")).unwrap();
++        std::fs::write(t.join("ctl"), "while :; do sleep 0.2; done\n").unwrap();
++        let mut kids = vec![];
++        let mut helper = |hot: &Path| -> u32 {
++            let ch = Command::new(t.join("x86sim-ctl")).args(["ctl", "prefetch", "apply"]).arg(hot).current_dir(&t).env_remove("DPREFIX").stdout(Stdio::null()).spawn().unwrap();
++            let pid = ch.id();
++            kids.push(ch);
++            pid
++        };
++        let (hot, early, theirs) = (helper(&st.join("prefetch.hot")), helper(&st.join("prefetch.early")), helper(&other.join("prefetch.hot")));
++        std::thread::sleep(Duration::from_millis(300));
++        let sorted = |mut v: Vec<u32>| {
++            v.sort();
++            v
++        };
++        let found = (sorted(prefetch_helpers(&st)), sorted(prefetch_helpers(&link)));
++        stop_prefetch(&link);
++        let after = [Proc(hot).alive(), Proc(early).alive(), Proc(theirs).alive()];
++        for mut k in kids {
++            let _ = k.kill();
++            let _ = k.wait();
++        }
++        let _ = std::fs::remove_dir_all(&t);
++        assert_eq!(found.0, sorted(vec![hot, early]), "by its state dir");
++        assert_eq!(found.1, sorted(vec![hot, early]), "through a link to it");
++        assert_eq!(after, [false, false, true], "its own ended, the other boot's not");
++    }
++
+     /// 0036: the exit record says what ended the container; the first record of a boot stays (a stop after a death
+     /// keeps the death), and a record it cannot read is none
+     #[test]
