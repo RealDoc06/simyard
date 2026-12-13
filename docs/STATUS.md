@@ -10,6 +10,11 @@ takes about 12 GB from what nodo-3 has left for your other guests (about 24 GB a
 measurements run with two phones and record the lab's memory in every window. It moved again on 2026-12-12
 at about 23:30 lab time, after seven flat hours: 24,036 to 22,336 MB during a build.
 
+**devbox disk is back above the floor: 19 GB free at 02:20 on 2026-12-13.** `~/.t3/worktrees/Musicah` went
+from 14.6 GB to 26 MB; simyard did not do that and nothing of simyard's was removed (translated code still
+8.0 GB). Agents may write to devbox again, small things first. The lab's results from 12-12 16:07 on are
+still only on the lab; they get copied here after the fidelity check, not during it (the copy would load
+the lab's disk). The simyard offers below stand if you want more room. What it looked like before:
 **devbox disk under the floor: 4.2 GB free at 21:50 on 2026-12-12 (floor: 8 GB), still falling**
 (23 to 24 GB yesterday, 9.0 this morning, 7.4 at 17:10, 6.5 at 18:40). The folder that grows is
 `~/.t3/worktrees/Musicah`: 12.4 GB at 18:40, 14.6 GB at 21:50 (sizes only; not opened, not touched). **Correction: simyard holds 47 GB here, not the
