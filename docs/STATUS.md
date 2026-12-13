@@ -325,7 +325,15 @@ One switch only you can flip, and two things to know:
     with Neon** (two reviews: the patch's code; the scripts with the runtime swap helper and the fidelity
     check). Lab precheck, read only: the runtime image is 8.92 GB, its writable layer 5 MB, and the
     SquashFS tools unpack without root (no sudo needed for them). The patch agent compiled and tested
-    0037 in a scratch folder on devbox (3.1 GB, deleted; 17 GB free here), outside simyard's data. The BENCHMARKS section is PR #79: Neon asked for seven wording
+    0037 in a scratch folder on devbox (3.1 GB, deleted; 17 GB free here), outside simyard's data.
+    **Neon's two reviews are back.** PR #81: code approved at f154a33, merge waits for the lab check; he
+    added a criterion (stop a warm phone while its prefetch helper is alive, prove the helper carries none
+    of the phone's four variables, clone at once). The lab scripts: changes required, 11 items, 7 blocking.
+    The worst: two sourced files both define `mounts()`, so the run's first check would always have failed
+    on the lab (the stub test hid it by redefining the function); also an I/O error count that skipped
+    logs rewritten per boot, and the level 9 image moved to after the cycles. Back with the patch agent
+    on devbox, then Neon again; the lab stays idle until then. Fidelity check script: design accepted, one
+    line tightened. The BENCHMARKS section is PR #79: Neon asked for seven wording
     fixes (one number, 945 to 936 MB, found by the author), applied; **approved by Neon and merged.**
   - **The repeat's rerun has the lab since 06:50 lab time** (speed agent, home b, `repeat-v2.sh`).
   - **The ext4 against tuned-btrfs repeat stopped in its setup (2026-12-13 04:43 lab time): no cycle ran,
