@@ -680,6 +680,10 @@ One switch only you can flip, and two things to know:
     boot that x86Sim's watchdog restarted would have been recorded as clean and counted as valid. Plus
     the cutoff reserve raised by 60 s and one wording fix. I asked the author why its own run of that
     mutation reported no hang and no error line. Speed agent revises, round 3.
+    Round 3 (efb.sh f1ce818f; four files changed, I compared every file with round 2; author's numbers:
+    stub suite 249 of 249 in 20 cases, 21 of 21 mutations caught) went to Neon at 20:07 UTC. The author's
+    answer on the hang: a timing race its own run had won by 12 ms (shown from saved file times); a new
+    test case now loses that race every time.
     Lab: holds for everything that measures. Only the SquashFS comparison is left there, and it waits for
     the balloon answer. Patch and fidelity agents hold; the speed agent writes the erased-first-boot note.
     Cold arm ran 16:08:22 to 16:32:26 UTC and ended clean (`bench/lab-r74obs/run-cold/`, 55 of 55 files match
