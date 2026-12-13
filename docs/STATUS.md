@@ -271,8 +271,10 @@ One switch only you can flip, and two things to know:
     booting); done, with a stub test over all 60 pass/fail lines, and back with Neon. One side effect
     found and stopped: the author's dry check wrote unreferenced git objects into the x86Sim source cache
     under devbox's simyard data (no refs, files or checkouts touched). They stay; nothing is deleted.
+    **Neon approved the test scripts to run (second re-check).** The rerun starts after the repeat
+    releases the lab, plus the 15 minute gap.
   - **The repeat's rerun is going:** cycle 1 (ext4) done, cycle 2 (btrfs) reached Home 582 s after
-    `pool up` began, at 07:37 lab time. Two cycles left.
+    `pool up` began, at 07:37 lab time (ext4 cycle 1: 612 s). Cycle 3 (ext4) started 07:42.
   - **The repeat's rerun has the lab since 06:50 lab time** (speed agent, home b, `repeat-v2.sh`).
   - **The ext4 against tuned-btrfs repeat stopped in its setup (2026-12-13 04:43 lab time): no cycle ran,
     no verdict.** The script was wrong, not the phones: x86Sim's device delete returns an error for a
