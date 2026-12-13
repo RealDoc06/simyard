@@ -508,6 +508,12 @@ One switch only you can flip, and two things to know:
     c80 branch goes. Patch agent, after the c82 revision and `probe-v3.sh`. Note for the balloon change: the
     VM may need a full stop and start for it to take effect; the run checks this itself.
 
+    c82 (PR 83 proof): Neon signed off round 3 (14:49 UTC, `bench/lab-r82/neon-review-c82-scripts-3-approved.md`;
+    c82 710c6551, lib82 b0e443da; he reproduced every stub number). His pre-run checks done by me at 14:50 UTC,
+    all true (lab idle, home c on its two original mounts on 0037, MemTotal 24.6 GB, 47 GB free, dev tree at
+    0038). Word given 14:51 UTC to the patch agent: `sync82.sh` from the frozen folder, 120-minute claim,
+    typical run about 41 minutes. Merge bar for PR 83: OVERALL PASS, 54 of 54. Home c is on 0038 afterwards.
+
     mtlvk cross-phone stall: Neon wants one short read-only lab observation (4th in the lab order, before the
     final table, because uncached shader compiles on one shared queue would put 30 s stalls into multi-phone
     numbers). Speed agent writes the script and stubs on devbox for Neon's approval.
