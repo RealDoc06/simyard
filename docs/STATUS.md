@@ -443,6 +443,13 @@ One switch only you can flip, and two things to know:
     Issue 80 check (c80 v2) has the lab since 13:13 UTC (patch agent, home c on 37687c91, frozen
     `scripts-c80v2/`, about 20 min). Lab before: idle, MemTotal 24.6 GB, 47 GB free.
 
+    c82 scripts (PR 83 proof), Neon's review 1 (13:16 UTC, `bench/lab-r82/neon-review-c82-scripts-1.md`):
+    changes required, 3 blocking. (1) Pool member 2 on home c is marked dirty, so the two-phone step would fail
+    on a healthy 0038: clear dirty members first, without booting. (2) Do not move a-r80's node_modules, copy
+    them. (3) The fetch script exits 1 when no file names the runtime. Four of five deviations approved, the
+    dev tree move approved. Merge bar for PR 83: OVERALL PASS, 54 criteria, 0 FAIL. Patch agent revises after
+    the c80 v2 report, before the SquashFS script revision.
+
     Near miss on devbox (patch agent, testing): a queued `pkill -x x86sim-ctl` would have hit devbox's
     running phone; an earlier pkill killed the agent's own shell first, so it never ran. Rule now: no
     pkill anywhere, devbox included. The BENCHMARKS section is PR #79: Neon asked for seven wording
