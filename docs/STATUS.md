@@ -243,8 +243,14 @@ One switch only you can flip, and two things to know:
     deleted", and both were rebuilt at 00:59. No merged code deleted them.
   - **Lab home c is back on plain main (04:11 lab time):** `setup patches` in 722 s, patch-set id equal to
     build A's, pre-translated code current after one refresh. The lab went to the speed agent for the
-    ext4 against tuned-btrfs repeat. The fail-fast boot patch (0036) is draft PR #77, with Neon for a code
-    review; its lab test follows the repeat.
+    ext4 against tuned-btrfs repeat. The fail-fast boot patch (0036) is draft PR #77. **Neon's code review,
+    2026-12-13: design sound, changes needed before any lab time.** Five defects: a restart can let the old
+    boot's leftover process mark the new boot as dead; a stale exit record can fail the next healthy boot
+    or be blamed for a later failure; the wait setting crashes on bad values and `0` kills every boot; its
+    60 s default is thin on a loaded rotating disk; a failed member boot leaves processes for some seconds.
+    The patch agent fixes them off the lab; the revised patch returns to Neon, then a 35 to 45 minute lab
+    test Neon specified (broken template boot, broken member boot with an immediate retry, a stop during
+    boot, a warm and a first boot).
   - **Fidelity check running since 01:37 lab time, stopped once.** The trim freed 32.4 MB on the template
     (474.7 to 442.5 MB), no trash left. The first baseline phone reached Home in 373 s and has its Home
     captures; then the run stopped on a bug in our own code on main: `src/record.ts` fails to record a
