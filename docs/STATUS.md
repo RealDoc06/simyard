@@ -293,7 +293,9 @@ One switch only you can flip, and two things to know:
     this run is being written by the fidelity agent (PR #78, draft). Neon's review of it: five wording
     fixes, among them two numbers that reached reports without a saved file behind them (the icon-cache
     counts above, and a pixel count for the clock on Home). Rule from now on: a number goes into a file in
-    the run's folder before it goes into a report.
+    the run's folder before it goes into a report. **Fixed, re-checked by Neon and merged as PR #78
+    (squash 13e8050):** `docs/FIDELITY.md` now has the run. The fidelity agent's results are on devbox too
+    (`~/.local/share/simyard/bench/r1c/`), and its test phones on the lab are deleted.
   - **PR #72** (patch agent, draft: 0071 live log trim + 0072 template trim). **Neon, 2026-12-12: changes
     needed.** (1) The template trim's headline was wrong for our target: the 126 MB "saved" was almost all
     `uuidtext` (130 MB), which clones share for free on XFS or btrfs and each rebuild (116 MB) when it is deleted, so
