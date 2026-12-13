@@ -16,6 +16,14 @@ T3 Code setting, `args` from `/home/doc/code/simyard/src/cli.ts` to the copy's `
 setting it back)? That restores what worked until the real switch to v0.12.0 in a window you name. I
 change nothing in T3 Code's settings without your answer.
 
+**The updated before/after performance table now waits on one answer from Doc (2026-12-13 14:20 UTC):
+may I set `balloon: 0` on VM 122?** Neon's ruling today: every timing, RAM and page-cache comparison (the
+SquashFS experiment, all new `docs/BENCHMARKS.md` numbers, the final table) waits until the lab VM has fixed
+memory. What the balloon cost today: it took 5.2 GB during the cache probe (24.0 to 18.8 GB, 176 of 189
+samples) and 3.8 GB during the issue 74 capture; the probe's second phone then missed Home and the window
+was lost. Functional lab checks (the PR 83 proof, the cache probe's rerun, the mtlvk observation) go on
+meanwhile. Background from 2026-12-11 follows.
+
 **Lab VM memory (2026-12-11): the lab has 12 GB, not 24.** VM 122 is set to 24 GB with a balloon minimum of
 12 GB. nodo-3's guests use 100 of 125 GB, so Proxmox shrank the lab to its minimum (read only: `qm config 122`
 and `free` on nodo-3; nothing changed). Effect: three phones held for 75 minutes hung the lab, and the
@@ -484,6 +492,15 @@ One switch only you can flip, and two things to know:
     task (asked 14:13 UTC): slow or stuck, whether anything must happen before more work on home c, and the
     c82 re-check including a longer limit for the second phone. SquashFS script revision (`scripts-r22c/`)
     is written, hashes checked, held until c82 is settled.
+
+    Neon's ruling (14:19 UTC, `bench/lab-r82/neon-review-c82-scripts-2-and-r23.md`). The second phone: still
+    undecided between slow and stuck, but 0037 is ruled out from source (nothing waits on the helper, and for
+    that phone the helper had nothing to read). The cut-off was x86Sim's own 900 s wait for Home in `pool up`.
+    No separate observation: c82's two-phone step gets a 1200 s limit and a 30 s CPU-time sampler for its
+    second phone, so a repeat is decidable. c82: review 1's items and the PR 83 rebase are clean and
+    reproduced; one last small revision for the sampler (patch agent, now). Lab order: c82, the cache probe
+    again on 0038 (new `probe-v3.sh` with a settle wait, for Neon's approval), the mtlvk observation. The
+    SquashFS experiment and all timing numbers wait for the balloon (see the top of this file).
 
     mtlvk cross-phone stall: Neon wants one short read-only lab observation (4th in the lab order, before the
     final table, because uncached shader compiles on one shared queue would put 30 s stalls into multi-phone
