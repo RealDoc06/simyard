@@ -463,6 +463,13 @@ One switch only you can flip, and two things to know:
     c82 keeps its warm design.
 
     Cache probe (R2-3): word given 13:31 UTC (patch agent, home c on 0037, `probe-v2.sh` ccfd71db).
+    Result (13:31:53 to 14:03:19 UTC): not clean, no decision (2 PASS, 3 FAIL). The first phone was taken
+    after 7 min; the second (s80d8f76-2) did not reach Home before the take's 1200 s deadline, so the workload
+    never ran. Lab memory fell from 24.0 to 18.8 GB during the run (balloon; 176 of 189 samples flagged),
+    load 13 to 23, available memory never under 10.6 GB. Home c clean afterwards, lab released, not retried.
+    Raw files (10, manifest checked) in `bench/lab-r22/raw-r2-3v2/`. Open: slow boot or hang? This was the
+    first boot of a second phone to Home on the 0037 patch set, so the patch agent diagnoses it read-only
+    before anything else runs on home c (c82 boots the same member with a 600 s limit).
 
     mtlvk cross-phone stall: Neon wants one short read-only lab observation (4th in the lab order, before the
     final table, because uncached shader compiles on one shared queue would put 30 s stalls into multi-phone
