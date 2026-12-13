@@ -250,7 +250,9 @@ One switch only you can flip, and two things to know:
     60 s default is thin on a loaded rotating disk; a failed member boot leaves processes for some seconds.
     The patch agent fixes them off the lab; the revised patch returns to Neon, then a 35 to 45 minute lab
     test Neon specified (broken template boot, broken member boot with an immediate retry, a stop during
-    boot, a warm and a first boot).
+    boot, a warm and a first boot). **Fixed at 44179a8; Neon's re-review: code approved pending the lab
+    test.** Not compiled yet (devbox does no builds); the lab test's second step is the first build. It
+    runs after the repeat.
   - **Fidelity check running since 01:37 lab time, stopped once.** The trim freed 32.4 MB on the template
     (474.7 to 442.5 MB), no trash left. The first baseline phone reached Home in 373 s and has its Home
     captures; then the run stopped on a bug in our own code on main: `src/record.ts` fails to record a
