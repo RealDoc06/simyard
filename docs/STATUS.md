@@ -510,6 +510,10 @@ One switch only you can flip, and two things to know:
     Round 2 of the revised SquashFS scripts (r22.sh e16e9707, lib22 8f4a64ce; author's numbers: stubs 119 and
     227 checks with 0 mismatches, 7 of 7 mutations caught) went to Neon at 15:14 UTC. I checked the 12 hashes.
     The run itself still waits for the balloon answer.
+    Neon approved round 2 at 15:20 UTC (`bench/lab-r22/neon-review-r22c-2-approved.md`): "approved to run at
+    r22.sh e16e9707, lib22 8f4a64ce, sync22 f6959e83 once the balloon is off". He reproduced every number.
+    Folder frozen. His pre-run checks: balloon off confirmed by Doc, home c on 0038 and its two original
+    mounts, first pool member free and clean, 24 GB free, 240-minute claim.
 
     c82 (PR 83 proof): Neon signed off round 3 (14:49 UTC, `bench/lab-r82/neon-review-c82-scripts-3-approved.md`;
     c82 710c6551, lib82 b0e443da; he reproduced every stub number). His pre-run checks done by me at 14:50 UTC,
