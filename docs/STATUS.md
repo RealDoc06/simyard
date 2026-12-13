@@ -273,8 +273,13 @@ One switch only you can flip, and two things to know:
     under devbox's simyard data (no refs, files or checkouts touched). They stay; nothing is deleted.
     **Neon approved the test scripts to run (second re-check).** The rerun starts after the repeat
     releases the lab, plus the 15 minute gap.
-  - **The repeat's rerun is going:** cycle 1 (ext4) done, cycle 2 (btrfs) reached Home 582 s after
-    `pool up` began, at 07:37 lab time (ext4 cycle 1: 612 s). Cycle 3 (ext4) started 07:42.
+  - **The repeat finished (lab released 08:16 lab time): btrfs did not pass.** Four alternating
+    cycles, one phone. Medians, ext4 against btrfs: boot 615.6 against 575.8 s (btrfs 6.5% faster),
+    cold install 87.1 against 100.5 s (15.4% slower, limit 15%), warm install 18.8 against 36.3 s (about
+    twice as slow; noisy on both: 11 to 23 s and 15 to 55 s). Clone 69 to 74 s on ext4, 6 to 12 s on
+    btrfs. Flagged: lab memory moved during setup and into cycle 1 (21.7 to 25.2 GB), steady after. Only
+    the six logged sudo forms ran; image removed. Results on devbox under `bench/lab-r21/repeat-v2/`.
+    With Neon for the ruling on btrfs as an opt-in. The lab goes to PR #77's rerun after the 15 minute gap.
   - **The repeat's rerun has the lab since 06:50 lab time** (speed agent, home b, `repeat-v2.sh`).
   - **The ext4 against tuned-btrfs repeat stopped in its setup (2026-12-13 04:43 lab time): no cycle ran,
     no verdict.** The script was wrong, not the phones: x86Sim's device delete returns an error for a
