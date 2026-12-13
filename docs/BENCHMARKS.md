@@ -1239,9 +1239,10 @@ Decision (Neon, reviewer), with its reasons:
 
 - The default stays the host's own file system, with no sudo: ext4 works as it is with full copies, and hosts
   already on btrfs or XFS get reflinks by themselves.
-- A btrfs volume is the recommended opt-in for ext4 hosts (one sudo setup), paired with idea 3 (seeding MobileAsset
-  by reflink). XFS is dropped from the plan: btrfs beat it on disk (37% less), phone 2's boot (6% less), install
-  (46% less), taps (14% less), the warm take, the take from the stopped pool and iowait at rest.
+- A btrfs volume is an available opt-in for ext4 hosts (one sudo setup), not recommended: it failed the repeat
+  below on installs, so ext4 stays the default. XFS is dropped from the plan: btrfs beat it on disk (37% less),
+  phone 2's boot (6% less), install (46% less), taps (14% less), the warm take, the take from the stopped pool and
+  iowait at rest.
 - Against ext4, Neon's inference (not measured): 10 to 20% of btrfs's first-boot penalty is real on a rotating disk,
   mainly because a volume inside a file writes twice (XFS in a file was also 23% slower on the template's boot and
   17% on phone 2's); the 55% install gap is mostly run-to-run noise (ext4 itself took 207 s in its flagged run);
@@ -1249,10 +1250,60 @@ Decision (Neon, reviewer), with its reasons:
 - Also inferred: the lab's rotating disk does not stand for an SSD's timing; the disk saving does not depend on the
   hardware.
 - Autodefrag stays off in the final mount options.
-- Not final until one short repeat: bare ext4 against a tuned btrfs volume (`losetup --direct-io=on`; mounted
+- Final after one short repeat (below): bare ext4 against a tuned btrfs volume (`losetup --direct-io=on`; mounted
   `compress=zstd:1,commit=60,space_cache=v2,noatime,nodiscard`), alternating ext4, btrfs, ext4, btrfs, from an
-  existing template: clone, boot to the home screen, three installs of the small app, five taps. btrfs stays the
-  recommended opt-in if its median phone boot and median install are within 15% of ext4's.
+  existing template: clone, boot to the home screen, three installs of the small app, five taps. btrfs was to stay
+  the recommended opt-in if its median phone boot and median install were within 15% of ext4's. It missed on
+  installs, so btrfs is an available opt-in, not recommended, ext4 stays the default, and item 2 is closed.
+
+#### Repeat: ext4 against tuned btrfs (2026-12-13)
+
+Lab VM (rotating disk), home `~/sy/b`, iPhone 17 Pro, iOS 27.3 beta 2 (`24C5049d`), `main` `34b0142`, x86Sim v0.12.0,
+patch set `simyard-v1:bc3ebe03` (shims skipped). One phone per cycle, alternating ext4, btrfs, ext4, btrfs
+(`repeat-v2.sh`, sha256 `5c233a65`). The btrfs side used a 20 GB `fallocate` image on `/dev/loop1` with
+`losetup --direct-io=on`, mounted `compress=zstd:1,commit=60,space_cache=v2,noatime,nodiscard` (no `autodefrag`, no
+`discard`). Before every cycle the script waited for `load1 < 4` and dropped page cache (`sync`, then `drop_caches=3`).
+AOT was updated once before the run (`1220` of `1220` chunks current) and never rebuilt during it (same image hash after
+the run; `1195` of `1218` up to date, `23` stale from new training only). Setup on ext4 (outside all medians): template
+first boot and phone 1 in `927.1 s` (clone `34.2 s`). An earlier run that stopped in setup on a script bug took
+`989.8 s` (clone `33.3 s`, `MEMTOTAL-CHANGED` `24.41` to `21.48 GB`, `MemAvailable` at least `15.19 GB`; outside all
+medians). Logs and files: `~/.local/share/simyard/bench/lab-r21/repeat-v2/`.
+
+| Cycle | Boot, incl. clone (s) | Clone (s) | Installs: run 1 / run 2 / run 3 (s) | Tap med (s) | iowait: boot / bench (s) | Disk at end |
+| --- | ---: | ---: | --- | ---: | ---: | --- |
+| 1-ext4 | 612.2 | 73.5 | 70.27 / 23.06 / 19.57 | 1.6 | 1,873.1 / 356.0 | du template 621,539,328 B, phone 1,515,913,216 B (2.14 GB) |
+| 2-btrfs | 582.4 | 11.7 | 90.82 / 44.56 / 28.03 | 1.6 | 2,118.1 / 570.1 | volume used 1,061,027,840 B (1.06 GB) |
+| 3-ext4 | 619.0 | 69.2 | 103.86 / 18.03 / 11.13 | 1.7 | 1,960.5 / 521.5 | du template 621,539,328 B, phone 1,605,988,352 B (2.23 GB) |
+| 4-btrfs | 569.2 | 6.1 | 110.13 / 55.10 / 15.06 | 1.6 | 2,118.3 / 635.2 | volume used 620,736,512 B (0.62 GB) |
+
+| True median | ext4 | btrfs | Ratio (btrfs / ext4) |
+| --- | ---: | ---: | ---: |
+| Boot, incl. clone (`n=2`) | 615.6 s | 575.8 s | 0.935 |
+| Post-clone boot (`boot - clone`, `n=2`) | 544.25 s | 566.9 s | 1.042 |
+| Cold install, run 1 (`n=2`) | 87.065 s | 100.475 s | 1.154 |
+| Warm install, runs 2 and 3 (`n=4`) | 18.80 s | 36.295 s | 1.931 |
+| All installs (`n=6`, logged only) | 21.315 s | 49.83 s | 2.338 |
+
+Launches (`n=6`) were unchanged: `launch1` median `8.865 s` on ext4 against `8.45 s` on btrfs; `launch2` `8.365 s`
+against `8.415 s`. On btrfs, `volume used` (`df` on the mounted volume, read without `sync` under `commit=60`) started
+at `311,812,096 B` (`0.31 GB`) after copying the template and counts shared extents once after compression; on ext4,
+`du` counts two full uncompressed folders.
+
+Verdict: FAIL on the 15% install bar (cold `1.154`, warm `1.931`; boot passed at `0.935`), so the default stays the
+host's own file system (ext4), btrfs is documented as an available opt-in rather than recommended, and item 2 closes.
+
+Memory flag (`FLAGGED`, `MEMTOTAL-CHANGED`): host `MemTotal` moved during setup (`23.63` down to `21.08 GB` at
+07:10:42) and climbed during the first 6 minutes of cycle 1-ext4's boot (`21.71` to `25.20 GB` at 07:17:43), then stayed
+flat at `25.20 GB` through the rest of cycle 1 and all of cycles 2 to 4. `MemAvailable` stayed high throughout
+(`19.60 / 23.06 / 23.04 / 23.06 GB` at cycle start; lowest per cycle `19.34 / 17.47 / 17.58 / 17.90 GB`; no
+`MEMAVAILABLE-LOW`), so memory pressure did not bias cycle 1.
+
+Limits of `n`: only two cycles per file system (`n=2` boots, `n=2` cold installs, `n=4` warm installs), all on one
+rotating disk. Warm installs on btrfs had wide spread (`15.06` to `55.10 s` against `11.13` to `23.06 s` on ext4), and
+post-boot MobileAsset downloads overlapped the bench windows (host root free dropped `897 MB` during `bench 1-ext4` and
+`945 MB` during `bench 3-ext4`), so the exact `1.931` ratio has wide uncertainty even though every paired run slot and
+both bench iowait totals (`570.1` and `635.2 s` against `356.0` and `521.5 s`) were worse on btrfs. Timing on an SSD
+was not measured.
 
 ### A template that holds Apple's assets (measured, not adopted)
 
