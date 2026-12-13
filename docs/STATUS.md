@@ -418,6 +418,13 @@ One switch only you can flip, and two things to know:
     (564f0b6), dev branch `p0036-main` moved back to 6dca684, launcher check passed, launched. No script changed.
     The dev branch stays at 6dca684 through the issue 80 check and moves forward to `keep-0038` for c82.
 
+    SquashFS experiment (R2-2), second window 12:57:42 to 12:57:53 UTC: stopped itself at its pre-check after
+    9 s, before any image build, boot or cache drop (0 sudo). OVERALL FAIL, 3 of 15: the image design assumes
+    the runtime's `upper/` holds only symlinks, Metal and `LaunchAngels/.x86sim-*`; home c's also holds 4 empty
+    regular files dated 2026-12-06 (the other 2 failures follow from the early stop). Home c unchanged on its two
+    original mounts, lab released. Raw files (16, manifest checked) in `bench/lab-r22/raw-r2-2b/`. Not retried.
+    The patch agent is finding out which setup step writes the 4 files; then Neon rules on the design.
+
     Near miss on devbox (patch agent, testing): a queued `pkill -x x86sim-ctl` would have hit devbox's
     running phone; an earlier pkill killed the agent's own shell first, so it never ran. Rule now: no
     pkill anywhere, devbox included. The BENCHMARKS section is PR #79: Neon asked for seven wording
