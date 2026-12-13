@@ -240,6 +240,13 @@ One switch only you can flip, and two things to know:
     12-12 and did exactly that; the two libraries were outside the plan when the cache was healed and came
     back in as training grew. Not confirmed yet: one grep of the heal's status file settles it after the
     fidelity check.
+  - **Fidelity check running since 01:37 lab time, stopped once.** The trim freed 32.4 MB on the template
+    (474.7 to 442.5 MB), no trash left. The first baseline phone reached Home in 373 s and has its Home
+    captures; then the run stopped on a bug in our own code on main: `src/record.ts` fails to record a
+    phone that was not taken from a pool (it parses lease data that is not there), which also breaks
+    `scripts/fidelity-capture.sh`. One-line fix: used from a lab copy for this run, and coming as its own
+    PR with a test. Neon's ruling on the consequence: the second baseline phone runs in full and supplies
+    the Settings baseline, and a spare untrimmed clone is kept in reserve.
   - **PR #72** (patch agent, draft: 0071 live log trim + 0072 template trim). **Neon, 2026-12-12: changes
     needed.** (1) The template trim's headline was wrong for our target: the 126 MB "saved" was almost all
     `uuidtext` (130 MB), which clones share for free on XFS or btrfs and each rebuild (116 MB) when it is deleted, so
