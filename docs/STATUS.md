@@ -406,7 +406,13 @@ One switch only you can flip, and two things to know:
     22.6 s, except one cold launch under load at 49.7 s (the limit behind issue 74 is 50 s). Lab memory moved
     21.4 to 25.1 GB during the run (balloon); available memory never under 10.5 GiB. Raw files (87, manifest
     checked) in `~/.local/share/simyard/bench/lab-r74/`. No conclusion and nothing on issue 74 until Neon has
-    read the raw files (review started 12:50 UTC).
+    read the raw files. His first review failed at 12:49 UTC (Antigravity quota, resets about 13:02 UTC); it
+    starts again then, same reviewer.
+
+    SquashFS experiment (R2-2) has the lab since 12:56 UTC (patch agent, home c on 37687c91, frozen scripts
+    r22 02e69d0d, sync22 f9933d78, `SKIP_C80=1`, up to 240 min). Lab before the start: idle, MemTotal 24.6 GB,
+    47 GB free. Next lab windows, each on my word: the issue 80 check again (c80 v2), the cache probe (R2-3),
+    the lab proof of PR 83 (c82; scripts written, 16 hashes verified, waiting for Neon).
 
     Near miss on devbox (patch agent, testing): a queued `pkill -x x86sim-ctl` would have hit devbox's
     running phone; an earlier pkill killed the agent's own shell first, so it never ran. Rule now: no
