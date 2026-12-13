@@ -455,6 +455,19 @@ One switch only you can flip, and two things to know:
     checked by me) in `bench/lab-r22/raw-c80v2/`, report `bench/lab-r22/c80v2-report.md`. Neon is reading the
     raw files for the PR 81 merge decision (asked 13:27 UTC). Next lab window: cache probe (R2-3), from 13:30.
 
+    PR 81 merged (13:36 UTC, 8a223f7), issue 80 closed. Neon's ruling: "merge PR 81"
+    (`bench/lab-r22/neon-review-c80v2-raw-merge81.md`); he checked all 59 raw files and showed from the
+    watcher's log that 0037 stopped the helper (gone 45 ms after the boot's end, with 150 of 691 MiB warmed).
+    Main's patch set now includes 0037 (`simyard-v1:37687c91...`). PR 83 (0038) needs a pure rebase onto
+    main: patch agent, with the c82 revision. Issue 82's gap shows on a warm cache and hides on a cold one, so
+    c82 keeps its warm design.
+
+    Cache probe (R2-3): word given 13:31 UTC (patch agent, home c on 0037, `probe-v2.sh` ccfd71db).
+
+    mtlvk cross-phone stall: Neon wants one short read-only lab observation (4th in the lab order, before the
+    final table, because uncached shader compiles on one shared queue would put 30 s stalls into multi-phone
+    numbers). Speed agent writes the script and stubs on devbox for Neon's approval.
+
     c82 scripts (PR 83 proof), Neon's review 1 (13:16 UTC, `bench/lab-r82/neon-review-c82-scripts-1.md`):
     changes required, 3 blocking. (1) Pool member 2 on home c is marked dirty, so the two-phone step would fail
     on a healthy 0038: clear dirty members first, without booting. (2) Do not move a-r80's node_modules, copy
