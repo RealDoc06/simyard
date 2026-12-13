@@ -455,7 +455,7 @@ One switch only you can flip, and two things to know:
     checked by me) in `bench/lab-r22/raw-c80v2/`, report `bench/lab-r22/c80v2-report.md`. Neon is reading the
     raw files for the PR 81 merge decision (asked 13:27 UTC). Next lab window: cache probe (R2-3), from 13:30.
 
-    PR 81 merged (13:36 UTC, 8a223f7), issue 80 closed. Neon's ruling: "merge PR 81"
+    PR 81 merged (13:31 UTC, 8a223f7), issue 80 closed. Neon's ruling: "merge PR 81"
     (`bench/lab-r22/neon-review-c80v2-raw-merge81.md`); he checked all 59 raw files and showed from the
     watcher's log that 0037 stopped the helper (gone 45 ms after the boot's end, with 150 of 691 MiB warmed).
     Main's patch set now includes 0037 (`simyard-v1:37687c91...`). PR 83 (0038) needs a pure rebase onto
