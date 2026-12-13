@@ -603,6 +603,8 @@ One switch only you can flip, and two things to know:
     freshly made or erased phone boots slower in normal use, not only on the lab. With Neon since 17:42 UTC:
     is it sound, is it worth a work order (keep or seed the record), and is the approved SquashFS
     comparison fair in this respect.
+    That review stopped at 17:43 UTC: Neon's provider quota ran out (resets in about 19 minutes). I do not
+    switch reviewer; I send it again after the reset.
     Lab: holds for everything that measures. Only the SquashFS comparison is left there, and it waits for
     the balloon answer. Speed and fidelity agents idle.
     Cold arm ran 16:08:22 to 16:32:26 UTC and ended clean (`bench/lab-r74obs/run-cold/`, 55 of 55 files match
