@@ -252,6 +252,15 @@ One switch only you can flip, and two things to know:
     test Neon specified (broken template boot, broken member boot with an immediate retry, a stop during
     boot, a warm and a first boot). **Fixed at 44179a8; Neon's re-review: code approved pending the lab
     test.** Not compiled yet (devbox does no builds); the lab test's second step is the first build.
+    **Lab test ran 04:58 to 05:54 lab time: not a merge proof.** It builds (setup 527 s) and its unit
+    tests pass three times (47, the five new ones included), but one lint warning sits in the patch (a
+    one-line fix), and the fault meant to kill the boot did nothing: both "broken" boots reached Home, so
+    the fail-fast path through the pool is untested. What did pass: a stop during boot leaves nothing
+    behind and the phone can be cloned and erased right after; a first boot under the default 180 s wait
+    (launchd up within 2 s); and, by accident, a real early death ended a boot in about 3.6 s with a clear
+    message and nothing left. Logs on devbox under `bench/lab-pr77/`. The patch agent fixes the warning,
+    explains the dead fault from the code and revises the test off the lab; then Neon, then a rerun.
+  - **The repeat's rerun has the lab since 06:50 lab time** (speed agent, home b, `repeat-v2.sh`).
   - **The ext4 against tuned-btrfs repeat stopped in its setup (2026-12-13 04:43 lab time): no cycle ran,
     no verdict.** The script was wrong, not the phones: x86Sim's device delete returns an error for a
     booted phone even when it worked (it leaves a small work folder), and the pool keeps listing a deleted
