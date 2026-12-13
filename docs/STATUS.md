@@ -49,6 +49,14 @@ item, mine). (2) Mount home c's runtime again with the repo's own `scripts/runti
 home b stays unmounted. (3) I check the two mounts read-only. (4) One unmeasured boot and clean stop of the
 first pool phone to warm the page cache (25-minute window, logs in `~/logs/c/post-restart-warmup/`).
 (5) 15-minute gap, my read-only check, then the erased-first-boot experiment. Speed agent does 1, 2 and 4.
+Pre-steps done by 22:25 UTC: timers stopped 22:12:58 (the only sudo; all four and their services inactive);
+runtime mounted 22:13:32 and checked by me 22:13:58 (two mounts and two daemons identical to the record from
+before the restart, no holder, home b unmounted); warm-up boot reached Home in 517 s on the cold cache,
+stopped cleanly, left both pool phones off, free and clean, page cache 0.17 to 5.4 GB, MemTotal unchanged;
+window released 22:25:01. Logs in `bench/lab-balloon/post-restart-mount/` and `post-restart-warmup/` (33
+files, manifest matches, 2 files with a runtime path stay on the lab). One thing put to Neon before launch:
+the speed agent wrapped the warm-up commands in a small script (`bench/lab-efb-warmup/warmup.sh`, b0177fcc)
+that Neon had not seen. The experiment starts no earlier than 22:40 UTC and only on Neon's word.
 
 **Background, the question as it stood (2026-12-13 14:20 UTC): may I set `balloon: 0` on VM 122?** Neon's ruling today: every timing, RAM and page-cache comparison (the
 SquashFS experiment, all new `docs/BENCHMARKS.md` numbers, the final table) waits until the lab VM has fixed
