@@ -411,7 +411,13 @@ One switch only you can flip, and two things to know:
     was not near the 50 s openurl limit (answered in 2.8 s); it waited for Settings to come to the front while
     the disk was saturated and the shared `mtlvk` (CPU drawing) hung 34.8 s. In the same window the other
     phone's app launch waited 31 s for its openurl answer. Speed agent: read-only source check whether one
-    slow `mtlvk` command buffer can block another phone (no lab, no code change).
+    slow `mtlvk` command buffer can block another phone (no lab, no code change). Result (13:20 UTC,
+    `bench/work-orders/r74/mtlvk-crossphone.md`): not decidable from this run. The source has a path (all
+    phones share one submit thread and one Vulkan queue; a phone's connection thread waits on it when a
+    texture is first made over an IOSurface) and the timing fits, but the disk was saturated in the same
+    seconds. Proposed: one short read-only lab observation of mtlvk's threads during an overlap; fixes only
+    after that (shader cache directory, async init blit, or one mtlvk per phone at about 1.4 GB each). Goes to
+    Neon with the next review, no lab window asked yet.
 
     SquashFS experiment (R2-2) has the lab since 12:57:42 UTC (patch agent, home c on 37687c91, frozen scripts
     r22 02e69d0d, sync22 f9933d78, `SKIP_C80=1`, up to 240 min). Lab before the start: idle, MemTotal 24.6 GB,
