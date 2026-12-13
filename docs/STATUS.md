@@ -520,6 +520,9 @@ One switch only you can flip, and two things to know:
     directly with a 1200 s wait and the sampler for the second (x86Sim's `pool up` would again stop a slow
     second phone at 900 s), clear dirty pool members first instead of stopping on them, and trap signals
     right after the claim. Patch agent, before the SquashFS script round. It does not wait for the balloon.
+    Round 2 (probe-v3 a3261d5c; author's numbers: stub 29 checks, 0 mismatches; 11 of 11 mutations caught)
+    went to Neon for sign-off at 15:13 UTC. I checked the 8 hashes and that the functions copied from c82
+    differ in one line.
 
     mtlvk cross-phone stall: Neon wants one short read-only lab observation (4th in the lab order, before the
     final table, because uncached shader compiles on one shared queue would put 30 s stalls into multi-phone
@@ -535,6 +538,8 @@ One switch only you can flip, and two things to know:
     30 s CPU-time sampler), because x86Sim's `pool up` stops a second phone after 900 s. An opt-in cold-cache
     arm is added (own empty cache folders in the run folder, home c untouched), run only if the warm run
     shows no stall: that decides whether a first-ever cold home stalls every phone.
+    Round 3 (r74o.sh 0201aaf9; author's numbers: stub 217 of 217, fetch 13 of 13, sync 23 of 23, 10 of 10
+    mutations caught) is with Neon for final sign-off. I checked the 21 hashes.
 
     c82 scripts (PR 83 proof), Neon's review 1 (13:16 UTC, `bench/lab-r82/neon-review-c82-scripts-1.md`):
     changes required, 3 blocking. (1) Pool member 2 on home c is marked dirty, so the two-phone step would fail
