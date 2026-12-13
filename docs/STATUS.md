@@ -238,8 +238,13 @@ One switch only you can flip, and two things to know:
     file and keep its record (maintain, update, the merged fold 0070 and the sweeps were each ruled out).
     The likely cause is the first, never merged version of 0070 that ran on that lab home on 12-11 and
     12-12 and did exactly that; the two libraries were outside the plan when the cache was healed and came
-    back in as training grew. Not confirmed yet: one grep of the heal's status file settles it after the
-    fidelity check.
+    back in as training grew. **Confirmed on the lab 2026-12-13:** the two were not in the heal's plan
+    (0 matches in its status file), the chunk folder held 0 files then with 891 records saying "chunk file
+    deleted", and both were rebuilt at 00:59. No merged code deleted them.
+  - **Lab home c is back on plain main (04:11 lab time):** `setup patches` in 722 s, patch-set id equal to
+    build A's, pre-translated code current after one refresh. The lab went to the speed agent for the
+    ext4 against tuned-btrfs repeat. The fail-fast boot patch (0036) is draft PR #77, with Neon for a code
+    review; its lab test follows the repeat.
   - **Fidelity check running since 01:37 lab time, stopped once.** The trim freed 32.4 MB on the template
     (474.7 to 442.5 MB), no trash left. The first baseline phone reached Home in 373 s and has its Home
     captures; then the run stopped on a bug in our own code on main: `src/record.ts` fails to record a
