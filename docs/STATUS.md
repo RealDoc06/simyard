@@ -521,6 +521,8 @@ One switch only you can flip, and two things to know:
     0038). Word given 14:51 UTC to the patch agent: `sync82.sh` from the frozen folder, 120-minute claim,
     typical run about 41 minutes. Merge bar for PR 83: OVERALL PASS, 54 of 54. Home c is on 0038 afterwards.
     c82 runs since 14:51:34 UTC (window claimed; 8 copied scripts match on the lab).
+    c82 ended: window released 15:17:50 UTC, RESULT "OVERALL PASS: 54 criteria" (patch agent's first line).
+    Raw files are being fetched; Neon reads them before PR 83 is merged.
 
     Cache probe rerun (`probe-v3.sh`, `bench/lab-r22/scripts-r23b/`): written; Neon's review 1 (14:58 UTC,
     `bench/lab-r22/neon-review-probe-v3-1.md`): changes required, last round. It must start both phones
@@ -530,6 +532,10 @@ One switch only you can flip, and two things to know:
     Round 2 (probe-v3 a3261d5c; author's numbers: stub 29 checks, 0 mismatches; 11 of 11 mutations caught)
     went to Neon for sign-off at 15:13 UTC. I checked the 8 hashes and that the functions copied from c82
     differ in one line.
+    Neon signed it off (`bench/lab-r22/neon-review-probe-v3-2-approved.md`, relayed 15:23 UTC): approved to run
+    at probe-v3 a3261d5c; he reproduced every number and also ran it against a strict stub. Folder frozen.
+    It runs next, on my word, after the c82 report and the 15-minute gap. His note: the author's mutation run
+    left about 10 idle test processes on devbox; the patch agent stops them by pid.
 
     mtlvk cross-phone stall: Neon wants one short read-only lab observation (4th in the lab order, before the
     final table, because uncached shader compiles on one shared queue would put 30 s stalls into multi-phone
