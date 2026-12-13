@@ -265,7 +265,23 @@ One switch only you can flip, and two things to know:
     merged. Lab order after that: lab home back to plain main, the ext4 against tuned-btrfs repeat, the
     fail-fast boot patch's test, then the compressed-runtime experiment. Open with Neon: how the live log
     trim (0071) gets a Home capture after a trim has fired; I proposed folding it into the final
-    five-phone measurement.
+    five-phone measurement. Neon agreed: one held phone's Home at minute 75 against its own Home before the
+    first trim, and the log store, trims and log commands read on all five.
+  - **Fidelity check finished 2026-12-13 03:42 lab time; PR #72 closed with the result in its closing
+    comment.** The second untrimmed baseline is pixel-identical to the first at every Settings moment, so
+    the placeholders are the trim's doing. A second trimmed phone also failed Home at 180 s (icons still in
+    their 60 s state). Boot to Home: 662 and 698 s trimmed against 373, 380 and 555 s untrimmed. The
+    trimmed phone rebuilt the LaunchServices database before Home but wrote 2 icon-cache files in the 30 s
+    after Settings opened, against 19 on each untrimmed phone (consistent with that path, not proven as the
+    only cause).
+  - **Sign-off for what is merged (three untrimmed phones against the Apple reference): settled screens
+    match everywhere except the status-bar clock digits** (Home 600 s, Settings 180 s, General 60 s: all
+    regions pass but the status bar, 0.9893 and 0.9848 against the 0.99 bar, only the "9:41" digits).
+    Open: whether that is iOS 27.2 against 27.3, the lab's missing status-bar shim (it needs the iOS
+    toolchain, absent there), or our text drawing. Home at 60 s and the recording of Settings opening fail
+    against the reference, which was captured settled and warm, so those two do not compare like with
+    like. No run has yet captured a phone after the live log trim fired (capture phones run with the idle
+    watcher off).
   - **PR #72** (patch agent, draft: 0071 live log trim + 0072 template trim). **Neon, 2026-12-12: changes
     needed.** (1) The template trim's headline was wrong for our target: the 126 MB "saved" was almost all
     `uuidtext` (130 MB), which clones share for free on XFS or btrfs and each rebuild (116 MB) when it is deleted, so
