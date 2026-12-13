@@ -546,6 +546,9 @@ One switch only you can flip, and two things to know:
     Neon signed it off at 15:15 UTC (`bench/lab-r74obs/neon-review-3-approved.md`): approved to run at r74o
     0201aaf9; he reproduced every number. Folder frozen. It runs third (after c82 and probe-v3), warm arm
     first; the cold arm only if the warm run is clean and shows no stall.
+    Speed agent's note on Neon's checklist: the sync script does not check three items before the claim (the
+    tree's commit, 10 GB free disk, 10000 MB available memory). Scripts stay frozen; I check the three myself,
+    read-only, before I give the word, and tell Neon.
 
     c82 scripts (PR 83 proof), Neon's review 1 (13:16 UTC, `bench/lab-r82/neon-review-c82-scripts-1.md`):
     changes required, 3 blocking. (1) Pool member 2 on home c is marked dirty, so the two-phone step would fail
