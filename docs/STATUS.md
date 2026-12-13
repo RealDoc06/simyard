@@ -61,7 +61,7 @@ Neon at 22:27 UTC (`bench/lab-balloon/neon-check-pre-steps-accepted.md`): "pre-s
 launch at f1ce818f after the gap check"; the unseen warm-up script did only his commands and invalidates
 nothing, but is not to be repeated. My gap check at 22:40:31 passed (931 s since the last window, load 0.00,
 MemTotal unchanged, cache still warm at 5.7 GB, no phone process, script hashes 22 of 22). **Launch word
-for the erased-first-boot experiment given to the speed agent at 22:41 UTC; it runs up to 90 minutes.**
+for the erased-first-boot experiment given to the speed agent right after (22:40 UTC); it runs up to 90 minutes.**
 Lab: held by that run. Next: fetch, Neon reads the raw files, 15-minute gap, then the SquashFS comparison.
 Open item of mine: start the four lab timers again when the measuring campaign ends.
 
