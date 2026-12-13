@@ -383,6 +383,11 @@ One switch only you can flip, and two things to know:
     (`bench/work-orders/r74/neon-review-4-approved.md`). I gave it the idle lab ahead of the SquashFS
     experiment, whose script edit still needs Neon; that experiment follows 15 minutes after the capture
     ends.
+    **Neon approved the SquashFS experiment's scripts without the #80 gate (11:30 lab time)**, after one
+    more round: the new start check would have stopped the run at once, because the patch status tool
+    exits 1 on the lab (two shim patches skipped, no iOS toolchain there) and the stub had faked a clean
+    exit. It runs on home c as installed (the #80 fix included), 15 minutes after the capture releases
+    the lab. Review texts: `bench/lab-r22/neon-recheck-part1.md`, `neon-recheck-part1b-approved.md`.
     Near miss on devbox (patch agent, testing): a queued `pkill -x x86sim-ctl` would have hit devbox's
     running phone; an earlier pkill killed the agent's own shell first, so it never ran. Rule now: no
     pkill anywhere, devbox included. The BENCHMARKS section is PR #79: Neon asked for seven wording
