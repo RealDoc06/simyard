@@ -287,8 +287,16 @@ One switch only you can flip, and two things to know:
     runtime and the cache probe. The speed agent adds the section to BENCHMARKS as a PR for Neon. Lab
     order after PR #77's rerun, per Neon: SquashFS runtime, cache probe, issue #74's capture, asset
     sharing, then the final five-phone table (which needs the lab's memory held steady: Doc's answer on
-    `balloon: 0`). **PR #77's rerun has the lab since 08:32 lab time** (lab idle at the handover:
-    load 0.04, 24.6 GB total memory). The BENCHMARKS section is PR #79: Neon asked for seven wording
+    `balloon: 0`). **PR #77's rerun ran 08:32 to 08:55 lab time: 58 of 60 checks pass, 2 fail, so by
+    the agreed rule it is not a pass yet.** What it showed: an early death fails the pool's boot in 12
+    to 21 s, a late death (launchd killed 25 s in, 28 processes under it) returns 1.7 s after the kill,
+    the next boot right after reaches Home, a stop during boot is clean, a boot with no launchd ends at
+    the 10 s wait. The two fails: (1) after the early member death one stock x86Sim helper (the prefetch
+    reader, not part of the patch) was still alive when `pool up` returned, gone 5 s later; (2) the test's
+    own lock was not free at the instant after release, most likely because the waiting boot took it
+    (the author's reading, not proven). Memory steady at 24.0 GB. Logs on devbox under `bench/lab-pr77b/`.
+    With Neon for the ruling. Also found: the launch script kept its ssh session open (harmless this
+    time; fix noted). The BENCHMARKS section is PR #79: Neon asked for seven wording
     fixes (one number, 945 to 936 MB, found by the author), applied; **approved by Neon and merged.**
   - **The repeat's rerun has the lab since 06:50 lab time** (speed agent, home b, `repeat-v2.sh`).
   - **The ext4 against tuned-btrfs repeat stopped in its setup (2026-12-13 04:43 lab time): no cycle ran,
