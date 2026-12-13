@@ -647,6 +647,18 @@ One switch only you can flip, and two things to know:
     matters, host load. It specifies one experiment (stop and start, re-clone, full erase; needs the
     balloon off) and six candidate fixes, none changing what is on screen. Our lab runs' own forced pool
     down at the end is what made most of today's boots erased first boots.
+    Neon's review (18:16 UTC, `bench/work-orders/neon-review-erased-first-boot-design.md`): the note is mostly
+    sound. Decision: write the experiment scripts and stubs on devbox now for his hash approval; run when
+    the balloon is off. One phone, 6 boots in the order restart, re-clone, erase, restart, erase, re-clone,
+    90-minute claim, every arm through the real production path, MemTotal change is a hard stop, and each
+    5 s sample lists the 10 busiest processes inside the phone so the plateau's cause shows up. All
+    optimization code waits for that result. Two of the six fixes are dropped (one already exists, one
+    rests on a wrong premise); rewriting Apple's app database and widget files is off the table for
+    fidelity unless the experiment and a trace prove it. New rule for our lab scripts: end with a clean
+    release and a non-forced pool down, never a forced one. The frozen SquashFS scripts are not affected.
+    Side finding (minor, not acted on): since patch 0036 x86Sim stops a phone that misses Home within
+    900 s, so the "still booting, keep waiting" fallback in `src/pool.ts` can no longer trigger.
+    Speed agent writes the scripts.
     Lab: holds for everything that measures. Only the SquashFS comparison is left there, and it waits for
     the balloon answer. Patch and fidelity agents hold; the speed agent writes the erased-first-boot note.
     Cold arm ran 16:08:22 to 16:32:26 UTC and ended clean (`bench/lab-r74obs/run-cold/`, 55 of 55 files match
