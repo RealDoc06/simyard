@@ -303,7 +303,15 @@ One switch only you can flip, and two things to know:
     prefetch helper lives 5 to 15 s past a fast-failed boot, and in that window `x86sim erase` or
     `clone` of that phone can answer "stop the device first". A pool retry, the pool's own erase and
     device delete are not affected. Filed as issue #80, to be fixed in its own small patch. Lab home c
-    is already built on main's new patch set (`simyard-v1:d5ce0b87...`); home b is one patch behind. The BENCHMARKS section is PR #79: Neon asked for seven wording
+    is already built on main's new patch set (`simyard-v1:d5ce0b87...`); home b is one patch behind.
+  - **Neon's work orders for today (2026-12-13), saved under `bench/work-orders/` on devbox.** Lab, in
+    order, patch agent on home c: the #80 fix proven (about 12 min), then the SquashFS runtime experiment
+    (two block sizes against today's layout, 3 interleaved cold boots each, limits fixed in advance: default
+    needs 2.0 GB saved at no more than 10% slower boot and first launch; opt-in 1.5 GB at 20%; otherwise
+    dropped), then the cache probe in its own window (2 phones, 30 min). Then the speed agent's capture for
+    issue #74. Off the lab meanwhile: patch agent writes patch 0037 (#80) and the test scripts; speed agent
+    the #74 script and a design note for asset sharing (reflink only); fidelity agent its capture scripts.
+    Every script and patch goes to Neon before it runs. The BENCHMARKS section is PR #79: Neon asked for seven wording
     fixes (one number, 945 to 936 MB, found by the author), applied; **approved by Neon and merged.**
   - **The repeat's rerun has the lab since 06:50 lab time** (speed agent, home b, `repeat-v2.sh`).
   - **The ext4 against tuned-btrfs repeat stopped in its setup (2026-12-13 04:43 lab time): no cycle ran,
@@ -1383,3 +1391,8 @@ Doc's instruction on 2026-12-04: finish everything still open.
   `losetup -d /dev/loopN` once at the end. Nothing on devbox.
   Added 2026-12-13 on Neon's ruling, logged before use: `tee /proc/sys/vm/drop_caches` (writing `3`, after
   `sync`) before each of the four cycles, so both file systems boot from a cold page cache.
+  All of the above ran on 2026-12-13 (06:54 to 08:14 lab time) and only those; the image is deleted.
+- Lab VM, logged 2026-12-13 before any of it runs (patch agent, the SquashFS runtime experiment R2-2, home
+  c): `tee /proc/sys/vm/drop_caches` (writing `3`, after `sync`) once before each boot cycle, at most 9
+  times, so every arm boots from a cold page cache. No other sudo is approved for it: the SquashFS tools
+  are to be unpacked without root; if that fails the agent stops and asks. Nothing on devbox.
