@@ -260,6 +260,12 @@ One switch only you can flip, and two things to know:
     (launchd up within 2 s); and, by accident, a real early death ended a boot in about 3.6 s with a clear
     message and nothing left. Logs on devbox under `bench/lab-pr77/`. The patch agent fixes the warning,
     explains the dead fault from the code and revises the test off the lab; then Neon, then a rerun.
+    **Neon after run 1: the patch is approved for the rerun as it stands at 79db010 (lint fix in, CI
+    green); the test scripts need changes first.** Run 1's stop-during-boot and first-boot results stand.
+    The rerun adds a late death (launchd killed about 25 s into a member's boot, by its exact process id)
+    next to the early one, and runs the "launchd never appears" case live once, with a bounded lock.
+    Neon found the lock hold in the draft script would have leaked for 10 minutes; fixed before any run.
+    Pass or fail is read from fixed limits Neon set. His text is on devbox under `bench/lab-pr77/`.
   - **The repeat's rerun has the lab since 06:50 lab time** (speed agent, home b, `repeat-v2.sh`).
   - **The ext4 against tuned-btrfs repeat stopped in its setup (2026-12-13 04:43 lab time): no cycle ran,
     no verdict.** The script was wrong, not the phones: x86Sim's device delete returns an error for a
