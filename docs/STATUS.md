@@ -91,6 +91,17 @@ gap 910 s, load 0.00, MemTotal unchanged, 23.4 GB available, 46 GB disk free, ru
 free, hashes 12 of 12). **Launch word given to the patch agent; the run holds the lab for up to 240
 minutes.** sudo on the lab VM in this run, logged before use: the approved script drops the page cache
 before each measured run (`echo 3 | sudo -n tee /proc/sys/vm/drop_caches`, at most 9 times), nothing else.
+SquashFS comparison running since 23:46:36 UTC (patch agent, window to about 03:47 UTC at the latest).
+**Neon's work order for the final before/after table is written (23:53 UTC,
+`bench/work-orders/neon-2026-12-13-final-table.md`) and with the speed agent**, who writes and stub-tests
+the scripts on devbox while the lab is busy (folder `bench/lab-final/`, no lab access, nothing in the repo).
+Neon's design: two columns measured fresh in one 210-minute window on the balloon-off lab, same home
+(`~/sy/b`, plain ext4, the shipped default), same kernel: before = stock x86Sim v0.12.0, after = simyard
+main. Three phones per arm. Rows: RAM for the first and each extra phone, CPU at rest in three states,
+host load, warm boot time, recording fps at full size, screen/tap/launch latency, disk. Footnotes answer
+the "why did disk get worse" question and carry the erased-first-boot diagnostic. SquashFS enters as the
+after column, a footnote or a one-line note, depending on tonight's result. Neon approves the scripts by
+hash before they run.
 
 **Background, the question as it stood (2026-12-13 14:20 UTC): may I set `balloon: 0` on VM 122?** Neon's ruling today: every timing, RAM and page-cache comparison (the
 SquashFS experiment, all new `docs/BENCHMARKS.md` numbers, the final table) waits until the lab VM has fixed
