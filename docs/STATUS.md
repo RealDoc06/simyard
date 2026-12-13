@@ -57,6 +57,13 @@ window released 22:25:01. Logs in `bench/lab-balloon/post-restart-mount/` and `p
 files, manifest matches, 2 files with a runtime path stay on the lab). One thing put to Neon before launch:
 the speed agent wrapped the warm-up commands in a small script (`bench/lab-efb-warmup/warmup.sh`, b0177fcc)
 that Neon had not seen. The experiment starts no earlier than 22:40 UTC and only on Neon's word.
+Neon at 22:27 UTC (`bench/lab-balloon/neon-check-pre-steps-accepted.md`): "pre-steps accepted, efb may
+launch at f1ce818f after the gap check"; the unseen warm-up script did only his commands and invalidates
+nothing, but is not to be repeated. My gap check at 22:40:31 passed (931 s since the last window, load 0.00,
+MemTotal unchanged, cache still warm at 5.7 GB, no phone process, script hashes 22 of 22). **Launch word
+for the erased-first-boot experiment given to the speed agent at 22:41 UTC; it runs up to 90 minutes.**
+Lab: held by that run. Next: fetch, Neon reads the raw files, 15-minute gap, then the SquashFS comparison.
+Open item of mine: start the four lab timers again when the measuring campaign ends.
 
 **Background, the question as it stood (2026-12-13 14:20 UTC): may I set `balloon: 0` on VM 122?** Neon's ruling today: every timing, RAM and page-cache comparison (the
 SquashFS experiment, all new `docs/BENCHMARKS.md` numbers, the final table) waits until the lab VM has fixed
