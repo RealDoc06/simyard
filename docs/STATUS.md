@@ -538,6 +538,11 @@ One switch only you can flip, and two things to know:
     gets one short revision (find guests through the phone's launchd_sim process tree) and a new sign-off.
     Patch agent on it since 15:34 UTC. Asked Neon at 15:33 UTC whether the mtlvk observation may use the idle
     lab first.
+    Neon: "yes, warm arm first" (`bench/lab-r74obs/neon-ruling-order-warm-first.md`); the cold arm may follow
+    before probe-v3 if the warm run is clean and shows no stall. My read-only lab check at 15:35 UTC: no
+    window held, 1033 s since the last release, tree at e12cf542, 46 GB free, MemAvailable 22.2 GB, MemTotal
+    24.6 GB, no phone process, home c on its two original mounts. Word for the warm arm given to the speed
+    agent at 15:35 UTC (60-minute claim). The patch agent stays off the lab meanwhile.
 
     Cache probe rerun (`probe-v3.sh`, `bench/lab-r22/scripts-r23b/`): written; Neon's review 1 (14:58 UTC,
     `bench/lab-r22/neon-review-probe-v3-1.md`): changes required, last round. It must start both phones
