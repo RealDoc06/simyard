@@ -594,6 +594,15 @@ One switch only you can flip, and two things to know:
     - The "2 other phone(s)" log line is upstream log noise, no issue.
     - Numbers: no timing, RAM or CPU number from today goes into `docs/BENCHMARKS.md` or the table until
       the balloon is off.
+    Boot-spread look done (patch agent, read-only, 17:39 UTC; `bench/lab-r22/boot-spread-peek.md`, 8 log
+    files fetched, manifest checked by me). One clear difference: both slow probe-v3 boots started without
+    a prefetch record (no "prefetch: read" line; earlier boots on the same home read 170 to 741 MB first).
+    Likely cause, from the source: re-making or erasing a pool member removes its state folder, and the
+    prefetch record lives there. Today's order fits: with records 190 and 272 s; without 453/488 s and
+    543/818 s. Not proven: no like-for-like logs, and host contention was not logged. If it holds, every
+    freshly made or erased phone boots slower in normal use, not only on the lab. With Neon since 17:42 UTC:
+    is it sound, is it worth a work order (keep or seed the record), and is the approved SquashFS
+    comparison fair in this respect.
     Lab: holds for everything that measures. Only the SquashFS comparison is left there, and it waits for
     the balloon answer. Speed and fidelity agents idle.
     Cold arm ran 16:08:22 to 16:32:26 UTC and ended clean (`bench/lab-r74obs/run-cold/`, 55 of 55 files match
