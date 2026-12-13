@@ -572,8 +572,30 @@ One switch only you can flip, and two things to know:
     (it names the runtime). With Neon since 17:32 UTC, together with both mtlvk arms: what the follow-up is,
     whether the first failure is closed as slow, why boot times spread so widely (190 to 543 s for the
     first phone today), and which of today's numbers may be published.
-    Lab: idle. Every approved functional run has run. Only the SquashFS comparison is left, and it waits
-    for the balloon answer.
+    Neon's ruling on probe-v3 and both mtlvk arms (`bench/lab-r22/neon-ruling-probe-v3-and-mtlvk.md`):
+    - probe-v3 is valid evidence. The first R2-3 failure is closed as slow, not stuck (second phone ready
+      in 3 of 3 later runs).
+    - Translated-code disk on home c (static inventory, not a benchmark): `.aot` 758 MB, `.map` 462 MB,
+      `.idx` 190 MB; 0 of 227 processes map or hold the `.aot`, all 227 share the one `.map` and `.idx`.
+      His caveat: the launcher still opens the `.aot` for its header, so "never read" is not proven.
+      Follow-up opened, design first: reclaim the `.aot` duplicate (about 758 MB per home) once the `.map`
+      and `.idx` exist. Work order `bench/work-orders/neon-2026-12-13-r23-followup-aot.md`; stops if it
+      saves under 500 MB, cannot recover after a translator rebuild, or needs invasive dynarmic changes.
+      Patch agent writes the design note on devbox; no code before Neon reviews it.
+    - Boot times spread 3x today on the same home and patch set (first phone 190, 453, 543 s; second 272,
+      488, 818 s; memory flat). Neon wants that explained before any boot number goes into the table.
+      Cheapest first: a read-only look at the logs probe-v3 left on home c (patch agent, now); then io
+      wait, steal and io pressure logged in the next timed runs.
+    - mtlvk cross-phone stall: parked, no third arm, no code change. Warm caches: zero stalls (slow
+      launches there were disk I/O). Cold caches: 67.3 s and 75.0 s single-buffer compile stalls during
+      the two boots, and a 3.6 s buffer during the launches in which both phones' connections waited
+      together. Comment posted on issue 74 (17:39 UTC, comment 7677040161); the issue stays open for its
+      original condition.
+    - The "2 other phone(s)" log line is upstream log noise, no issue.
+    - Numbers: no timing, RAM or CPU number from today goes into `docs/BENCHMARKS.md` or the table until
+      the balloon is off.
+    Lab: holds for everything that measures. Only the SquashFS comparison is left there, and it waits for
+    the balloon answer. Speed and fidelity agents idle.
     Cold arm ran 16:08:22 to 16:32:26 UTC and ended clean (`bench/lab-r74obs/run-cold/`, 55 of 55 files match
     the manifest, I checked; report `run-cold-report.md`). Verdict again INCONCLUSIVE:NO-STALL: with empty
     Mesa and mtlvk caches the first Settings launch made no stall of 5 s or more (late buffers 1.5 to 3.6 s
