@@ -21,8 +21,10 @@ may I set `balloon: 0` on VM 122?** Neon's ruling today: every timing, RAM and p
 SquashFS experiment, all new `docs/BENCHMARKS.md` numbers, the final table) waits until the lab VM has fixed
 memory. What the balloon cost today: it took 5.2 GB during the cache probe (24.0 to 18.8 GB, 176 of 189
 samples) and 3.8 GB during the issue 74 capture; the probe's second phone then missed Home and the window
-was lost. Functional lab checks (the PR 83 proof, the cache probe's rerun, the mtlvk observation) go on
-meanwhile. Background from 2026-12-11 follows.
+was lost. It moved again during the PR 83 proof (22.1 to 24.0 GB, during the build step only). Functional
+lab checks go on meanwhile: the PR 83 proof passed and PR 83 is merged (15:33 UTC); the cache probe's rerun
+and the mtlvk observation are next. The SquashFS comparison is approved by Neon and waits only for this
+answer. Background from 2026-12-11 follows.
 
 **Lab VM memory (2026-12-11): the lab has 12 GB, not 24.** VM 122 is set to 24 GB with a balloon minimum of
 12 GB. nodo-3's guests use 100 of 125 GB, so Proxmox shrank the lab to its minimum (read only: `qm config 122`
@@ -404,8 +406,8 @@ One switch only you can flip, and two things to know:
     order** (`bench/work-orders/neon-2026-12-13-issue82-0038.md`): patch 0038, one file, stop waits for
     every container process holding the phone's mount; the patch agent builds it on devbox as a draft PR
     stacked on #81, with its own lab window later.
-    **Patch 0038 (issue #82) is draft PR #83, stacked on #81; Neon approved its code at 9e7163d, merge
-    waits for the lab check** (`bench/lab-r82/neon-review-pr83-code.md`). One upstream file: stop ends
+    **Patch 0038 (issue #82) is PR #83, merged 2026-12-13 15:33 UTC after the lab check (see below); Neon
+    approved its code at 9e7163d** (`bench/lab-r82/neon-review-pr83-code.md`). One upstream file: stop ends
     and waits for every container process holding the phone's mount. Built and tested on devbox in a
     2.6 GB scratch folder (deleted; about 10 minutes of CPU; the running phone untouched). Its lab script
     is being written; its window comes after the fixed #80 check and the cache probe.
@@ -527,6 +529,15 @@ One switch only you can flip, and two things to know:
     loop logged 0 lines in every round, so does the run prove the fix or only that it does no harm; the
     balloon moved again (MemTotal 22.1 to 24.0 GB); and the boot sampler saw no guest process at all, so a
     slow second phone would again stay undecided. probe-v3 uses the same sampler: I hold it for his answer.
+    Neon's ruling (`bench/lab-r82/neon-review-c82-raw-merge83.md`): merge. The "0 lines" was the check
+    reading the wrong log; the right one shows the fix ending 11 leftover processes in round 1 and 10 in
+    round 3 (I read both lines myself), so "Fixes #82" is honest. The balloon moved only during the build
+    step, not while phones ran. PR 83 merged 15:33:07 UTC (d41263c), issue 82 closed. Main's patch set is
+    now simyard-v1:59abac3a (0038).
+    Sampler: the mtlvk observation's own sampler is not blind and runs as approved. probe-v3's is, so it
+    gets one short revision (find guests through the phone's launchd_sim process tree) and a new sign-off.
+    Patch agent on it since 15:34 UTC. Asked Neon at 15:33 UTC whether the mtlvk observation may use the idle
+    lab first.
 
     Cache probe rerun (`probe-v3.sh`, `bench/lab-r22/scripts-r23b/`): written; Neon's review 1 (14:58 UTC,
     `bench/lab-r22/neon-review-probe-v3-1.md`): changes required, last round. It must start both phones
