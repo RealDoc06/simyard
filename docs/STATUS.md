@@ -295,8 +295,14 @@ One switch only you can flip, and two things to know:
     reader, not part of the patch) was still alive when `pool up` returned, gone 5 s later; (2) the test's
     own lock was not free at the instant after release, most likely because the waiting boot took it
     (the author's reading, not proven). Memory steady at 24.0 GB. Logs on devbox under `bench/lab-pr77b/`.
-    With Neon for the ruling. Also found: the launch script kept its ssh session open (harmless this
-    time; fix noted). The BENCHMARKS section is PR #79: Neon asked for seven wording
+    Also found: the launch script kept its ssh session open (harmless this time; fix noted).
+    **Neon read the raw files and approved; PR #77 merged (squash 407a6df).** His rulings: fail 2 is a
+    flaw in his own test (the waiting boot takes the lock the instant it is released; free with no
+    holders 15 s later). Fail 1 is a real, older x86Sim behaviour that the patch makes reachable: the
+    prefetch helper lives 5 to 15 s past a fast-failed boot, and in that window `x86sim erase` or
+    `clone` of that phone can answer "stop the device first". A pool retry, the pool's own erase and
+    device delete are not affected. Filed as issue #80, to be fixed in its own small patch. Lab home c
+    is already built on main's new patch set (`simyard-v1:d5ce0b87...`); home b is one patch behind. The BENCHMARKS section is PR #79: Neon asked for seven wording
     fixes (one number, 945 to 936 MB, found by the author), applied; **approved by Neon and merged.**
   - **The repeat's rerun has the lab since 06:50 lab time** (speed agent, home b, `repeat-v2.sh`).
   - **The ext4 against tuned-btrfs repeat stopped in its setup (2026-12-13 04:43 lab time): no cycle ran,
