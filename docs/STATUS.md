@@ -409,10 +409,14 @@ One switch only you can flip, and two things to know:
     read the raw files. His first review failed at 12:49 UTC (Antigravity quota, resets about 13:02 UTC); it
     starts again then, same reviewer.
 
-    SquashFS experiment (R2-2) has the lab since 12:56 UTC (patch agent, home c on 37687c91, frozen scripts
+    SquashFS experiment (R2-2) has the lab since 12:57:42 UTC (patch agent, home c on 37687c91, frozen scripts
     r22 02e69d0d, sync22 f9933d78, `SKIP_C80=1`, up to 240 min). Lab before the start: idle, MemTotal 24.6 GB,
     47 GB free. Next lab windows, each on my word: the issue 80 check again (c80 v2), the cache probe (R2-3),
     the lab proof of PR 83 (c82; scripts written, 16 hashes verified, waiting for Neon).
+    First launch at 12:56 refused by the launcher's own check, nothing reached the lab: the patch agent's dev
+    tree was on 0038 (PR 83), the experiment needs 0037 (PR 81). My call: 0038 kept under branch `keep-0038`
+    (564f0b6), dev branch `p0036-main` moved back to 6dca684, launcher check passed, launched. No script changed.
+    The dev branch stays at 6dca684 through the issue 80 check and moves forward to `keep-0038` for c82.
 
     Near miss on devbox (patch agent, testing): a queued `pkill -x x86sim-ctl` would have hit devbox's
     running phone; an earlier pkill killed the agent's own shell first, so it never ran. Rule now: no
