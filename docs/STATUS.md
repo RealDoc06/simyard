@@ -349,7 +349,17 @@ One switch only you can flip, and two things to know:
     on the lab (the stub test hid it by redefining the function); also an I/O error count that skipped
     logs rewritten per boot, and the level 9 image moved to after the cycles. Back with the patch agent
     on devbox, then Neon again; the lab stays idle until then. Fidelity check script: design accepted, one
-    line tightened. The BENCHMARKS section is PR #79: Neon asked for seven wording
+    line tightened.
+    **Neon approved the revised lab scripts (2026-12-13 10:25 lab time); the patch agent has the lab
+    for the #80 check and then the SquashFS runtime experiment** (home c, at most 240 minutes; the one
+    logged sudo form, at most 9 times). The cache probe runs in a separate window after it. The fidelity
+    script is approved for use after Neon has read the experiment's raw files. Review text:
+    `bench/lab-r22/neon-recheck-scripts-2.md`. The #74 capture scripts came back from Neon a second time
+    with two blocking changes (a stop during the template's first boot would leave it booting; the
+    analyzer could name the wrong cause after a missed event); the speed agent is on them.
+    Near miss on devbox (patch agent, testing): a queued `pkill -x x86sim-ctl` would have hit devbox's
+    running phone; an earlier pkill killed the agent's own shell first, so it never ran. Rule now: no
+    pkill anywhere, devbox included. The BENCHMARKS section is PR #79: Neon asked for seven wording
     fixes (one number, 945 to 936 MB, found by the author), applied; **approved by Neon and merged.**
   - **The repeat's rerun has the lab since 06:50 lab time** (speed agent, home b, `repeat-v2.sh`).
   - **The ext4 against tuned-btrfs repeat stopped in its setup (2026-12-13 04:43 lab time): no cycle ran,
