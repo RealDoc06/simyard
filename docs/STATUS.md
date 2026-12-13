@@ -670,6 +670,10 @@ One switch only you can flip, and two things to know:
     stop and re-clone; make the stand-in behave like the real tool so it catches both. Plus a cutoff
     check after a re-warm and three small items. The fourth arm, if wanted later, uses x86Sim's own
     prefetch-off switch, no deleting. Speed agent revises on devbox.
+    Round 2 (efb.sh 8c2485b3; five files changed, I compared every file with round 1; author's numbers:
+    stub suite 235 of 235 in 18 cases, 19 of 19 mutations caught, and the stand-in now reproduces both of
+    Neon's bugs when they are put back) went to Neon at 19:36 UTC, with one open question on the time
+    reserve before the cutoff.
     Lab: holds for everything that measures. Only the SquashFS comparison is left there, and it waits for
     the balloon answer. Patch and fidelity agents hold; the speed agent writes the erased-first-boot note.
     Cold arm ran 16:08:22 to 16:32:26 UTC and ended clean (`bench/lab-r74obs/run-cold/`, 55 of 55 files match
