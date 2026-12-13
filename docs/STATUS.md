@@ -517,6 +517,11 @@ One switch only you can flip, and two things to know:
     to a false verdict; check before the claim that the wait signal is readable). He also found that simyard
     already gives mtlvk a shader cache folder per home, so the 34.8 s stall of the issue 74 capture was a
     first-ever cold home (home b had just been rebuilt). Speed agent revises on devbox.
+    Round 2 and Neon's review 2 (14:42 UTC, `bench/lab-r74obs/neon-review-2.md`): all five items clean and
+    reproduced; one last revision. The script boots its second phone the way c82 does (direct start, 1200 s,
+    30 s CPU-time sampler), because x86Sim's `pool up` stops a second phone after 900 s. An opt-in cold-cache
+    arm is added (own empty cache folders in the run folder, home c untouched), run only if the warm run
+    shows no stall: that decides whether a first-ever cold home stalls every phone.
 
     c82 scripts (PR 83 proof), Neon's review 1 (13:16 UTC, `bench/lab-r82/neon-review-c82-scripts-1.md`):
     changes required, 3 blocking. (1) Pool member 2 on home c is marked dirty, so the two-phone step would fail
