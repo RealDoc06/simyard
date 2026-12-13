@@ -513,6 +513,13 @@ One switch only you can flip, and two things to know:
     all true (lab idle, home c on its two original mounts on 0037, MemTotal 24.6 GB, 47 GB free, dev tree at
     0038). Word given 14:51 UTC to the patch agent: `sync82.sh` from the frozen folder, 120-minute claim,
     typical run about 41 minutes. Merge bar for PR 83: OVERALL PASS, 54 of 54. Home c is on 0038 afterwards.
+    c82 runs since 14:51:34 UTC (window claimed; 8 copied scripts match on the lab).
+
+    Cache probe rerun (`probe-v3.sh`, `bench/lab-r22/scripts-r23b/`): written; Neon's review 1 (14:58 UTC,
+    `bench/lab-r22/neon-review-probe-v3-1.md`): changes required, last round. It must start both phones
+    directly with a 1200 s wait and the sampler for the second (x86Sim's `pool up` would again stop a slow
+    second phone at 900 s), clear dirty pool members first instead of stopping on them, and trap signals
+    right after the claim. Patch agent, before the SquashFS script round. It does not wait for the balloon.
 
     mtlvk cross-phone stall: Neon wants one short read-only lab observation (4th in the lab order, before the
     final table, because uncached shader compiles on one shared queue would put 30 s stalls into multi-phone
