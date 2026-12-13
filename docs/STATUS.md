@@ -86,6 +86,11 @@ timings go into `docs/BENCHMARKS.md` or the final table** except as a labelled d
 for later, not blocking: x86Sim runs its translation-cache upkeep in the middle of a boot (about 90 s in)
 even when auto-update is off; a clean upstream fix candidate. The SquashFS comparison may start after the
 gap (no earlier than 23:45:27 UTC); the first pool phone passes its gate as it stands.
+My pre-launch check for the SquashFS comparison passed at 23:45:37 UTC (`bench/lab-r22/r22c-prelaunch-check.txt`:
+gap 910 s, load 0.00, MemTotal unchanged, 23.4 GB available, 46 GB disk free, runtime mounted, pool phones
+free, hashes 12 of 12). **Launch word given to the patch agent; the run holds the lab for up to 240
+minutes.** sudo on the lab VM in this run, logged before use: the approved script drops the page cache
+before each measured run (`echo 3 | sudo -n tee /proc/sys/vm/drop_caches`, at most 9 times), nothing else.
 
 **Background, the question as it stood (2026-12-13 14:20 UTC): may I set `balloon: 0` on VM 122?** Neon's ruling today: every timing, RAM and page-cache comparison (the
 SquashFS experiment, all new `docs/BENCHMARKS.md` numbers, the final table) waits until the lab VM has fixed
