@@ -563,6 +563,17 @@ One switch only you can flip, and two things to know:
     911 s since the release, 46 GB free, MemAvailable 22.3 GB, no phone process). The launch line uses our
     own form (`cd ~ || exit 1; nohup ... &`) instead of Neon's `cd ~ && nohup ... &`, which could hold the
     ssh call open for the whole run; same script, same hash; Neon gets told with the raw files.
+    probe-v3 ran 16:49:15 to 17:25:58 UTC and ended clean: 5 of 5 criteria pass (`bench/lab-r22/raw-r2-3v3/`,
+    29 of 29 files match the manifest, I checked; report `r2-3-v3-report.md`). Both phones booted on 0038
+    (ready after 543 s and 818 s, inside the waits), 7 of 7 launches ok, MemTotal flat, pool off and clean
+    at the end. The revised sampler saw SpringBoard and backboardd in 21 of 22 samples. The probe's own
+    decision line: "OPEN the follow-up": 0 of 227 processes map or hold open the translated-code `.aot`
+    file (758 MB); they use the `.map` (462 MB) and `.idx` (190 MB). One file listing stayed on the lab
+    (it names the runtime). With Neon since 17:32 UTC, together with both mtlvk arms: what the follow-up is,
+    whether the first failure is closed as slow, why boot times spread so widely (190 to 543 s for the
+    first phone today), and which of today's numbers may be published.
+    Lab: idle. Every approved functional run has run. Only the SquashFS comparison is left, and it waits
+    for the balloon answer.
     Cold arm ran 16:08:22 to 16:32:26 UTC and ended clean (`bench/lab-r74obs/run-cold/`, 55 of 55 files match
     the manifest, I checked; report `run-cold-report.md`). Verdict again INCONCLUSIVE:NO-STALL: with empty
     Mesa and mtlvk caches the first Settings launch made no stall of 5 s or more (late buffers 1.5 to 3.6 s
