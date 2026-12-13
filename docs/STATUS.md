@@ -617,10 +617,27 @@ One switch only you can flip, and two things to know:
     freshly made or erased phone boots slower in normal use, not only on the lab. With Neon since 17:42 UTC:
     is it sound, is it worth a work order (keep or seed the record), and is the approved SquashFS
     comparison fair in this respect.
-    That review stopped at 17:43 UTC: Neon's provider quota ran out (resets in about 19 minutes). I do not
-    switch reviewer; I send it again after the reset.
+    That review stopped once on Neon's provider quota and resumed by itself after the reset.
+    Neon's ruling (18:08 UTC, `bench/lab-r22/neon-ruling-boot-spread.md`), which corrects the paragraph above:
+    - The slow boots were on members that the previous run had just erased and re-made; the runs' own
+      logs show it. But the missing prefetch record explains little of the 3x. The second phone's samples
+      are the same up to about 112 s in all three runs; the extra time is a flat SpringBoard plateau after
+      150 s (222 s long in the cold arm, 472 s in probe-v3). An erase also wipes the phone's device folder
+      (new identity, fresh data) and its Darling prefix. Host contention is still not ruled out.
+    - Product meaning: a normal release keeps the phone booted, so agents do not pay this on every lease.
+      They pay it on every new pool slot and on every member marked "to be erased".
+    - No prefetch-only patch. New design-first work order for the speed agent, devbox only
+      (`bench/work-orders/neon-2026-12-13-erased-first-boot.md`): find what the plateau is (prefetch record,
+      wiped prefix, or first-boot work of a fresh clone), specify one controlled lab experiment, list
+      candidate fixes. No code before Neon reviews the note; the lab part needs the balloon off.
+    - The approved SquashFS comparison is fair as it stands (its unmeasured first boot gives every measured
+      cycle a record and a warm prefix) and stays frozen. The final table must never mix erased first
+      boots with warm ones, and records per boot: prefetch read, folder birth times, steal, io wait, io
+      pressure, jetsam kills, memory range.
+    - Stale translated chunks (12 and 19 of 896): noise. Jetsam kills during boot: a symptom of slow
+      boots, logged passively.
     Lab: holds for everything that measures. Only the SquashFS comparison is left there, and it waits for
-    the balloon answer. Speed and fidelity agents idle.
+    the balloon answer. Patch and fidelity agents hold; the speed agent writes the erased-first-boot note.
     Cold arm ran 16:08:22 to 16:32:26 UTC and ended clean (`bench/lab-r74obs/run-cold/`, 55 of 55 files match
     the manifest, I checked; report `run-cold-report.md`). Verdict again INCONCLUSIVE:NO-STALL: with empty
     Mesa and mtlvk caches the first Settings launch made no stall of 5 s or more (late buffers 1.5 to 3.6 s
