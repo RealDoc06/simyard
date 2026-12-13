@@ -590,7 +590,12 @@ One switch only you can flip, and two things to know:
       punched file is refused, not read as zeros): about 400 MB saved if only code is punched, about 750 MB
       with the tables. Option B (no `.aot` at all): needs a new format and loader entry, so it hits Neon's
       stop condition. The author recommends stopping B, and stopping A unless Neon accepts a full rebuild
-      as the recovery path. Waits for Neon (quota).
+      as the recovery path.
+      **Neon's decision (18:07 UTC, `bench/work-orders/neon-review-r23-followup-design-stop.md`): stop the
+      follow-up. No patch, no lab read.** Reason: it would save about 0.75 GB once per home (not per phone),
+      and cost a second patched upstream repo (dynarmic) plus a full re-translation after every translator
+      rebuild, which a pin bump causes. Keeping the `.aot` keeps recovery fast and our patch set small. He
+      verified the note's claims in the source. Nothing smaller is kept.
     - Boot times spread 3x today on the same home and patch set (first phone 190, 453, 543 s; second 272,
       488, 818 s; memory flat). Neon wants that explained before any boot number goes into the table.
       Cheapest first: a read-only look at the logs probe-v3 left on home c (patch agent, now); then io
