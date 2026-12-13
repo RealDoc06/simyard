@@ -251,8 +251,14 @@ One switch only you can flip, and two things to know:
     The patch agent fixes them off the lab; the revised patch returns to Neon, then a 35 to 45 minute lab
     test Neon specified (broken template boot, broken member boot with an immediate retry, a stop during
     boot, a warm and a first boot). **Fixed at 44179a8; Neon's re-review: code approved pending the lab
-    test.** Not compiled yet (devbox does no builds); the lab test's second step is the first build. It
-    runs after the repeat.
+    test.** Not compiled yet (devbox does no builds); the lab test's second step is the first build.
+  - **The ext4 against tuned-btrfs repeat stopped in its setup (2026-12-13 04:43 lab time): no cycle ran,
+    no verdict.** The script was wrong, not the phones: x86Sim's device delete returns an error for a
+    booted phone even when it worked (it leaves a small work folder), and the pool keeps listing a deleted
+    member as "missing"; the script read both as failure. Setup itself ran (template first boot plus phone
+    1 in 990 s on ext4). None of the logged sudo forms ran. The speed agent prepares a fixed script for
+    Neon; the rerun follows PR #77's lab test, which has the lab now. The speed agent's results (the three
+    file-system runs, PR #70's check) are on devbox too now.
   - **Fidelity check running since 01:37 lab time, stopped once.** The trim freed 32.4 MB on the template
     (474.7 to 442.5 MB), no trash left. The first baseline phone reached Home in 373 s and has its Home
     captures; then the run stopped on a bug in our own code on main: `src/record.ts` fails to record a
