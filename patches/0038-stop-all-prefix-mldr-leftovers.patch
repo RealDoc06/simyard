@@ -1,0 +1,229 @@
+Subject: [PATCH] boot: a container stop ends every mldr holding the prefix
+
+container::stop's last step ends the container's leftovers: its
+darlingserver and the mldr processes that hold the prefix overlay mount.
+Only the namespace's pid 1 mldr counted. When pid 1 is killed, the
+kernel clears its mount namespace before it has ended and reaped the
+namespace's other processes, so leftovers() found nothing while the
+bootstrap daemons (launchctl, memberd, shellspawn, securityd...) still
+held the prefix and the phone's A64_DEVICE. A clone, erase or saved save
+right after a stop, or after a boot that failed fast, answered "stop the
+device first" (issue #82, seen on a warm page cache).
+
+- leftovers() matches every mldr whose mountinfo has a mount at exactly
+  the prefix or its resolved path (has_prefix_mount: field 5 only, so no
+  sibling prefix, submount, source or option), and a darlingserver of
+  the prefix as given or resolved.
+- The kill-and-wait loop moves unchanged into stop_leftovers()
+  (SIGKILL, every 100 ms, 5 s at most), called where it was.
+---
+ tools/launcher/core/src/boot/container.rs | 174 ++++++++++++++++++++--
+ 1 file changed, 159 insertions(+), 15 deletions(-)
+
+diff --git a/tools/launcher/core/src/boot/container.rs b/tools/launcher/core/src/boot/container.rs
+index 4cd5f1c..af4cb75 100644
+--- a/tools/launcher/core/src/boot/container.rs
++++ b/tools/launcher/core/src/boot/container.rs
+@@ -40,20 +40,48 @@ pub fn launchers(darling: &Path, dev: &Path, st: &Path, prefix: &Path) -> Vec<u3
+         .collect()
+ }
+ 
+-/// This prefix's darlingserver and the pid-1 launchd of its namespace (Darling processes run under mldr; this
+-/// prefix's when its mount table has the prefix overlay mounted at exactly the prefix)
++/// Whether a /proc/<pid>/mountinfo has a mount at exactly `pre` or `real` (field 5, the mount point): not a sibling
++/// prefix (`<pre>2`), not a submount (`<pre>/proc`), not the prefix in the source or options. An exited process (a
++/// zombie) has an empty mountinfo.
++fn has_prefix_mount(mountinfo: &str, pre: &str, real: &str) -> bool {
++    mountinfo.lines().any(|l| l.split(' ').nth(4).is_some_and(|m| m == pre || m == real))
++}
++
++/// This prefix's darlingserver and every Darling process (they run under mldr) whose mount table has the prefix
++/// overlay mounted at exactly the prefix, as given or resolved. Not only the namespace's pid 1: when pid 1 is killed
++/// the kernel clears its mount namespace before it has ended and reaped the namespace's other processes, so the
++/// bootstrap daemons (launchctl, memberd, securityd...) still hold the prefix and the phone's A64_DEVICE for a moment
++/// after pid 1 shows none, and an erase, clone or saved save right after the stop found the phone booted (simyard 0038).
+ fn leftovers(prefix: &Path) -> Vec<u32> {
+     let pre = prefix.to_string_lossy();
++    let real_p = proc::realpath(prefix);
++    let real = real_p.to_string_lossy();
+     Proc::all()
+         .filter(|p| match p.comm().as_str() {
+-            "darlingserver" => p.argv().get(1).is_some_and(|a| *a == pre),
+-            "mldr" => p.status("NSpid").is_some_and(|v| v.split_whitespace().last() == Some("1")) && p.mountinfo().lines().any(|l| l.split(' ').nth(4) == Some(&pre)),
++            "darlingserver" => p.argv().get(1).is_some_and(|a| *a == pre || *a == real),
++            "mldr" => has_prefix_mount(&p.mountinfo(), &pre, &real),
+             _ => false,
+         })
+         .map(|p| p.0)
+         .collect()
+ }
+ 
++/// Ends the container's leftovers (`leftovers`) after its darling shutdown: SIGKILL, then again every 100 ms until
++/// none is left, 5 s at most (one stuck in uninterruptible IO does not hold the stop longer)
++fn stop_leftovers(prefix: &Path) {
++    for i in 0..50 {
++        let left = leftovers(prefix);
++        if left.is_empty() {
++            break;
++        }
++        if i == 0 || i == 19 {
++            tracing::info!("ending leftover container processes of {}: {left:?}", prefix.display());
++        }
++        left.iter().for_each(|p| proc::kill(*p, libc::SIGKILL));
++        std::thread::sleep(Duration::from_millis(100));
++    }
++}
++
+ /// The boot's page-cache warmer: `x86sim ctl prefetch apply HOT...`, which `inner` starts detached in the phone's scope
+ /// (its reads count against the scope's IO cap). simyard 0037: without the phone's identity in its environment.
+ /// crate::devlife::boot_processes counts any process with the phone's A64_DEVICE as booting it, so a warmer that
+@@ -127,17 +155,7 @@ pub fn stop(darling: &Path, dev: &Path, st: &Path, prefix: &Path) {
+         proc::kill(b.pid, libc::SIGTERM);
+     }
+     let _ = crate::devlife::run_within(Command::new(darling).arg("shutdown").env("DPREFIX", prefix).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()), Duration::from_secs(30));
+-    for i in 0..50 {
+-        let left = leftovers(prefix);
+-        if left.is_empty() {
+-            break;
+-        }
+-        if i == 0 || i == 19 {
+-            tracing::info!("ending leftover container processes of {}: {left:?}", prefix.display());
+-        }
+-        left.iter().for_each(|p| proc::kill(*p, libc::SIGKILL));
+-        std::thread::sleep(Duration::from_millis(100));
+-    }
++    stop_leftovers(prefix);
+     // its scope's join loop polls on for up to 3 s: erase / clone right after a stop found the phone still starting
+     for p in Proc::all().filter(|p| p.comm() == "x86sim-ctl" && p.argv().get(1..4).is_some_and(|a| a == ["ctl", "boot", "join"]) && p.var("DPREFIX").is_some_and(|d| Path::new(&d) == prefix)) {
+         proc::kill(p.0, libc::SIGTERM);
+@@ -517,4 +535,130 @@ mod tests {
+         stop.store(true, std::sync::atomic::Ordering::Relaxed);
+         churn.join().unwrap();
+     }
++
++    /// 0038: a process holds the prefix when its mountinfo has a mount at exactly the prefix (or its resolved path)
++    #[test]
++    fn has_prefix_mount_matches_exact_mount_point() {
++        let (pre, real) = ("/h/var/a64prefix-phone", "/data/var/a64prefix-phone");
++        let line = |mp: &str| format!("812 790 0:58 / {mp} rw,relatime shared:401 - overlay overlay rw,lowerdir=/rt,upperdir=/u,workdir=/w");
++        assert!(has_prefix_mount(&format!("{}\n{}", line("/"), line(pre)), pre, real), "the prefix");
++        assert!(has_prefix_mount(&line(real), pre, real), "its resolved path (the prefix a link)");
++        for mp in ["/h/var/a64prefix-phone2", "/h/var/a64prefix-phone-other", "/h/var/a64prefix-phone/proc", "/h/var"] {
++            assert!(!has_prefix_mount(&line(mp), pre, real), "{mp}");
++        }
++        let elsewhere = format!("812 790 0:58 / /mnt rw - overlay {pre} rw,lowerdir={pre},upperdir={real}");
++        assert!(!has_prefix_mount(&elsewhere, pre, real), "the prefix in source and options only");
++        assert!(!has_prefix_mount("", pre, real), "an exited process");
++    }
++
++    /// 0038 stand-ins: a temp dir with prefixes a64prefix-phone, a64prefix-phone2, a64prefix-other, prefix-link (a
++    /// link to a64prefix-phone) and mldr (a link to /bin/sh: comm mldr), its path resolved
++    fn mldr_dir(name: &str) -> std::path::PathBuf {
++        let t = std::env::temp_dir().join(format!("x86sim-{name}-{}", std::process::id()));
++        let _ = std::fs::remove_dir_all(&t);
++        for d in ["a64prefix-phone", "a64prefix-phone2", "a64prefix-other"] {
++            std::fs::create_dir_all(t.join(d)).unwrap();
++        }
++        let t = t.canonicalize().unwrap();
++        std::os::unix::fs::symlink(t.join("a64prefix-phone"), t.join("prefix-link")).unwrap();
++        std::os::unix::fs::symlink("/bin/sh", t.join("mldr")).unwrap();
++        t
++    }
++
++    /// 0038 stand-in container: `unshare -r -m -p -f` whose pid 1 (sh) bind-mounts `mnt` on itself and runs `mldr` as
++    /// its child, so the mldr holding the mount is no pid 1 (issue #82). The unshare child, the host pids of its pid 1
++    /// and its mldr (found through their parents, never by name), and whether that mldr came up within 5 s holding
++    /// the mount (no unprivileged namespaces: it did not).
++    fn ns_mldr(t: &Path, mnt: &Path) -> (std::process::Child, Vec<u32>, Option<u32>) {
++        let sh = "mount --bind \"$1\" \"$1\" || exit 1; \"$2\" -c 'while :; do sleep 0.2; done' & wait";
++        let mut ch = Command::new("unshare").args(["-r", "-m", "-p", "-f", "--kill-child", "sh", "-c", sh, "sh"]).arg(mnt).arg(t.join("mldr")).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
++        let (u, m) = (ch.id(), mnt.to_string_lossy());
++        for _ in 0..100 {
++            let init: Vec<u32> = Proc::all().filter(|p| p.ppid() == u).map(|p| p.0).collect();
++            let kid = Proc::all().find(|p| init.contains(&p.ppid()) && p.comm() == "mldr" && has_prefix_mount(&p.mountinfo(), &m, &m));
++            if let Some(k) = kid {
++                return (ch, vec![init[0], k.0], Some(k.0));
++            }
++            if ch.try_wait().is_ok_and(|s| s.is_some()) {
++                break;
++            }
++            std::thread::sleep(Duration::from_millis(50));
++        }
++        let init = Proc::all().filter(|p| p.ppid() == u).map(|p| p.0).collect();
++        (ch, init, None)
++    }
++
++    /// Ends the stand-ins this test spawned (its children, and the namespaces' processes it found through them) and
++    /// waits up to 2 s for them to go
++    fn end_spawned(kids: Vec<std::process::Child>, pids: &[u32]) {
++        for mut k in kids {
++            let _ = k.kill();
++            let _ = k.wait();
++        }
++        pids.iter().for_each(|p| proc::kill(*p, libc::SIGKILL));
++        for _ in 0..40 {
++            if pids.iter().all(|p| !Proc(*p).alive()) {
++                break;
++            }
++            std::thread::sleep(Duration::from_millis(50));
++        }
++    }
++
++    /// 0038: the leftovers of a prefix are every mldr holding it, not only pid 1: never a sibling prefix's
++    /// (a64prefix-phone2), another prefix's, an mldr with no prefix mount, or a pid 1 that is no mldr
++    #[test]
++    fn leftovers_finds_non_pid1_mldr_holding_prefix() {
++        let t = mldr_dir("leftovers");
++        let (phone, link) = (t.join("a64prefix-phone"), t.join("prefix-link"));
++        let (mut kids, mut pids, mut ours) = (vec![], vec![], vec![]);
++        for d in ["a64prefix-phone", "a64prefix-phone2", "a64prefix-other"] {
++            let (ch, p, m) = ns_mldr(&t, &t.join(d));
++            kids.push(ch);
++            pids.extend(p);
++            ours.push(m);
++        }
++        let host = Command::new(t.join("mldr")).args(["-c", "while :; do sleep 0.2; done"]).stdout(Stdio::null()).spawn().unwrap();
++        let host_pid = host.id();
++        kids.push(host);
++        let nspid = ours[0].and_then(|a| Proc(a).status("NSpid"));
++        let got = (leftovers(&phone), leftovers(&link));
++        end_spawned(kids, &pids);
++        let _ = std::fs::remove_dir_all(&t);
++        let [Some(a), Some(_), Some(_)] = ours[..] else {
++            eprintln!("no unprivileged pid and mount namespaces here: not tested");
++            return;
++        };
++        assert_ne!(nspid.as_deref().and_then(|v| v.split_whitespace().last()), Some("1"), "the stand-in mldr is no pid 1");
++        assert_eq!(got.0, vec![a], "the prefix's mldr only (host mldr {host_pid}, the others' and pid 1 not)");
++        assert_eq!(got.1, vec![a], "through a link to the prefix");
++    }
++
++    /// 0038: the stop's leftover loop ends a prefix's non-pid-1 mldr, spares another prefix's, and returns at once
++    /// when none is left
++    #[test]
++    fn stop_leftovers_ends_non_pid1_mldr_and_spares_other_prefix() {
++        let t = mldr_dir("stop-leftovers");
++        let (phone, other) = (t.join("a64prefix-phone"), t.join("a64prefix-other"));
++        let (a, mut pids, am) = ns_mldr(&t, &phone);
++        let (b, bp, bm) = ns_mldr(&t, &other);
++        pids.extend(bp);
++        let mut got = None;
++        if let (Some(am), Some(bm)) = (am, bm) {
++            stop_leftovers(&phone);
++            let left = leftovers(&phone);
++            let alive = (Proc(am).alive(), Proc(bm).alive());
++            let t0 = std::time::Instant::now();
++            stop_leftovers(&phone);
++            got = Some((left, alive, t0.elapsed()));
++        }
++        end_spawned(vec![a, b], &pids);
++        let _ = std::fs::remove_dir_all(&t);
++        let Some((left, alive, empty)) = got else {
++            eprintln!("no unprivileged pid and mount namespaces here: not tested");
++            return;
++        };
++        assert_eq!(left, Vec::<u32>::new(), "none of the prefix's left");
++        assert_eq!(alive, (false, true), "its mldr ended, the other prefix's not");
++        assert!(empty < Duration::from_millis(100), "with none left it returns at once ({empty:?})");
++    }
+ }
