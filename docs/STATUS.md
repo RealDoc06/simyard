@@ -507,6 +507,9 @@ One switch only you can flip, and two things to know:
     must not move at all (stop on the first change), the gate rejects a dirty or leased first member, the dead
     c80 branch goes. Patch agent, after the c82 revision and `probe-v3.sh`. Note for the balloon change: the
     VM may need a full stop and start for it to take effect; the run checks this itself.
+    Round 2 of the revised SquashFS scripts (r22.sh e16e9707, lib22 8f4a64ce; author's numbers: stubs 119 and
+    227 checks with 0 mismatches, 7 of 7 mutations caught) went to Neon at 15:14 UTC. I checked the 12 hashes.
+    The run itself still waits for the balloon answer.
 
     c82 (PR 83 proof): Neon signed off round 3 (14:49 UTC, `bench/lab-r82/neon-review-c82-scripts-3-approved.md`;
     c82 710c6551, lib82 b0e443da; he reproduced every stub number). His pre-run checks done by me at 14:50 UTC,
