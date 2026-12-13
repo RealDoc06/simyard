@@ -388,6 +388,14 @@ One switch only you can flip, and two things to know:
     exits 1 on the lab (two shim patches skipped, no iOS toolchain there) and the stub had faked a clean
     exit. It runs on home c as installed (the #80 fix included), 15 minutes after the capture releases
     the lab. Review texts: `bench/lab-r22/neon-recheck-part1.md`, `neon-recheck-part1b-approved.md`.
+    **Neon approved the fixed #80 check too (12:07 lab time)**, after two rounds: it now empties the
+    cached pages of both prefetch lists and of the runtime image (read only, no sudo) before each boot,
+    logs every launcher helper process, and keeps the boot logs. He wrote down what merges PR #81 and
+    what does not (`bench/lab-r22/neon-recheck-c80v2-2-approved.md`). Lab order: the #74 capture
+    (running), the SquashFS experiment, the fixed #80 check, the cache probe. **Issue #82 has Neon's work
+    order** (`bench/work-orders/neon-2026-12-13-issue82-0038.md`): patch 0038, one file, stop waits for
+    every container process holding the phone's mount; the patch agent builds it on devbox as a draft PR
+    stacked on #81, with its own lab window later.
     Near miss on devbox (patch agent, testing): a queued `pkill -x x86sim-ctl` would have hit devbox's
     running phone; an earlier pkill killed the agent's own shell first, so it never ran. Rule now: no
     pkill anywhere, devbox included. The BENCHMARKS section is PR #79: Neon asked for seven wording
