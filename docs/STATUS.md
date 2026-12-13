@@ -543,6 +543,10 @@ One switch only you can flip, and two things to know:
     window held, 1033 s since the last release, tree at e12cf542, 46 GB free, MemAvailable 22.2 GB, MemTotal
     24.6 GB, no phone process, home c on its two original mounts. Word for the warm arm given to the speed
     agent at 15:35 UTC (60-minute claim). The patch agent stays off the lab meanwhile.
+    Warm arm running: window claimed 15:35:31 UTC, 21 of 21 hashes checked before the start.
+    probe-v3 round 3 (c6f041c6; only the sampler's lookup changed, I checked the rest is identical to round
+    2; author's numbers: stub 37 checks, 0 mismatches; 17 of 17 mutations caught, leftovers reaped) went to
+    Neon for sign-off at 15:47 UTC.
 
     Cache probe rerun (`probe-v3.sh`, `bench/lab-r22/scripts-r23b/`): written; Neon's review 1 (14:58 UTC,
     `bench/lab-r22/neon-review-probe-v3-1.md`): changes required, last round. It must start both phones
