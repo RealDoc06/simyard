@@ -378,6 +378,11 @@ One switch only you can flip, and two things to know:
     experiment may run before that**, on home c as installed, after a small script edit (skip the gate;
     a memory rule that would otherwise have stopped it at run 2 because the lab's memory steps by 100 MB)
     and Neon's re-check of the new hash. The patch agent is on both.
+    **The #74 capture has the lab since 11:06 lab time** (speed agent, home b, about 90 minutes, at most
+    120; no sudo). Neon approved its scripts on the fourth look
+    (`bench/work-orders/r74/neon-review-4-approved.md`). I gave it the idle lab ahead of the SquashFS
+    experiment, whose script edit still needs Neon; that experiment follows 15 minutes after the capture
+    ends.
     Near miss on devbox (patch agent, testing): a queued `pkill -x x86sim-ctl` would have hit devbox's
     running phone; an earlier pkill killed the agent's own shell first, so it never ran. Rule now: no
     pkill anywhere, devbox included. The BENCHMARKS section is PR #79: Neon asked for seven wording
