@@ -266,6 +266,13 @@ One switch only you can flip, and two things to know:
     next to the early one, and runs the "launchd never appears" case live once, with a bounded lock.
     Neon found the lock hold in the draft script would have leaked for 10 minutes; fixed before any run.
     Pass or fail is read from fixed limits Neon set. His text is on devbox under `bench/lab-pr77/`.
+    Neon's first re-check of the rewritten scripts asked for seven more changes (three pass/fail checks
+    that could not pass, a process-id reuse gap in the late kill, an interrupted run could leave a phone
+    booting); done, with a stub test over all 60 pass/fail lines, and back with Neon. One side effect
+    found and stopped: the author's dry check wrote unreferenced git objects into the x86Sim source cache
+    under devbox's simyard data (no refs, files or checkouts touched). They stay; nothing is deleted.
+  - **The repeat's rerun is going:** cycle 1 (ext4) done, cycle 2 (btrfs) reached Home 582 s after
+    `pool up` began, at 07:37 lab time. Two cycles left.
   - **The repeat's rerun has the lab since 06:50 lab time** (speed agent, home b, `repeat-v2.sh`).
   - **The ext4 against tuned-btrfs repeat stopped in its setup (2026-12-13 04:43 lab time): no cycle ran,
     no verdict.** The script was wrong, not the phones: x86Sim's device delete returns an error for a
