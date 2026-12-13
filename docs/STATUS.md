@@ -234,8 +234,12 @@ One switch only you can flip, and two things to know:
     soon as 32 blocks a phone translated by itself are missing from them, so every boot ages some (192
     before a refresh, 0 after, 69 after two more boots); no key changed and PR #70 did not cause it. The
     check therefore compares the image's identity between captures, not its out-of-date count, after one
-    more refresh. Open: two chunk files had been deleted, cause unknown; the patch agent reads the code
-    paths that can delete one (the merged fold, 0070, included) right after the fidelity check.
+    more refresh. The two deleted chunk files: from reading the code, nothing merged can delete a chunk
+    file and keep its record (maintain, update, the merged fold 0070 and the sweeps were each ruled out).
+    The likely cause is the first, never merged version of 0070 that ran on that lab home on 12-11 and
+    12-12 and did exactly that; the two libraries were outside the plan when the cache was healed and came
+    back in as training grew. Not confirmed yet: one grep of the heal's status file settles it after the
+    fidelity check.
   - **PR #72** (patch agent, draft: 0071 live log trim + 0072 template trim). **Neon, 2026-12-12: changes
     needed.** (1) The template trim's headline was wrong for our target: the 126 MB "saved" was almost all
     `uuidtext` (130 MB), which clones share for free on XFS or btrfs and each rebuild (116 MB) when it is deleted, so
