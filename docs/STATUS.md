@@ -553,6 +553,9 @@ One switch only you can flip, and two things to know:
     probe-v3 round 3 (c6f041c6; only the sampler's lookup changed, I checked the rest is identical to round
     2; author's numbers: stub 37 checks, 0 mismatches; 17 of 17 mutations caught, leftovers reaped) went to
     Neon for sign-off at 15:47 UTC.
+    Neon signed round 3 off (`bench/lab-r22/neon-review-probe-v3-3-approved.md`, relayed 15:58 UTC): approved
+    to run at probe-v3 c6f041c6; he reproduced 37 of 37 and 17 of 17. Folder frozen. It runs after the mtlvk
+    observation (cold arm included) has ended clean, plus the 15-minute gap, on my word.
 
     Cache probe rerun (`probe-v3.sh`, `bench/lab-r22/scripts-r23b/`): written; Neon's review 1 (14:58 UTC,
     `bench/lab-r22/neon-review-probe-v3-1.md`): changes required, last round. It must start both phones
