@@ -258,7 +258,11 @@ One switch only you can flip, and two things to know:
     member as "missing"; the script read both as failure. Setup itself ran (template first boot plus phone
     1 in 990 s on ext4). None of the logged sudo forms ran. The speed agent prepares a fixed script for
     Neon; the rerun follows PR #77's lab test, which has the lab now. The speed agent's results (the three
-    file-system runs, PR #70's check) are on devbox too now.
+    file-system runs, PR #70's check) are on devbox too now. **Neon approved the fixed script to run
+    (`repeat-v2.sh`, sha256 5c233a65..., one changed block: the delete step).** Conditions for the rerun:
+    the aborted run's folder is moved aside first, one translated-code update before it and none during
+    it, patch set confirmed. The aborted run's setup time (990 s) is kept as a labelled side note, outside
+    every median.
   - **Fidelity check running since 01:37 lab time, stopped once.** The trim freed 32.4 MB on the template
     (474.7 to 442.5 MB), no trash left. The first baseline phone reached Home in 373 s and has its Home
     captures; then the run stopped on a bug in our own code on main: `src/record.ts` fails to record a
