@@ -16,8 +16,20 @@ T3 Code setting, `args` from `/home/doc/code/simyard/src/cli.ts` to the copy's `
 setting it back)? That restores what worked until the real switch to v0.12.0 in a window you name. I
 change nothing in T3 Code's settings without your answer.
 
-**The updated before/after performance table now waits on one answer from Doc (2026-12-13 14:20 UTC):
-may I set `balloon: 0` on VM 122?** Neon's ruling today: every timing, RAM and page-cache comparison (the
+**Doc answered at 22:00 UTC on 2026-12-13: "yes, set balloon 0 on vm 122". Doing it now (written before
+acting).** What I touch on nodo-3: VM 122 only. `qm set 122 --balloon 0`, then, because Proxmox applies a
+removed balloon only at the next start, `qm shutdown 122` and `qm start 122`. No other guest, no storage.
+VM 122 already holds its full 24 GB and nodo-3 has 28 GB available, so nothing is taken from the other
+guests at this moment; from now on the lab simply never gives memory back. The lab was idle when I checked
+(22:01 UTC: no phone, no window, 46 GB free). The restart ends things on the lab that I put back or note:
+home c's phone volume (`~/sy/c/phones-xfs.img`, mounted by hand since 2026-12-06) needs one
+`sudo mount -o loop` on the lab, which I run right after the start and before any phone tool; the runtime
+mounts of homes b and c (apfs-fuse and fuse-overlayfs) and `/tmp` (in memory on the lab) are gone and the
+page cache is cold, which Neon rules on before the first run; four leftover watcher and sleep processes
+from old runs end with the restart. Lab state before the restart is saved in
+`~/.local/share/simyard/bench/lab-balloon/pre/` (11 files; the mount and process lists stay on the lab).
+
+**Background, the question as it stood (2026-12-13 14:20 UTC): may I set `balloon: 0` on VM 122?** Neon's ruling today: every timing, RAM and page-cache comparison (the
 SquashFS experiment, all new `docs/BENCHMARKS.md` numbers, the final table) waits until the lab VM has fixed
 memory. What the balloon cost today: it took 5.2 GB during the cache probe (24.0 to 18.8 GB, 176 of 189
 samples) and 3.8 GB during the issue 74 capture; the probe's second phone then missed Home and the window
