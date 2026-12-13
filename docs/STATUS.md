@@ -282,6 +282,14 @@ One switch only you can flip, and two things to know:
     against the reference, which was captured settled and warm, so those two do not compare like with
     like. No run has yet captured a phone after the live log trim fired (capture phones run with the idle
     watcher off).
+  - **Neon accepted that as the fidelity sign-off for merged main (2026-12-13).** The clock digits are
+    explained: patch 0061 keeps a narrow space after "9:41" that centres the label 1 pt further left, as
+    Apple's simulator does, and that patch is skipped on the lab. To verify once on devbox, where it
+    builds, when main lands there; it blocks nothing. The final five-phone run also records Settings
+    opening a second time (warm), for a like-for-like recording score. Neon's note for the lab: two
+    untrimmed boots differed by 49%, so timing comparisons there stay interleaved and are read as medians,
+    and a multi-GB disk saving is not rejected on one slow boot. A short `docs/FIDELITY.md` section for
+    this run is being written by the fidelity agent.
   - **PR #72** (patch agent, draft: 0071 live log trim + 0072 template trim). **Neon, 2026-12-12: changes
     needed.** (1) The template trim's headline was wrong for our target: the 126 MB "saved" was almost all
     `uuidtext` (130 MB), which clones share for free on XFS or btrfs and each rebuild (116 MB) when it is deleted, so
