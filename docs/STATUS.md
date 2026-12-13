@@ -396,6 +396,11 @@ One switch only you can flip, and two things to know:
     order** (`bench/work-orders/neon-2026-12-13-issue82-0038.md`): patch 0038, one file, stop waits for
     every container process holding the phone's mount; the patch agent builds it on devbox as a draft PR
     stacked on #81, with its own lab window later.
+    **Patch 0038 (issue #82) is draft PR #83, stacked on #81; Neon approved its code at 9e7163d, merge
+    waits for the lab check** (`bench/lab-r82/neon-review-pr83-code.md`). One upstream file: stop ends
+    and waits for every container process holding the phone's mount. Built and tested on devbox in a
+    2.6 GB scratch folder (deleted; about 10 minutes of CPU; the running phone untouched). Its lab script
+    is being written; its window comes after the fixed #80 check and the cache probe.
     Near miss on devbox (patch agent, testing): a queued `pkill -x x86sim-ctl` would have hit devbox's
     running phone; an earlier pkill killed the agent's own shell first, so it never ran. Rule now: no
     pkill anywhere, devbox included. The BENCHMARKS section is PR #79: Neon asked for seven wording
