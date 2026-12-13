@@ -250,6 +250,15 @@ One switch only you can flip, and two things to know:
     that `record_start` from the CLI and the MCP server always has a lease, so agents were not affected.
     Neon's ruling on the consequence: the second baseline phone runs in full and supplies
     the Settings baseline, and a spare untrimmed clone is kept in reserve.
+  - **Fidelity check: the template trim FAILS at Settings (2026-12-13 03:07 lab time, one sample each).**
+    About 36 s after Settings first opens on a trimmed phone, every row icon is a grey placeholder where
+    the untrimmed phone has them drawn; General shows the same at 10 s; both are identical by 180 s. Scores
+    at 30 s: whole screen 0.9907 with 2.4% of pixels off (bar 0.99 and 1%), rows 0.9848 and 3.2%. "Slower
+    to fill in" is a FAIL by Neon's rule. It points at the LaunchServices database the trim deletes (about
+    half of the 32 MB). Boot to Home was 19 and 26% slower on the trimmed phones than on one baseline, but
+    the two baselines differ by 49% from each other, so that is not evidence yet. Running now: a third
+    untrimmed phone for a second baseline. With Neon: drop that path and re-check, or close 0072. PR #72
+    stays a draft; nothing of it merges.
   - **PR #72** (patch agent, draft: 0071 live log trim + 0072 template trim). **Neon, 2026-12-12: changes
     needed.** (1) The template trim's headline was wrong for our target: the 126 MB "saved" was almost all
     `uuidtext` (130 MB), which clones share for free on XFS or btrfs and each rebuild (116 MB) when it is deleted, so
