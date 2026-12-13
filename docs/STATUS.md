@@ -662,6 +662,14 @@ One switch only you can flip, and two things to know:
     of 13, sync 25 of 25, 15 of 15 mutations caught, no test process left). I checked the 22 hashes and
     the reused helpers. With Neon for review since 19:02 UTC. The sync script refuses any lab access until
     the balloon answer is confirmed. The optional fourth arm is not built; Neon picks its form.
+    Neon's review 1 (19:11 UTC, `bench/lab-efb/neon-review-1.md`): changes required. Two real bugs the test
+    stand-in had hidden, each of which would have broken the lab run: the erase arm would not have erased
+    (a phone taken with "no reset" is not marked for erasing when forced down; I read the source lines:
+    true), and the re-clone arm would have failed at release (stopping a leased phone drops its lease).
+    Fixes: take with the default reset and check the phone really is marked; let x86Sim's own reset worker
+    stop and re-clone; make the stand-in behave like the real tool so it catches both. Plus a cutoff
+    check after a re-warm and three small items. The fourth arm, if wanted later, uses x86Sim's own
+    prefetch-off switch, no deleting. Speed agent revises on devbox.
     Lab: holds for everything that measures. Only the SquashFS comparison is left there, and it waits for
     the balloon answer. Patch and fidelity agents hold; the speed agent writes the erased-first-boot note.
     Cold arm ran 16:08:22 to 16:32:26 UTC and ended clean (`bench/lab-r74obs/run-cold/`, 55 of 55 files match
