@@ -271,9 +271,10 @@ One switch only you can flip, and two things to know:
     comment.** The second untrimmed baseline is pixel-identical to the first at every Settings moment, so
     the placeholders are the trim's doing. A second trimmed phone also failed Home at 180 s (icons still in
     their 60 s state). Boot to Home: 662 and 698 s trimmed against 373, 380 and 555 s untrimmed. The
-    trimmed phone rebuilt the LaunchServices database before Home but wrote 2 icon-cache files in the 30 s
-    after Settings opened, against 19 on each untrimmed phone (consistent with that path, not proven as the
-    only cause).
+    trimmed phone rebuilt the LaunchServices database before Home but filled the icon cache more slowly
+    after Settings opened (a look at file times after the run counted 2 files in 30 s against 19 on each
+    untrimmed phone; those counts were not saved before the phones were deleted, and the one saved snapshot,
+    an untrimmed phone, shows 15; consistent with that path, not proven as the only cause).
   - **Sign-off for what is merged (three untrimmed phones against the Apple reference): settled screens
     match everywhere except the status-bar clock digits** (Home 600 s, Settings 180 s, General 60 s: all
     regions pass but the status bar, 0.9893 and 0.9848 against the 0.99 bar, only the "9:41" digits).
@@ -289,7 +290,10 @@ One switch only you can flip, and two things to know:
     opening a second time (warm), for a like-for-like recording score. Neon's note for the lab: two
     untrimmed boots differed by 49%, so timing comparisons there stay interleaved and are read as medians,
     and a multi-GB disk saving is not rejected on one slow boot. A short `docs/FIDELITY.md` section for
-    this run is being written by the fidelity agent.
+    this run is being written by the fidelity agent (PR #78, draft). Neon's review of it: five wording
+    fixes, among them two numbers that reached reports without a saved file behind them (the icon-cache
+    counts above, and a pixel count for the clock on Home). Rule from now on: a number goes into a file in
+    the run's folder before it goes into a report.
   - **PR #72** (patch agent, draft: 0071 live log trim + 0072 template trim). **Neon, 2026-12-12: changes
     needed.** (1) The template trim's headline was wrong for our target: the 126 MB "saved" was almost all
     `uuidtext` (130 MB), which clones share for free on XFS or btrfs and each rebuild (116 MB) when it is deleted, so
