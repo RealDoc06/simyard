@@ -1,6 +1,21 @@
 # Status
 
 ## Blocked / needs Doc
+**simyard on devbox has been broken for every T3 Code thread since 2026-12-11 14:05 (found 2026-12-13
+11:20). My mistake.** I wrote here that the checkout in `/home/doc/code/simyard` stays at d18a0e9 and I
+never checked it. It did not stay: something fast-forwards that checkout about 30 s after every push to
+main (66 `pull --ff-only` entries in its reflog; I never ran one; T3 Code's git driver has that pull, I
+have not traced what triggers it). The first pull brought PR #61, so the registered MCP server has looked
+for x86Sim v0.12.0 since then, and devbox only has v0.10.2. Every simyard tool that needs a phone fails
+with `spawn .../x86sim-0.12.0-x86_64.AppImage ENOENT`, `simyard ls` included (checked through the MCP
+tool). The phone that was running (s41120f3-1, up since 2026-12-10 11:37) is still running, untouched and
+unreachable through simyard. Nothing was deleted. Prepared, not switched on: a copy pinned at d18a0e9 in
+`~/.local/share/simyard/worktrees/live` (detached, 206 MB, cannot be pulled); `simyard ls` from it works
+against the live install. **Question for Doc:** may I point the registered MCP server at that copy (one
+T3 Code setting, `args` from `/home/doc/code/simyard/src/cli.ts` to the copy's `src/cli.ts`; undone by
+setting it back)? That restores what worked until the real switch to v0.12.0 in a window you name. I
+change nothing in T3 Code's settings without your answer.
+
 **Lab VM memory (2026-12-11): the lab has 12 GB, not 24.** VM 122 is set to 24 GB with a balloon minimum of
 12 GB. nodo-3's guests use 100 of 125 GB, so Proxmox shrank the lab to its minimum (read only: `qm config 122`
 and `free` on nodo-3; nothing changed). Effect: three phones held for 75 minutes hung the lab, and the
@@ -51,6 +66,7 @@ someone's next 27.2 boot by about 12 minutes. With room back I delete nothing. S
 1. Answered 2026-12-11: Doc said merge. PR #61 (x86Sim v0.12.0 and the branch series) is merged as dedfe5f.
    **devbox still runs v0.10.2:** the registered MCP server runs from the checkout in `/home/doc/code/simyard`,
    which I leave at d18a0e9 until Doc names a maintenance window (other projects take phones through it).
+   **Wrong since 2026-12-11 14:05: that checkout follows main. See the top of this file.**
    Status edits now come from a separate worktree (`~/.local/share/simyard/worktrees/status`), never from a
    pull in that checkout.
 2. What "a clean phone" means. Today, and upstream: between holders the installed apps are removed (about 6 s),
