@@ -658,7 +658,10 @@ One switch only you can flip, and two things to know:
     release and a non-forced pool down, never a forced one. The frozen SquashFS scripts are not affected.
     Side finding (minor, not acted on): x86Sim's `pool up` (as in our patched tree) stops a phone that
     misses Home within 900 s, so the "still booting, keep waiting" fallback in `src/pool.ts` can no longer trigger.
-    Speed agent writes the scripts.
+    Scripts written (`bench/lab-efb/`, efb.sh abe3b63e; author's numbers: stub suite 203 of 203, fetch 13
+    of 13, sync 25 of 25, 15 of 15 mutations caught, no test process left). I checked the 22 hashes and
+    the reused helpers. With Neon for review since 19:02 UTC. The sync script refuses any lab access until
+    the balloon answer is confirmed. The optional fourth arm is not built; Neon picks its form.
     Lab: holds for everything that measures. Only the SquashFS comparison is left there, and it waits for
     the balloon answer. Patch and fidelity agents hold; the speed agent writes the erased-first-boot note.
     Cold arm ran 16:08:22 to 16:32:26 UTC and ended clean (`bench/lab-r74obs/run-cold/`, 55 of 55 files match
