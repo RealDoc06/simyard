@@ -211,8 +211,15 @@ One switch only you can flip, and two things to know:
     check clean, build in 497 s, 0 clippy warnings in our file, 41 unit tests three times including the two
     new ones. The lab's memory moved during it, which does not matter for a build. **Neon confirmed it
     against the lab's files and PR #73 is merged (2026-12-13, squash 01be8a2)**; Neon ruled it need not wait for
-    the fidelity check, which gates the template trim (PR #72) only. The fidelity agent now boots the untrimmed template and two clones on this build; build B
-    (0071 + 0072) follows on my word.
+    the fidelity check, which gates the template trim (PR #72) only.
+  - **Fidelity check, first step done 2026-12-13 00:14 lab time**: the untrimmed template and two clones
+    exist on build A (each clone added 7 MB, so the copy-on-write works). Flagged: the template's first boot
+    took 994 s with one restart after a stall, because 157 of 896 pre-translated chunks on that lab home
+    were out of date; and the lab's memory moved from 23.9 to 17.2 GB during it. The patch agent has the lab
+    for build B (0071 + 0072) and refreshes the pre-translated code once before any capture; nobody touches
+    it after that until the check ends (my ruling, with Neon to confirm). To add to the upstream list:
+    `x86sim --phone X clone NEW` fails where `x86sim clone X NEW` works, and `x86sim wait --help` waits for
+    a phone instead of printing help.
   - **PR #72** (patch agent, draft: 0071 live log trim + 0072 template trim). **Neon, 2026-12-12: changes
     needed.** (1) The template trim's headline was wrong for our target: the 126 MB "saved" was almost all
     `uuidtext` (130 MB), which clones share for free on XFS or btrfs and each rebuild (116 MB) when it is deleted, so
