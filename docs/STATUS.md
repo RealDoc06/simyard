@@ -311,7 +311,16 @@ One switch only you can flip, and two things to know:
     dropped), then the cache probe in its own window (2 phones, 30 min). Then the speed agent's capture for
     issue #74. Off the lab meanwhile: patch agent writes patch 0037 (#80) and the test scripts; speed agent
     the #74 script and a design note for asset sharing (reflink only); fidelity agent its capture scripts.
-    Every script and patch goes to Neon before it runs. The BENCHMARKS section is PR #79: Neon asked for seven wording
+    Every script and patch goes to Neon before it runs.
+    **Neon parked asset sharing (idea 3):** the design note is kept, nothing is built. It saves nothing
+    on the ext4 default and helps only btrfs or XFS hosts that hold phones 30 minutes or more.
+    **The #74 capture script needs changes before it runs (Neon, four blocking):** its open-URL timing
+    could miss a fast pickup and wrongly rule out the most likely cause; a failed launch sends a second
+    request that would be miscounted; "memory warning" lines are not a memory signal (x86Sim logs one
+    whenever an app goes to the background); its guard would not stop the phones at once; and its load
+    loop would also load the comparison launches. Earlier data, for scale: 2 of 8 first Settings launches
+    failed 24 to 43 minutes after Home; both on an untouched phone. Neon accepts 90 minutes of lab time.
+    The fidelity agent's two capture scripts are written; held for Neon with the SquashFS scripts. The BENCHMARKS section is PR #79: Neon asked for seven wording
     fixes (one number, 945 to 936 MB, found by the author), applied; **approved by Neon and merged.**
   - **The repeat's rerun has the lab since 06:50 lab time** (speed agent, home b, `repeat-v2.sh`).
   - **The ext4 against tuned-btrfs repeat stopped in its setup (2026-12-13 04:43 lab time): no cycle ran,
