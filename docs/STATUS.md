@@ -289,7 +289,7 @@ One switch only you can flip, and two things to know:
     sharing, then the final five-phone table (which needs the lab's memory held steady: Doc's answer on
     `balloon: 0`). **PR #77's rerun has the lab since 08:32 lab time** (lab idle at the handover:
     load 0.04, 24.6 GB total memory). The BENCHMARKS section is PR #79: Neon asked for seven wording
-    fixes (one number, 945 to 936 MB, found by the author), applied, back with Neon.
+    fixes (one number, 945 to 936 MB, found by the author), applied; **approved by Neon and merged.**
   - **The repeat's rerun has the lab since 06:50 lab time** (speed agent, home b, `repeat-v2.sh`).
   - **The ext4 against tuned-btrfs repeat stopped in its setup (2026-12-13 04:43 lab time): no cycle ran,
     no verdict.** The script was wrong, not the phones: x86Sim's device delete returns an error for a
