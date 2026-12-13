@@ -29,6 +29,17 @@ page cache is cold, which Neon rules on before the first run; four leftover watc
 from old runs end with the restart. Lab state before the restart is saved in
 `~/.local/share/simyard/bench/lab-balloon/pre/` (11 files; the mount and process lists stay on the lab).
 
+**Done at 22:04 UTC on 2026-12-13: VM 122 has `balloon: 0`.** `qm set`, `qm shutdown` (17 s) and `qm start`
+on nodo-3; the lab answered again at 22:06 with no balloon device and a fixed 24.6 GB (MemTotal 24,612,916
+kB, MemAvailable 24.1 GB). Guests 102, 104, 105 and 109 were not touched. On nodo-3 I made and removed one
+file (a copy of the VM's config). On the lab: one `sudo mount -o loop` put home c's phone volume back (clean
+mount, same contents by name, owner and size). Facts in `bench/lab-balloon/summary.txt`. **What the restart
+changed, now with Neon before any run starts:** the lab came up on a newer kernel (6.12.121; an automatic
+upgrade installed it on 2026-12-08, every earlier lab run was on 6.12.118, which is still installed); the
+page cache is cold; the runtime mounts of homes b and c have to be made again; the lab has automatic
+upgrades and a disk trim timer (next 00:14 UTC) that could fire inside a measuring window. No run has
+started.
+
 **Background, the question as it stood (2026-12-13 14:20 UTC): may I set `balloon: 0` on VM 122?** Neon's ruling today: every timing, RAM and page-cache comparison (the
 SquashFS experiment, all new `docs/BENCHMARKS.md` numbers, the final table) waits until the lab VM has fixed
 memory. What the balloon cost today: it took 5.2 GB during the cache probe (24.0 to 18.8 GB, 176 of 189
