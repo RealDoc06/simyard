@@ -22,9 +22,10 @@ SquashFS experiment, all new `docs/BENCHMARKS.md` numbers, the final table) wait
 memory. What the balloon cost today: it took 5.2 GB during the cache probe (24.0 to 18.8 GB, 176 of 189
 samples) and 3.8 GB during the issue 74 capture; the probe's second phone then missed Home and the window
 was lost. It moved again during the PR 83 proof (22.1 to 24.0 GB, during the build step only). Functional
-lab checks go on meanwhile: the PR 83 proof passed and PR 83 is merged (15:33 UTC); the cache probe's rerun
-and the mtlvk observation are next. The SquashFS comparison is approved by Neon and waits only for this
-answer. Background from 2026-12-11 follows.
+lab checks are all done (2026-12-13 20:14 UTC): the PR 83 proof passed and PR 83 is merged, the cache probe's
+rerun passed, the mtlvk observation ran both arms. **Two runs approved by Neon now wait only for this
+answer: the erased-first-boot experiment (90 minutes) and the SquashFS comparison (240 minutes).** Nothing
+else useful is left to run on the lab without fixed memory. Background from 2026-12-11 follows.
 
 **Lab VM memory (2026-12-11): the lab has 12 GB, not 24.** VM 122 is set to 24 GB with a balloon minimum of
 12 GB. nodo-3's guests use 100 of 125 GB, so Proxmox shrank the lab to its minimum (read only: `qm config 122`
@@ -684,6 +685,12 @@ One switch only you can flip, and two things to know:
     stub suite 249 of 249 in 20 cases, 21 of 21 mutations caught) went to Neon at 20:07 UTC. The author's
     answer on the hang: a timing race its own run had won by 12 ms (shown from saved file times); a new
     test case now loses that race every time.
+    **Neon approved round 3 (20:14 UTC, `bench/lab-efb/neon-review-3-approved.md`): "approved to run at efb
+    f1ce818f ... once the balloon is off".** He reproduced both fixes and the three mutations around them.
+    Folder frozen. Lab order once the balloon is off: this experiment first (90 minutes, no sudo, no mount
+    changes), then the SquashFS comparison (240 minutes) after the 15-minute gap. Only I pass the
+    balloon-confirmed flag, and only after Doc says the balloon is off and a read-only check shows fixed
+    memory.
     Lab: holds for everything that measures. Only the SquashFS comparison is left there, and it waits for
     the balloon answer. Patch and fidelity agents hold; the speed agent writes the erased-first-boot note.
     Cold arm ran 16:08:22 to 16:32:26 UTC and ended clean (`bench/lab-r74obs/run-cold/`, 55 of 55 files match
