@@ -27,10 +27,10 @@ the boot) and again before its container starts.
 ---
  tools/launcher/core/src/boot/container.rs | 150 +++++++++++++++++++++-
  tools/launcher/core/src/boot/mod.rs       |  70 +++++++++-
- tools/launcher/core/src/bootwatch.rs      |  97 +++++++++++++-
+ tools/launcher/core/src/bootwatch.rs      |  99 +++++++++++++-
  tools/launcher/core/src/instance.rs       |   2 +
  tools/launcher/core/src/pool.rs           |  56 +++++++-
- 5 files changed, 358 insertions(+), 17 deletions(-)
+ 5 files changed, 360 insertions(+), 17 deletions(-)
 
 diff --git a/tools/launcher/core/src/boot/container.rs b/tools/launcher/core/src/boot/container.rs
 index dc91182..2951c92 100644
@@ -356,7 +356,7 @@ index 0cf2cef..11e8b5f 100644
 +    }
 +}
 diff --git a/tools/launcher/core/src/bootwatch.rs b/tools/launcher/core/src/bootwatch.rs
-index 98cca5b..8b4dc4e 100644
+index 98cca5b..ab6bc6b 100644
 --- a/tools/launcher/core/src/bootwatch.rs
 +++ b/tools/launcher/core/src/bootwatch.rs
 @@ -16,6 +16,13 @@
@@ -384,7 +384,7 @@ index 98cca5b..8b4dc4e 100644
 +/// a number, negative, not finite or too large: the default
 +fn launchd_wait(v: &str) -> Option<Duration> {
 +    match v.trim().parse::<f64>() {
-+        Ok(s) if s == 0.0 => None,
++        Ok(0.0) => None,
 +        Ok(s) if s > 0.0 => Some(Duration::try_from_secs_f64(s).unwrap_or(LAUNCHD_WAIT)),
 +        _ => Some(LAUNCHD_WAIT),
 +    }
@@ -447,7 +447,7 @@ index 98cca5b..8b4dc4e 100644
          match st.phase {
              Phase::Running if !test => return home_input(inst),
              Phase::Off | Phase::Stopping if t0.elapsed() > Duration::from_secs(60) || st.phase == Phase::Stopping => return Verdict::Off,
-@@ -262,4 +311,50 @@ mod tests {
+@@ -262,4 +311,52 @@ mod tests {
          assert!(restarted_recently(&d));
          let _ = std::fs::remove_dir_all(&d);
      }
@@ -491,6 +491,8 @@ index 98cca5b..8b4dc4e 100644
 +    #[test]
 +    fn the_launchd_wait_parses_safely() {
 +        assert_eq!(launchd_wait("0"), None);
++        assert_eq!(launchd_wait("0.0"), None);
++        assert_eq!(launchd_wait("-0"), None, "-0 matches the 0.0 pattern as it did the == guard");
 +        assert_eq!(launchd_wait(" 10 "), Some(Duration::from_secs(10)));
 +        assert_eq!(launchd_wait("2.5"), Some(Duration::from_millis(2500)));
 +        for v in ["", "-5", "NaN", "inf", "1e30", "soon"] {
