@@ -320,7 +320,12 @@ One switch only you can flip, and two things to know:
     whenever an app goes to the background); its guard would not stop the phones at once; and its load
     loop would also load the comparison launches. Earlier data, for scale: 2 of 8 first Settings launches
     failed 24 to 43 minutes after Home; both on an untouched phone. Neon accepts 90 minutes of lab time.
-    The fidelity agent's two capture scripts are written; held for Neon with the SquashFS scripts. The BENCHMARKS section is PR #79: Neon asked for seven wording
+    The fidelity agent's two capture scripts are written.
+    **Patch 0037 (the #80 fix) is draft PR #81; the SquashFS and cache probe scripts are written; both
+    with Neon** (two reviews: the patch's code; the scripts with the runtime swap helper and the fidelity
+    check). Lab precheck, read only: the runtime image is 8.92 GB, its writable layer 5 MB, and the
+    SquashFS tools unpack without root (no sudo needed for them). The patch agent compiled and tested
+    0037 in a scratch folder on devbox (3.1 GB, deleted; 17 GB free here), outside simyard's data. The BENCHMARKS section is PR #79: Neon asked for seven wording
     fixes (one number, 945 to 936 MB, found by the author), applied; **approved by Neon and merged.**
   - **The repeat's rerun has the lab since 06:50 lab time** (speed agent, home b, `repeat-v2.sh`).
   - **The ext4 against tuned-btrfs repeat stopped in its setup (2026-12-13 04:43 lab time): no cycle ran,
