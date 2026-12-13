@@ -257,8 +257,15 @@ One switch only you can flip, and two things to know:
     to fill in" is a FAIL by Neon's rule. It points at the LaunchServices database the trim deletes (about
     half of the 32 MB). Boot to Home was 19 and 26% slower on the trimmed phones than on one baseline, but
     the two baselines differ by 49% from each other, so that is not evidence yet. Running now: a third
-    untrimmed phone for a second baseline. With Neon: drop that path and re-check, or close 0072. PR #72
-    stays a draft; nothing of it merges.
+    untrimmed phone for a second baseline. **Neon's ruling: the template trim (0072) is dropped and PR #72
+    will be closed, whatever the second baseline shows.** It frees 32 MB once per template (about 15 MB
+    without the path that fails) and nothing on clones, which is not worth a permanent patch or more lab
+    hours next to the shared-asset work (3 to 4 GB) and the compressed runtime (2 to 3 GB). The untrimmed
+    phones of this run are also compared against the Apple reference, as the fidelity sign-off for what is
+    merged. Lab order after that: lab home back to plain main, the ext4 against tuned-btrfs repeat, the
+    fail-fast boot patch's test, then the compressed-runtime experiment. Open with Neon: how the live log
+    trim (0071) gets a Home capture after a trim has fired; I proposed folding it into the final
+    five-phone measurement.
   - **PR #72** (patch agent, draft: 0071 live log trim + 0072 template trim). **Neon, 2026-12-12: changes
     needed.** (1) The template trim's headline was wrong for our target: the 126 MB "saved" was almost all
     `uuidtext` (130 MB), which clones share for free on XFS or btrfs and each rebuild (116 MB) when it is deleted, so
