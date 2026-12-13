@@ -674,6 +674,12 @@ One switch only you can flip, and two things to know:
     stub suite 235 of 235 in 18 cases, 19 of 19 mutations caught, and the stand-in now reproduces both of
     Neon's bugs when they are put back) went to Neon at 19:36 UTC, with one open question on the time
     reserve before the cutoff.
+    Neon's review 2 (19:45 UTC, `bench/lab-efb/neon-review-2.md`): the five items are closed against the real
+    code, but changes required again, two real bugs. (1) If a boot's start or release fails at once, the
+    script could hang up to 28 minutes waiting for its sampler (he hit it live in a mutation run). (2) A
+    boot that x86Sim's watchdog restarted would have been recorded as clean and counted as valid. Plus
+    the cutoff reserve raised by 60 s and one wording fix. I asked the author why its own run of that
+    mutation reported no hang and no error line. Speed agent revises, round 3.
     Lab: holds for everything that measures. Only the SquashFS comparison is left there, and it waits for
     the balloon answer. Patch and fidelity agents hold; the speed agent writes the erased-first-boot note.
     Cold arm ran 16:08:22 to 16:32:26 UTC and ended clean (`bench/lab-r74obs/run-cold/`, 55 of 55 files match
