@@ -1,0 +1,622 @@
+Subject: [PATCH] boot: fail fast when launchd_sim dies before Home
+
+When launchd_sim died early (SIGTRAP when its launchd_bootstrap.plist was
+not there, 2026-12-12), nothing noticed: the boot slept on, its watches
+kept the phone "starting", and `pool up` waited its full 900 s (1200 s for
+a template) before failing with "no home screen".
+
+The container's launcher now records how it ended, in
+<state>/launchd.exit: `x86sim ctl boot inner` runs `timeout ... darling
+shell ...` as a child (same argv, so container::launchers still finds it)
+and writes `exit N` (simhost exits 128 + the signal that killed
+launchd_sim), `signal N`, or `exit 127` when it cannot start it, with the
+time to the millisecond. A stop writes `stopped` first and kills the
+inner, so a stop or a restart never reads as a death; the first record of
+a boot stays (hard link; each writer has its own temporary file). The
+record is cleared before a boot starts (instance::start_one, the top of
+the boot) and again before its container starts.
+
+- The boot polls it every second (during SECS, and with A64_KEEP for its
+  whole life) and on a death stops the phone and exits with the reason.
+- bootwatch returns Off on a death record (no stall restart), and on a
+  phone starting with no launchd_sim for A64_LAUNCHD_WAIT s (default 180,
+  as long as mtlvk waits for a darlingserver; 0: never; anything else not
+  a positive number: the default), which it records as `nolaunchd S`.
+- pool::wait_home bails at once with the reason and lsim.out's tail, and
+  pool's bring-up stops the phone before it returns the error.
+---
+ tools/launcher/core/src/boot/container.rs | 150 +++++++++++++++++++++-
+ tools/launcher/core/src/boot/mod.rs       |  70 +++++++++-
+ tools/launcher/core/src/bootwatch.rs      |  99 +++++++++++++-
+ tools/launcher/core/src/instance.rs       |   2 +
+ tools/launcher/core/src/pool.rs           |  56 +++++++-
+ 5 files changed, 360 insertions(+), 17 deletions(-)
+
+diff --git a/tools/launcher/core/src/boot/container.rs b/tools/launcher/core/src/boot/container.rs
+index dc91182..2951c92 100644
+--- a/tools/launcher/core/src/boot/container.rs
++++ b/tools/launcher/core/src/boot/container.rs
+@@ -54,10 +54,18 @@ fn leftovers(prefix: &Path) -> Vec<u32> {
+         .collect()
+ }
+ 
+-/// Stops the phone's container (its launchers, earlier boots of this device, darling shutdown, the leftovers)
++/// Stops the phone's container (its `ctl boot inner`, its launchers, earlier boots of this device, darling shutdown,
++/// the leftovers). simyard 0036: records the end as a stop first (`note_exit`), and kills the inner, which no longer
++/// execs its launcher: left alive it could start one after the stop, or record the launcher's SIGKILL after a new
++/// boot cleared the record (ending that boot), and crate::devlife would see a boot of the device still running.
+ pub fn stop(darling: &Path, dev: &Path, st: &Path, prefix: &Path) {
+     // a frozen phone (crate::idle) answers no shutdown, and none is frozen while it is stopped
+     let _stopping = crate::idle::hold_to_stop(dev, st);
++    // simyard 0036: this end is no failure (a launchd_sim that ended before keeps its record)
++    note_exit(st, Ended::Stopped);
++    for p in Proc::all().filter(|p| p.comm() == "x86sim-ctl" && p.argv().get(1..4).is_some_and(|a| a == ["ctl", "boot", "inner"]) && p.var("DPREFIX").is_some_and(|d| Path::new(&d) == prefix)) {
++        proc::kill(p.0, libc::SIGKILL);
++    }
+     let pids = launchers(darling, dev, st, prefix);
+     if !pids.is_empty() {
+         pids.iter().for_each(|p| proc::kill(*p, libc::SIGKILL));
+@@ -185,22 +193,123 @@ pub fn join_scope(prefix: &Path, udid: &str) {
+ 
+ /// `x86sim ctl boot inner` (in the scope): warm the page cache with the last boot's hot ranges (A64_PREFETCH_HOT,
+ /// read from inside the scope so they count against its IO cap), join the phone's escapees for 90 s (a child, ending
+-/// with the darlingserver), then become `timeout A64_TIMEOUT darling shell sh -c <A64_CMDFILE>`.
++/// with the darlingserver), then run `timeout A64_TIMEOUT darling shell sh -c <A64_CMDFILE>` and record how it ended
++/// (`note_exit`, in A64_STATE_DIR); exits as it did (1 for a signal). A command file it cannot read or a launcher it
++/// cannot start is recorded as `Exit(127)`, so the boot ends at once.
+ pub fn inner() -> anyhow::Result<i32> {
+-    use std::os::unix::process::CommandExt;
++    use std::os::unix::process::ExitStatusExt;
+     let var = |k: &str| std::env::var(k).unwrap_or_default();
++    let st = std::path::PathBuf::from(var("A64_STATE_DIR"));
++    let failed = |e: std::io::Error| {
++        note_exit(&st, Ended::Exit(127));
++        e
++    };
+     let me = crate::aot::bin();
+     crate::idle::note_scope(Path::new(&var("A64_SCOPE_FILE")));
+     let hot = var("A64_PREFETCH_HOT");
+     if !hot.is_empty() {
+         let _ = proc::spawn_detached(Command::new(&me).args(["ctl", "prefetch", "apply"]).args(hot.split_whitespace()).stdout(Stdio::null()).stderr(Stdio::null()), false, false);
+     }
+-    let cmd = std::fs::read_to_string(var("A64_CMDFILE"))?;
++    let cmd = std::fs::read_to_string(var("A64_CMDFILE")).map_err(failed)?;
+     let udid = cmd.split("SIMULATOR_UDID=").nth(1).map(|r| r.chars().take_while(|c| c.is_ascii_hexdigit() || *c == '-').collect::<String>()).unwrap_or_default();
+     join_scope(Path::new(&var("DPREFIX")), &udid);
+     let _ = proc::spawn_detached(Command::new(&me).args(["ctl", "boot", "join"]).env("A64_UDID", &udid).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()), false, false);
+-    let err = Command::new("timeout").arg(var("A64_TIMEOUT")).arg(var("X86SIM_DARLING")).args(["shell", "sh", "-c", &cmd]).stdin(Stdio::null()).exec();
+-    Err(err.into())
++    // simyard 0036: a child, not exec'd, so its end is recorded (<state>/launchd.exit) and the boot and the pool stop
++    // waiting at once; its argv is the same, for `launchers`
++    let status = Command::new("timeout").arg(var("A64_TIMEOUT")).arg(var("X86SIM_DARLING")).args(["shell", "sh", "-c", &cmd]).stdin(Stdio::null()).status().map_err(failed)?;
++    let ended = match (status.code(), status.signal()) {
++        (Some(c), _) => Ended::Exit(c),
++        (None, s) => Ended::Signal(s.unwrap_or(0)),
++    };
++    note_exit(&st, ended);
++    Ok(status.code().unwrap_or(1))
++}
++
++/// simyard 0036: how a phone's container ended, as `<state>/launchd.exit` records it (one line: how, then the unix
++/// time). Written once per boot: by `inner` when its launcher ends on its own, by crate::bootwatch when no launchd_sim
++/// came, by `stop` (`Stopped`) before it ends the launchers; the first one stays. A boot clears it before it starts
++/// the container (`clear_exit`). crate::boot ends a boot whose container ended, and crate::pool::wait_home stops
++/// waiting for its home screen.
++#[derive(Debug, Clone, Copy, PartialEq)]
++pub enum Ended {
++    /// a stop ended it (no failure)
++    Stopped,
++    /// the launcher exited with this: simhost exits as launchd_sim did, 128 + the signal when one killed it
++    Exit(i32),
++    /// the launcher was killed by this signal
++    Signal(i32),
++    /// no launchd_sim this many seconds after the container started
++    NoLaunchd(u64),
++}
++
++impl std::fmt::Display for Ended {
++    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
++        match *self {
++            Ended::Stopped => write!(f, "stopped"),
++            Ended::Exit(124) => write!(f, "the boot's time limit (A64_TIMEOUT) ended it"),
++            Ended::Exit(127) => write!(f, "its launcher could not be started (exit 127)"),
++            Ended::Exit(c) if c > 128 => write!(f, "launchd_sim was killed by signal {} (exit {c})", c - 128),
++            Ended::Exit(c) => write!(f, "launchd_sim exited with {c}"),
++            Ended::Signal(s) => write!(f, "its launcher was killed by signal {s}"),
++            Ended::NoLaunchd(s) => write!(f, "no launchd_sim {s} s after the container started"),
++        }
++    }
++}
++
++/// An exit record: how, and when (unix s, to the millisecond)
++#[derive(Debug, Clone, Copy, PartialEq)]
++pub struct Exit {
++    pub ended: Ended,
++    pub at: f64,
++}
++
++pub fn exit_file(st: &Path) -> std::path::PathBuf {
++    st.join("launchd.exit")
++}
++
++/// Records how the container ended, unless something already did (written whole, then linked into place: a reader
++/// never sees half a record, and of two writers the first wins). The temporary file is this call's own (pid and a
++/// sequence): a boot's main thread and its bootwatch thread may write at the same time.
++pub fn note_exit(st: &Path, ended: Ended) {
++    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
++    let line = match ended {
++        Ended::Stopped => "stopped".to_string(),
++        Ended::Exit(c) => format!("exit {c}"),
++        Ended::Signal(s) => format!("signal {s}"),
++        Ended::NoLaunchd(s) => format!("nolaunchd {s}"),
++    };
++    let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
++    let tmp = st.join(format!(".launchd.exit.{}.{seq}", std::process::id()));
++    if std::fs::write(&tmp, format!("{line} {:.3}\n", crate::services::now())).is_ok() {
++        let _ = std::fs::hard_link(&tmp, exit_file(st));
++    }
++    let _ = std::fs::remove_file(tmp);
++}
++
++/// The container's exit record, if there is one
++pub fn launchd_exit(st: &Path) -> Option<Exit> {
++    let t = std::fs::read_to_string(exit_file(st)).ok()?;
++    let w: Vec<&str> = t.split_whitespace().collect();
++    let n = |i: usize| w.get(i)?.parse::<i64>().ok();
++    let when = |i: usize| w.get(i)?.parse::<f64>().ok().filter(|t| t.is_finite());
++    let (ended, at) = match w.first().copied()? {
++        "stopped" => (Ended::Stopped, when(1)?),
++        "exit" => (Ended::Exit(n(1)? as i32), when(2)?),
++        "signal" => (Ended::Signal(n(1)? as i32), when(2)?),
++        "nolaunchd" => (Ended::NoLaunchd(n(1)? as u64), when(2)?),
++        _ => return None,
++    };
++    Some(Exit { ended, at })
++}
++
++/// The container ended on its own: how, if it did (not a stop)
++pub fn died(st: &Path) -> Option<Exit> {
++    launchd_exit(st).filter(|e| e.ended != Ended::Stopped)
++}
++
++/// Clears the record before a container starts
++pub fn clear_exit(st: &Path) {
++    let _ = std::fs::remove_file(exit_file(st));
+ }
+ 
+ /// `x86sim ctl boot join`: join_scope every 3 s for 90 s, or until the phone's darlingserver is gone
+@@ -265,6 +374,35 @@ mod tests {
+         assert_eq!(got.1, sorted(vec![builder, noenv]), "the test prefix");
+     }
+ 
++    /// 0036: the exit record says what ended the container; the first record of a boot stays (a stop after a death
++    /// keeps the death), and a record it cannot read is none
++    #[test]
++    fn the_exit_record_keeps_the_first_end() {
++        let d = std::env::temp_dir().join(format!("x86sim-exit-{}", std::process::id()));
++        let _ = std::fs::remove_dir_all(&d);
++        std::fs::create_dir_all(&d).unwrap();
++        assert_eq!(launchd_exit(&d), None);
++        note_exit(&d, Ended::Exit(133));
++        note_exit(&d, Ended::Stopped);
++        let e = died(&d).unwrap();
++        assert_eq!(e.ended, Ended::Exit(133));
++        assert!((e.at - crate::services::now()).abs() < 5.0);
++        assert_eq!(e.ended.to_string(), "launchd_sim was killed by signal 5 (exit 133)");
++        assert_eq!(Ended::Signal(5).to_string(), "its launcher was killed by signal 5");
++        assert_eq!(Ended::Exit(78).to_string(), "launchd_sim exited with 78");
++        assert_eq!(Ended::Exit(124).to_string(), "the boot's time limit (A64_TIMEOUT) ended it");
++        assert_eq!(Ended::NoLaunchd(60).to_string(), "no launchd_sim 60 s after the container started");
++        clear_exit(&d);
++        note_exit(&d, Ended::Stopped);
++        assert_eq!(launchd_exit(&d).map(|e| e.ended), Some(Ended::Stopped));
++        assert_eq!(died(&d), None);
++        std::fs::write(exit_file(&d), "exit\n").unwrap();
++        assert_eq!(launchd_exit(&d), None);
++        let names: Vec<String> = std::fs::read_dir(&d).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
++        assert_eq!(names, ["launchd.exit"], "no temporary file (.launchd.exit.<pid>.<seq>) left");
++        let _ = std::fs::remove_dir_all(&d);
++    }
++
+     /// Issue #122: the scan survives processes that end between listing /proc and reading them
+     #[test]
+     fn join_survives_churn() {
+diff --git a/tools/launcher/core/src/boot/mod.rs b/tools/launcher/core/src/boot/mod.rs
+index 0cf2cef..11e8b5f 100644
+--- a/tools/launcher/core/src/boot/mod.rs
++++ b/tools/launcher/core/src/boot/mod.rs
+@@ -11,6 +11,8 @@
+ //!   5. keeps watching the phone: its GPU helper, the AOT image check, the page-cache records, the boot watchdog
+ //!      (crate::bootwatch). SECS (default 90) seconds in, it prints a summary; without A64_KEEP=1 it then stops the
+ //!      phone, else it lives on until its watches end (the GPU helper's: with the container).
++//!      simyard 0036: a container that ends on its own (launchd_sim died, or none came: bootwatch) ends the boot at
++//!      once, its phone stopped, with how it ended (<state>/launchd.exit, container::Ended) as the error.
+ //!
+ //! The boot outlives whoever started it (the launcher spawns it with setsid); a stop or a new boot of the device ends
+ //! it. The container's processes never are its children (proc::spawn_detached).
+@@ -35,7 +37,7 @@ use std::collections::{BTreeMap, HashMap};
+ use std::os::unix::process::CommandExt;
+ use std::path::{Path, PathBuf};
+ use std::process::{Command, Stdio};
+-use std::time::Duration;
++use std::time::{Duration, Instant};
+ use tracing::{debug, info, warn};
+ 
+ /// The process name of a boot (comm), as the launcher, erase / clone and the GPU helpers' stops find it
+@@ -359,6 +361,9 @@ impl Boot {
+         }
+         std::env::set_current_dir(&root)?;
+         std::fs::create_dir_all(&st)?;
++        // simyard 0036: the last boot's exit record is not this one's, from the start (a boot that fails before its
++        // container starts must not read as the last one's death; crate::instance::start_one clears it too)
++        container::clear_exit(&st);
+         std::fs::create_dir_all(&dev)?;
+         // Speed 22: the booted device, for the CLI (input socket, logs) and the launcher
+         std::fs::write(st.join("device"), format!("{}\n", dev.display()))?;
+@@ -430,6 +435,8 @@ impl Boot {
+         let hot = if prefetch { hot.iter().map(|p| p.to_string_lossy()).collect::<Vec<_>>().join(" ") } else { String::new() };
+         crate::idle::reset_clock(&dev);
+         crate::idle::note_policy(&st, &self.cfg.var("X86SIM_IDLE_FREEZE"));
++        // simyard 0036: the stop's record above is not this container's
++        container::clear_exit(&st);
+         self.start_container(&st, &prefix, &cmdfile, &hot)?;
+         // unused phones are frozen (crate::idle): one watcher for the install
+         crate::idle::spawn_watcher(self.cfg.cmd(crate::aot::bin()), &self.cfg.var("X86SIM_IDLE_FREEZE"));
+@@ -454,17 +461,30 @@ impl Boot {
+             let (dev, st, p) = (dev.clone(), st.clone(), prefix.clone());
+             watches.push(std::thread::spawn(move || crate::bootwatch::guard(&dev, &st, &p)));
+         }
+-        std::thread::sleep(Duration::from_secs(self.secs));
++        // simyard 0036: a container that ends on its own (launchd_sim died, or never came: bootwatch) ends the boot at
++        // once, its phone stopped. Before, the boot slept on to SECS, and with A64_KEEP waited on its watches for good
++        // (the pool on a home screen for 15-20 min).
++        let mut died = wait_exit(&st, Some(Instant::now() + Duration::from_secs(self.secs)), &watches);
+         copy_launchd_log(&lsim_log, &st.join("launchd.log"));
+         summary(&st, &prefix);
+-        if !self.keep {
++        if died.is_none() && !self.keep {
+             container::stop(&darling, &dev, &st, &prefix);
+             mtlvk::stop_all(&st, Some(&prefix));
+             stop_services(&st);
+             return Ok(0);
+         }
+-        // the container runs: it holds its slot itself
+-        let _ = crate::limits::release(&dev.to_string_lossy(), Some(std::process::id() as i64));
++        if died.is_none() {
++            // the container runs: it holds its slot itself
++            let _ = crate::limits::release(&dev.to_string_lossy(), Some(std::process::id() as i64));
++            died = wait_exit(&st, None, &watches);
++        }
++        if let Some(e) = died {
++            copy_launchd_log(&lsim_log, &st.join("launchd.log"));
++            container::stop(&darling, &dev, &st, &prefix);
++            mtlvk::stop_all(&st, Some(&prefix));
++            stop_services(&st);
++            return Err(fail(1, format!("x86sim boot: {} ({}); see {}", e.ended, crate::capture::local_time(e.at), st.join("lsim.out").display())));
++        }
+         watches.into_iter().for_each(|t| drop(t.join()));
+         Ok(0)
+     }
+@@ -817,7 +837,7 @@ impl Boot {
+         c.env_clear().envs(&self.cfg.env).stdin(Stdio::null()).stdout(log.try_clone()?).stderr(log);
+         let t = timeout.to_string();
+         for (k, v) in
+-            [("DPREFIX", &*prefix.to_string_lossy()), ("X86SIM_DARLING", &self.cfg.var("X86SIM_DARLING")), ("A64_TIMEOUT", &t), ("A64_CMDFILE", &cmdfile.to_string_lossy()), ("A64_PREFETCH_HOT", hot), ("A64_SCOPE_FILE", &*st.join("scope").to_string_lossy())]
++            [("DPREFIX", &*prefix.to_string_lossy()), ("X86SIM_DARLING", &self.cfg.var("X86SIM_DARLING")), ("A64_TIMEOUT", &t), ("A64_CMDFILE", &cmdfile.to_string_lossy()), ("A64_PREFETCH_HOT", hot), ("A64_SCOPE_FILE", &*st.join("scope").to_string_lossy()), ("A64_STATE_DIR", &*st.to_string_lossy())]
+         {
+             c.env(k, v);
+         }
+@@ -964,6 +984,21 @@ fn summary(st: &Path, prefix: &Path) {
+     }
+ }
+ 
++/// simyard 0036: waits until `until` (with none: until every watch has ended) for the container to end on its own
++/// (container::died, looked at every second); how it ended, if it did
++fn wait_exit<T>(st: &Path, until: Option<Instant>, watches: &[std::thread::JoinHandle<T>]) -> Option<container::Exit> {
++    loop {
++        if let Some(e) = container::died(st) {
++            return Some(e);
++        }
++        match until {
++            Some(t) if Instant::now() >= t => return None,
++            None if watches.iter().all(|w| w.is_finished()) => return None,
++            _ => std::thread::sleep(Duration::from_secs(1)),
++        }
++    }
++}
++
+ /// `x86sim ctl boot scope [--device DIR] CMD...`: CMD in the systemd scope a boot of DIR would get (its own caps, then
+ /// the configuration's), as this process (the scope's unit: x86sim-<pid>)
+ pub fn scope_cli(dev: Option<&Path>, cmd: &[String]) -> Result<i32> {
+@@ -972,3 +1007,26 @@ pub fn scope_cli(dev: Option<&Path>, cmd: &[String]) -> Result<i32> {
+     let argv: Vec<&std::ffi::OsStr> = cmd.iter().map(|s| s.as_ref()).collect();
+     Err(container::scope(&|k| cfg.var(k), &format!("x86sim-{}", std::process::id()), &argv).env_clear().envs(&cfg.env).exec().into())
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    /// 0036: the boot's wait ends at once when the container died, and with none on a stop's record or at its time
++    #[test]
++    fn the_boot_wait_ends_on_a_death_only() {
++        let d = std::env::temp_dir().join(format!("x86sim-wait-exit-{}", std::process::id()));
++        let _ = std::fs::remove_dir_all(&d);
++        std::fs::create_dir_all(&d).unwrap();
++        let none: &[std::thread::JoinHandle<()>] = &[];
++        container::note_exit(&d, container::Ended::Stopped);
++        assert_eq!(wait_exit(&d, Some(Instant::now()), none), None);
++        container::clear_exit(&d);
++        container::note_exit(&d, container::Ended::Exit(133));
++        let t0 = Instant::now();
++        let far = Some(t0 + Duration::from_secs(3600));
++        assert_eq!(wait_exit(&d, far, none).map(|e| e.ended), Some(container::Ended::Exit(133)));
++        assert!(t0.elapsed() < Duration::from_millis(500));
++        let _ = std::fs::remove_dir_all(&d);
++    }
++}
+diff --git a/tools/launcher/core/src/bootwatch.rs b/tools/launcher/core/src/bootwatch.rs
+index 98cca5b..ab6bc6b 100644
+--- a/tools/launcher/core/src/bootwatch.rs
++++ b/tools/launcher/core/src/bootwatch.rs
+@@ -16,6 +16,13 @@
+ //! restart is recorded in `<device>/.stall-restart` (its time and why): within `A64_STALL_COOLDOWN` s (default 600) of
+ //! one, a phone that stalls again is left as it is, for a look. The launcher's and the pool's first-boot check
+ //! (instance::first_boot_stalled) read and write the same record, so a stall is restarted once whoever sees it.
++//!
++//! simyard 0036: a boot whose container ended on its own (crate::boot::container::died: launchd_sim died) is over, not
++//! stalled: no restart, the boot stops it. So is one still starting with no launchd_sim `A64_LAUNCHD_WAIT` s (default
++//! 180, as long as crate::boot::mtlvk waits for a darlingserver; 0: never) after the watch began (the container had
++//! started), which is recorded as its end for the boot and the pool. A launchd_sim that dies is seen in 1-3 s
++//! whatever the wait (the container's inner records it): the wait only ends a chain that hangs before launchd_sim.
++use crate::boot::container::{self, Ended};
+ use crate::instance::{self, Instance, Phase};
+ use std::path::{Path, PathBuf};
+ use std::time::{Duration, Instant};
+@@ -29,6 +36,19 @@ fn env_s(name: &str, default: f64) -> f64 {
+     std::env::var(name).ok().and_then(|v| v.trim().parse().ok()).unwrap_or(default)
+ }
+ 
++/// simyard 0036: A64_LAUNCHD_WAIT's default
++const LAUNCHD_WAIT: Duration = Duration::from_secs(180);
++
++/// simyard 0036: the wait for launchd_sim from A64_LAUNCHD_WAIT's value: "0" is none (never ended for it); unset, not
++/// a number, negative, not finite or too large: the default
++fn launchd_wait(v: &str) -> Option<Duration> {
++    match v.trim().parse::<f64>() {
++        Ok(0.0) => None,
++        Ok(s) if s > 0.0 => Some(Duration::try_from_secs_f64(s).unwrap_or(LAUNCHD_WAIT)),
++        _ => Some(LAUNCHD_WAIT),
++    }
++}
++
+ fn now() -> f64 {
+     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
+ }
+@@ -75,7 +95,7 @@ fn lit_frame(inst: &Instance, after: f64) -> bool {
+ pub enum Verdict {
+     /// at its home screen (or its shell answers)
+     Home,
+-    /// stopped (or never started) while watched
++    /// stopped (or never started) while watched, or its container ended on its own
+     Off,
+     /// stalled: why, in a sentence
+     Stalled(String),
+@@ -101,6 +121,31 @@ fn home_input(inst: &Instance) -> Verdict {
+     }
+ }
+ 
++/// simyard 0036: is the boot over before its launchd_sim: its container ended on its own, or it has been starting with
++/// no launchd_sim for `wait` (recorded then as the container's end; none: only the first)
++struct LaunchdWait {
++    wait: Option<Duration>,
++    since: Option<Instant>,
++}
++
++impl LaunchdWait {
++    fn over(&mut self, st: &Path, phase: Phase, launchd: Option<u32>, now: Instant) -> bool {
++        if container::died(st).is_some() {
++            return true;
++        }
++        let Some(wait) = self.wait else { return false };
++        if phase != Phase::Starting || launchd.is_some() {
++            self.since = None;
++            return false;
++        }
++        if now.duration_since(*self.since.get_or_insert(now)) < wait {
++            return false;
++        }
++        container::note_exit(st, Ended::NoLaunchd(wait.as_secs()));
++        true
++    }
++}
++
+ struct Limits {
+     no_frame_s: f64,
+     no_progress_s: f64,
+@@ -117,8 +162,12 @@ pub fn watch(inst: &Instance, test: bool) -> Verdict {
+     // the names of the processes this boot has run (a respawning one is no progress), and when the last new one came
+     let (mut seen, mut new_at) = (std::collections::HashSet::new(), Instant::now());
+     let mut boot = None;
++    let mut launchd = LaunchdWait { wait: launchd_wait(&std::env::var("A64_LAUNCHD_WAIT").unwrap_or_default()), since: None };
+     loop {
+         let Some(st) = mon.poll(std::slice::from_ref(inst)).into_iter().next() else { return Verdict::Off };
++        if launchd.over(&st.state_dir, st.phase, st.launchd_pid, Instant::now()) {
++            return Verdict::Off;
++        }
+         match st.phase {
+             Phase::Running if !test => return home_input(inst),
+             Phase::Off | Phase::Stopping if t0.elapsed() > Duration::from_secs(60) || st.phase == Phase::Stopping => return Verdict::Off,
+@@ -262,4 +311,52 @@ mod tests {
+         assert!(restarted_recently(&d));
+         let _ = std::fs::remove_dir_all(&d);
+     }
++
++    /// 0036: a boot is over at once when its container ended, and after the wait when it starts with no launchd_sim
++    #[test]
++    fn a_boot_without_launchd_is_over() {
++        let d = std::env::temp_dir().join(format!("bootwatch-launchd-{}", std::process::id()));
++        let _ = std::fs::remove_dir_all(&d);
++        std::fs::create_dir_all(&d).unwrap();
++        let t0 = Instant::now();
++        let s = |n: u64| t0 + Duration::from_secs(n);
++        let mut w = LaunchdWait { wait: Some(Duration::from_secs(60)), since: None };
++        // starting, no launchd_sim: not before the wait; launchd_sim coming starts it over
++        assert!(!w.over(&d, Phase::Starting, None, s(0)));
++        assert!(!w.over(&d, Phase::Starting, None, s(59)));
++        assert!(!w.over(&d, Phase::Starting, Some(42), s(70)));
++        assert!(!w.over(&d, Phase::Starting, None, s(100)));
++        assert!(!w.over(&d, Phase::Running, None, s(200)));
++        assert!(!w.over(&d, Phase::Starting, None, s(201)));
++        assert!(w.over(&d, Phase::Starting, None, s(261)));
++        assert_eq!(container::died(&d).map(|e| e.ended), Some(Ended::NoLaunchd(60)));
++        // a stop's record is no end; launchd_sim killed by SIGTRAP (simhost exits 133) is, launchd_sim up or not
++        container::clear_exit(&d);
++        container::note_exit(&d, Ended::Stopped);
++        let mut w = LaunchdWait { wait: Some(Duration::from_secs(60)), since: None };
++        assert!(!w.over(&d, Phase::Starting, Some(42), s(0)));
++        container::clear_exit(&d);
++        container::note_exit(&d, Ended::Exit(133));
++        assert!(w.over(&d, Phase::Starting, Some(42), s(1)));
++        // no wait (A64_LAUNCHD_WAIT=0): never over for want of launchd_sim, still over on a death
++        let mut w = LaunchdWait { wait: None, since: None };
++        assert!(w.over(&d, Phase::Starting, None, s(0)));
++        container::clear_exit(&d);
++        assert!(!w.over(&d, Phase::Starting, None, s(0)));
++        assert!(!w.over(&d, Phase::Starting, None, s(100_000)));
++        let _ = std::fs::remove_dir_all(&d);
++    }
++
++    /// 0036: A64_LAUNCHD_WAIT: 0 is no wait; a positive number of seconds sets it; anything else is the default
++    #[test]
++    fn the_launchd_wait_parses_safely() {
++        assert_eq!(launchd_wait("0"), None);
++        assert_eq!(launchd_wait("0.0"), None);
++        assert_eq!(launchd_wait("-0"), None, "-0 matches the 0.0 pattern as it did the == guard");
++        assert_eq!(launchd_wait(" 10 "), Some(Duration::from_secs(10)));
++        assert_eq!(launchd_wait("2.5"), Some(Duration::from_millis(2500)));
++        for v in ["", "-5", "NaN", "inf", "1e30", "soon"] {
++            assert_eq!(launchd_wait(v), Some(LAUNCHD_WAIT), "{v:?}");
++        }
++    }
+ }
+diff --git a/tools/launcher/core/src/instance.rs b/tools/launcher/core/src/instance.rs
+index 690a966..0f6fcea 100644
+--- a/tools/launcher/core/src/instance.rs
++++ b/tools/launcher/core/src/instance.rs
+@@ -990,6 +990,8 @@ fn start_one(inst: &Instance, others: &[Status], mtlvk_wait: Option<&Path>) -> R
+             cmd.env("A64_MTLVK_WAIT", std::fs::canonicalize(w).unwrap_or_else(|_| w.to_path_buf()));
+         }
+     }
++    // simyard 0036: the last boot's exit record goes before this one starts (crate::pool::wait_home reads it from now)
++    crate::boot::container::clear_exit(&inst.state_dir);
+     let pid = cmd.spawn().context("starting x86sim ctl boot")?.id();
+     tracing::debug!(device = %inst.name, pid, log = %boot_log(inst).display(), "boot started");
+     Ok(pid)
+diff --git a/tools/launcher/core/src/pool.rs b/tools/launcher/core/src/pool.rs
+index 21bdeee..ab45fd3 100644
+--- a/tools/launcher/core/src/pool.rs
++++ b/tools/launcher/core/src/pool.rs
+@@ -374,7 +374,7 @@ pub fn ensure_watch(pool: &str, id: &str, ours: &dyn Fn(&Member) -> bool, log: &
+ /// Boots member `id` and its watch (if any) and waits for both home screens. A running phone whose pairing changed
+ /// since its boot is restarted for it (crate::pairs::apply). Both are in use until then (crate::idle: a boot slower
+ /// than the freeze's limit is not frozen half way); the hold ends when this returns, either way, or when this process
+-/// dies.
++/// dies. simyard 0036: a phone that does not reach its home screen is stopped before the error returns.
+ fn bring_up_as(id: &str, watch: Option<&str>, who: &Who, wait_s: u64) -> Result<()> {
+     let _booting = std::iter::once(id).chain(watch).filter_map(instance::find).map(|i| crate::idle::hold(&i)).collect::<Result<Vec<_>>>()?;
+     let dev = var_dir(id);
+@@ -387,13 +387,21 @@ fn bring_up_as(id: &str, watch: Option<&str>, who: &Who, wait_s: u64) -> Result<
+             std::thread::sleep(Duration::from_secs(5));
+         }
+     }
+-    wait_home(id, 900)?;
++    // simyard 0036: a boot that ended before its home screen is stopped before this returns (its boot may still be
++    // stopping it, a second or more); the recorded death stays (crate::boot::container::note_exit: the first wins)
++    if let Err(e) = wait_home(id, 900) {
++        let _ = crate::sim::stop(&dev);
++        return Err(e);
++    }
+     if let Some(w) = watch {
+         // the phone's start started it (pairs: together); one that is still off is started here
+         if !running(w) {
+             crate::sim::start_as(&var_dir(w), wait_s, who)?;
+         }
+-        wait_home(w, 900)?;
++        if let Err(e) = wait_home(w, 900) {
++            let _ = crate::sim::stop(&var_dir(w));
++            return Err(e);
++        }
+     }
+     Ok(())
+ }
+@@ -725,9 +733,11 @@ pub fn clone_phone(tpl: &Instance, name: &str) -> Result<PathBuf> {
+ 
+ // ---- boot helpers ----
+ 
+-/// Waits until the phone is running and at its home screen (restarting a stalled first boot once)
++/// Waits until the phone is running and at its home screen (restarting a stalled first boot once). simyard 0036: fails
++/// at once when its container ended on its own during the wait (`ended_early`).
+ pub fn wait_home(id: &str, secs: u64) -> Result<()> {
+     let t0 = Instant::now();
++    let since = crate::services::now();
+     let mut restarted = false;
+     let mut mon = instance::Monitor::default();
+     loop {
+@@ -738,6 +748,11 @@ pub fn wait_home(id: &str, secs: u64) -> Result<()> {
+             if s.phase == instance::Phase::Running && s.home {
+                 return Ok(());
+             }
++            // (a record older than the wait only with the phone off for 10 s: a boot over before the wait began;
++            // instance::start_one cleared the last boot's before this one started)
++            if let Some(why) = ended_early(&s.state_dir, since, s.phase == instance::Phase::Off && t0.elapsed().as_secs() > 10) {
++                bail!("{id}: {why}");
++            }
+             // once, and not when the boot watchdog (bootwatch.rs) just did
+             if !restarted && instance::first_boot_stalled(s) && !crate::bootwatch::restarted_recently(&inst.dir) {
+                 restarted = true;
+@@ -754,6 +769,16 @@ pub fn wait_home(id: &str, secs: u64) -> Result<()> {
+     }
+ }
+ 
++/// simyard 0036: why a boot is over before its home screen: its container ended on its own (crate::boot::container::died)
++/// after `since` (unix s), or before it with the phone off (a boot over before the wait began); with lsim.out's tail
++fn ended_early(st: &Path, since: f64, off: bool) -> Option<String> {
++    let e = crate::boot::container::died(st).filter(|e| e.at >= since - 1.0 || off)?;
++    let out = std::fs::read_to_string(st.join("lsim.out")).unwrap_or_default();
++    let tail: Vec<&str> = out.lines().rev().take(5).collect();
++    let tail: Vec<&str> = tail.into_iter().rev().collect();
++    Some(format!("its boot ended before its home screen: {}; {}:\n{}", e.ended, st.join("lsim.out").display(), tail.join("\n")))
++}
++
+ fn running(id: &str) -> bool {
+     live().get(id).is_some_and(|s| s.state != "off")
+ }
+@@ -2305,4 +2330,27 @@ mod tests {
+         assert!(check_name("../x").is_err());
+         assert!(check_name("").is_err());
+     }
++
++    /// 0036: a boot whose launchd_sim died (SIGTRAP: simhost exits 133) during the wait ends it, saying so with
++    /// lsim.out's tail; an older record only with the phone off; a stop's never
++    #[test]
++    fn a_dead_launchd_ends_the_wait() {
++        use crate::boot::container::{clear_exit, note_exit, Ended};
++        let d = std::env::temp_dir().join(format!("x86sim-wait-home-{}", std::process::id()));
++        let _ = std::fs::remove_dir_all(&d);
++        std::fs::create_dir_all(&d).unwrap();
++        std::fs::write(d.join("lsim.out"), "arm64host: setup 224.9 ms\nsimhost: launchd_sim killed by signal 5\n").unwrap();
++        let now = crate::services::now();
++        assert_eq!(ended_early(&d, now, true), None);
++        note_exit(&d, Ended::Exit(133));
++        let why = ended_early(&d, now - 2.0, false).unwrap();
++        assert!(why.contains("launchd_sim was killed by signal 5"), "{why}");
++        assert!(why.ends_with("simhost: launchd_sim killed by signal 5"), "{why}");
++        assert_eq!(ended_early(&d, now + 60.0, false), None);
++        assert!(ended_early(&d, now + 60.0, true).is_some());
++        clear_exit(&d);
++        note_exit(&d, Ended::Stopped);
++        assert_eq!(ended_early(&d, now - 2.0, true), None);
++        let _ = std::fs::remove_dir_all(&d);
++    }
+ }
