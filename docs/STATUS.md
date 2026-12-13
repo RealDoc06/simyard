@@ -559,6 +559,15 @@ One switch only you can flip, and two things to know:
     Neon signed round 3 off (`bench/lab-r22/neon-review-probe-v3-3-approved.md`, relayed 15:58 UTC): approved
     to run at probe-v3 c6f041c6; he reproduced 37 of 37 and 17 of 17. Folder frozen. It runs after the mtlvk
     observation (cold arm included) has ended clean, plus the 15-minute gap, on my word.
+    Cold arm ran 16:08:22 to 16:32:26 UTC and ended clean (`bench/lab-r74obs/run-cold/`, 55 of 55 files match
+    the manifest, I checked; report `run-cold-report.md`). Verdict again INCONCLUSIVE:NO-STALL: with empty
+    Mesa and mtlvk caches the first Settings launch made no stall of 5 s or more (late buffers 1.5 to 3.6 s
+    on both phones, one mtlvk thread at a full core for 3 s). The cold cache showed in boot time instead:
+    453 s and 488 s against 190 s and 272 s warm. Home c's own cache is untouched (same counts and sizes),
+    the cold folders are deleted, MemTotal did not move, no phone left. So the 34.8 s stall of the issue 74
+    capture did not come back, warm or cold. Caveat (speed agent): the two boots had already filled the cold
+    folders before the launches, so a first-ever home's very first frame is still not measured. Neon reads
+    both arms together with probe-v3's files.
 
     Cache probe rerun (`probe-v3.sh`, `bench/lab-r22/scripts-r23b/`): written; Neon's review 1 (14:58 UTC,
     `bench/lab-r22/neon-review-probe-v3-1.md`): changes required, last round. It must start both phones
