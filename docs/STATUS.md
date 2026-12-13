@@ -549,7 +549,10 @@ One switch only you can flip, and two things to know:
     burning thread. Both phones booted (190 s and 272 s), no phone left, MemTotal did not move. Not part of
     the verdict: the two launches were slow anyway (Settings 58.7 s, Counter 46.0 s) and the phones never
     went idle within 300 s. The second phone's sampler saw SpringBoard and backboardd, so the process-tree
-    lookup works on a real boot. Next: the cold arm, not before 16:07:41 UTC, after my checks.
+    lookup works on a real boot.
+    Cold arm: my read-only lab check at 16:08 UTC (no window held, 921 s since the release, tree at
+    e12cf542, 46 GB free, MemAvailable 22.2 GB, no phone process, home c on its two mounts); word given to
+    the speed agent at 16:08 UTC. It uses its own empty cache folders and leaves home c's cache alone.
     probe-v3 round 3 (c6f041c6; only the sampler's lookup changed, I checked the rest is identical to round
     2; author's numbers: stub 37 checks, 0 mismatches; 17 of 17 mutations caught, leftovers reaped) went to
     Neon for sign-off at 15:47 UTC.
