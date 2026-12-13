@@ -543,6 +543,9 @@ One switch only you can flip, and two things to know:
     shows no stall: that decides whether a first-ever cold home stalls every phone.
     Round 3 (r74o.sh 0201aaf9; author's numbers: stub 217 of 217, fetch 13 of 13, sync 23 of 23, 10 of 10
     mutations caught) is with Neon for final sign-off. I checked the 21 hashes.
+    Neon signed it off at 15:15 UTC (`bench/lab-r74obs/neon-review-3-approved.md`): approved to run at r74o
+    0201aaf9; he reproduced every number. Folder frozen. It runs third (after c82 and probe-v3), warm arm
+    first; the cold arm only if the warm run is clean and shows no stall.
 
     c82 scripts (PR 83 proof), Neon's review 1 (13:16 UTC, `bench/lab-r82/neon-review-c82-scripts-1.md`):
     changes required, 3 blocking. (1) Pool member 2 on home c is marked dirty, so the two-phone step would fail
