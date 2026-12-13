@@ -467,6 +467,12 @@ One switch only you can flip, and two things to know:
     mtlvk cross-phone stall: Neon wants one short read-only lab observation (4th in the lab order, before the
     final table, because uncached shader compiles on one shared queue would put 30 s stalls into multi-phone
     numbers). Speed agent writes the script and stubs on devbox for Neon's approval.
+    Neon's review 1 of those scripts (13:50 UTC, `bench/lab-r74obs/neon-review-1.md`): changes required, 5
+    blocking (the end would have left both phones running because `pool down` refuses leased members without
+    `--force`; the fetch script exits 1 on its normal empty case; a not-run would hold the window; two ways
+    to a false verdict; check before the claim that the wait signal is readable). He also found that simyard
+    already gives mtlvk a shader cache folder per home, so the 34.8 s stall of the issue 74 capture was a
+    first-ever cold home (home b had just been rebuilt). Speed agent revises on devbox.
 
     c82 scripts (PR 83 proof), Neon's review 1 (13:16 UTC, `bench/lab-r82/neon-review-c82-scripts-1.md`):
     changes required, 3 blocking. (1) Pool member 2 on home c is marked dirty, so the two-phone step would fail
