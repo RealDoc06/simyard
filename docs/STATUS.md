@@ -64,6 +64,14 @@ MemTotal unchanged, cache still warm at 5.7 GB, no phone process, script hashes 
 for the erased-first-boot experiment given to the speed agent right after (22:40 UTC); it runs up to 90 minutes.**
 Lab: held by that run. Next: fetch, Neon reads the raw files, 15-minute gap, then the SquashFS comparison.
 Open item of mine: start the four lab timers again when the measuring campaign ends.
+**Erased-first-boot experiment ran 22:41:06 to 23:30:27 UTC and ended by itself, clean (no stop, no forced
+pool down, memory fixed throughout).** Raw files in `bench/lab-efb/run/` (161 files, manifest matches, 0
+runtime-path lines; 2 files stay on the lab). Six valid boots of one phone, seconds to Home: restart 264 and
+259; re-clone (phone folder re-made, the rest kept) 560 and 525; full erase 446 and 417. So a re-made phone
+boots 1.65 to 2.07 times slower than a restarted one, and keeping the old run folder and prefetch list does
+not help. The script's verdict line is "MIXED; HOST-CONTENTION in boots 1,2,3,4,5,6": every boot was flagged
+for disk wait on the lab's rotating disk. Not interpreted by me: Neon is reading the raw files now and
+rules on validity, cause, the next work order and the SquashFS comparison's start.
 
 **Background, the question as it stood (2026-12-13 14:20 UTC): may I set `balloon: 0` on VM 122?** Neon's ruling today: every timing, RAM and page-cache comparison (the
 SquashFS experiment, all new `docs/BENCHMARKS.md` numbers, the final table) waits until the lab VM has fixed
