@@ -164,6 +164,98 @@ instead of Apple's amber (Home 0.973). The cause was apfs-fuse's inode generatio
 booted on a fresh mount drew Apple's wallpaper again. So a fidelity difference that appears on a mount older than a
 day is checked against the mount first (`scripts/runtime.sh unmount` and `mount`, then capture again).
 
+## R1-C: template trim, sign-off for main (2026-12-13, lab, iOS 27.3 beta 2, CPU drawing)
+
+Two questions. Does patch 0072 (trimming a stopped pool template) change what a phone shows? Does merged main still
+match Apple's reference?
+
+**How.** Build B: x86Sim v0.12.0, `main` (`01be8a2`) plus patch `0072` at `cbb302a`, with `X86SIM_IDLE_FREEZE=0`
+and `X86SIM_AOT_AUTOUPDATE=0`. One template was booted once to Home and stopped. It produced untrimmed clones b1
+and b2 (b3 was cloned later from unbooted b2) and, after 0072's trim, clones t1 and t2. Phones ran one at a time
+from a cold boot. Captures: Home at 60, 180 and 600 s after Home; Settings at 30 and 180 s after opening it by URL,
+with the 10 s `open-settings.mp4`; General at 10 and 60 s. t2 captured Home at 60 and 180 s only. b1's Settings
+capture failed on a recorder bug; the remaining phones ran with #76's one-line fix from a lab copy.
+
+For lab-to-lab pairs, a trimmed phone fails a region only when it fails the bar (0.99 / 1%) and differs from a b
+phone by more than the worst b-b pair at the same moment. The only mask is the clock, pinned at 9:41 on both sides;
+widgets are not masked because all phones ran on the same host and day. The `.aot` image (sha256 `1b7d675f`) stayed
+identical throughout; `.map` and `.map.idx` were built by b1's boot and stayed identical after every phone from b1
+on.
+
+The lab's MemTotal moved during every phone's run: 6.3 GB on b1 (23.9 to 17.6 GB) and 1.9 to 3.3 GB on the other
+four, spanning 17.1 to 23.9 GB across the five phones (flagged). MemAvailable never went under 9.96 GB, so every
+phone passed Neon's memory rule (accept at 6 GB or more, flag any MemTotal move).
+
+**0072: dropped ([#72](https://github.com/RealDoc06/simyard/pull/72), closed).** It saves 32,405,784 bytes (32.4 MB)
+once per template (475.3 to 442.9 MB, over half of it `var/db/lsd`, 16.7 MB to 12.6 KB) and nothing on clones. It
+shows late icons and slower boots:
+
+| | untrimmed | trimmed |
+|---|---|---|
+| Boot to Home | b1 373 s, b2 555 s, b3 380 s | t1 662 s, t2 698 s |
+| Settings at 30 s (b2 and b3 identical) | 1.0000 / 0.00% | t1 whole 0.9907 / 2.38%, rows 0.9848 / 3.21%, search bar 0.9979 / 7.33%: FAIL (icon placeholders) |
+| Settings at 180 s | 1.0000 / 0.00% | t1 1.0000 / 0.00% |
+| General rows at 10 s, 60 s | 1.0000 / 0.00% | t1 0.9951 / 1.24% FAIL, then 1.0000 |
+| Home at 180 s | worst b-b: icons 1.0000 / 0.48%, dock 1.0000 / 0.00%, whole 0.9760 / 7.59% | t2 icons 0.8951 / 41.21%, dock 0.9793 / 8.25%, whole 0.9750 / 9.94% (0.9510 / 17.44% against b2): FAIL; t1 passes |
+| Home at 600 s | | t1 passes every region |
+| Recording, lowest motion SSIM | b2-b3 0.9060 | t1 0.9027 against b2 (FAIL), 0.9060 against b3 (within floor) |
+
+On b3's saved cache snapshots, 15 new `.isdata` icon files (and 6 metadata/Metal-cache updates) were written
+between the Settings open and 30 s later; post-run lab inspection counted 19 icon-cache files in that window on b2
+and b3 against 2 on t1 (not saved before device cleanup). This is consistent with removing the LaunchServices
+`.csstore` files, though not proven as the only cause (the `.csstore` files had already been rebuilt before Home).
+Neon ruled 0072 dropped: slower icon fill-in fails the fidelity rule, and what is left without `var/db/lsd` is too
+small to justify a permanent patch.
+
+**Sign-off for main against Apple's reference** (iOS 27.2 24B8117, as above). b1, b2 and b3 are main's path.
+Settled moments:
+
+| Screen | Whole | Status bar | Other regions |
+|---|---|---|---|
+| Home at 180 s and 600 s | 0.9960 to 0.9964 / 0.27 to 0.38% pass | 0.9893 / 0.72% | all pass, lowest widgets 0.9930 / 0.77% |
+| Settings at 30 s and 180 s | 0.9990 / 0.05% pass | 0.9848 / 0.73% | all pass |
+| General at 10 s and 60 s | 0.9990 / 0.05% pass | 0.9848 / 0.73% | all pass |
+
+The status bar is the clock offset that 0061 fixes (below). 0061 builds an arm64 shim (under `host/openurl/`),
+skipped on the lab by `apply-patches.sh` for lack of the iOS toolchain. The differing pixels are only the digits,
+x 170 to 268. Shifting the candidate 1 pt (3 px) left drops Settings' 1,492 differing pixels to 0 within the
+4-level tolerance, and leaves only minor wallpaper-gradient differences behind the digits on Home (0 differing
+pixels on the digits themselves). The scores match devbox's before 0061 (2026-12-04 and 2026-12-05: Home 0.9894 /
+0.72%, Settings and General 0.985 / 0.73% and 0.9848 / 0.73%). 0061's fix was measured on the lab on 2026-12-07
+(0.998 / 0.00% and 1.000 / 0.00%, below), never yet on devbox; Neon accepted this sign-off for main, with 0061 to be
+verified once on devbox where the shim builds.
+
+Two captures are not like for like with the reference:
+- **Home at 60 s.** Icons are still drawing: whole 0.9693 to 0.9733, icons 0.9037 / 38.41%, dock 0.9465 to 0.9768.
+- **The recording.** It is the first, cold open after boot, while the reference keeps Settings warm. Lowest motion
+  SSIM: b2 0.8871, b3 0.8981.
+
+**Still owed** (Neon's ruling), both in the final five-phone run:
+- One held phone's Home capture at minute 75 (after 0071's live trim has fired) against its own Home before the
+  first trim. It never ran here: `X86SIM_IDLE_FREEZE=0` was set on capture phones, so the idle watcher never
+  started.
+- A warm, second-open Settings recording.
+
+**Capture timing**, host load (1 min) at each capture:
+
+| Capture | b1 | b2 | b3 | t1 | t2 |
+|---|---|---|---|---|---|
+| Home 60 s | 24.7 | 21.9 | 22.6 | 21.2 | 24.0 |
+| Home 180 s | 17.6 | 14.6 | 15.4 | 15.8 | 18.2 |
+| Home 600 s | 8.1 | 6.7 | 3.0 | 4.5 | |
+| Settings 30 s | | 10.0 | 7.2 | 6.5 | |
+| Settings 180 s | | 6.7 | 4.0 | 5.6 | |
+| General 10 s | | 6.9 | 4.7 | 6.0 | |
+| General 60 s | | 5.4 | 2.3 | 6.1 | |
+
+- **t1 against b1:** t1 ran lighter at Home.
+- **t2 against b2:** t2 ran heavier (24.0 against 21.9, 18.2 against 14.6). So t2's Home result at 180 s leans
+  against it.
+- **Settings at 30 s:** t1 was the lightest of the three yet the only one to fail. Load does not explain it.
+- **AOT maintain:** it finished before Home on every phone.
+
+The captures and scores are in `~/.local/share/simyard/bench/r1c/` on devbox.
+
 ## The differences and their causes
 
 1. **Dynamic Island in screenshots. Capture method. Fixed.** Apple's `simctl io screenshot` leaves the island out,
