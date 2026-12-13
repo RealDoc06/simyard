@@ -481,7 +481,7 @@ One switch only you can flip, and two things to know:
     PR 83 rebased onto main (head e12cf54, one commit, same patch file md5 33a51579, base main; I checked).
     c82 scripts revised (16 hashes checked; 13 of 15 mutations caught; the author shows Neon's third blocking
     item rested on a wrong premise under bash 5.2 and kept the safer form). Neon is ruling on both in one
-    task (asked 14:17 UTC): slow or stuck, whether anything must happen before more work on home c, and the
+    task (asked 14:13 UTC): slow or stuck, whether anything must happen before more work on home c, and the
     c82 re-check including a longer limit for the second phone. SquashFS script revision (`scripts-r22c/`)
     is written, hashes checked, held until c82 is settled.
 
