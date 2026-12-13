@@ -543,7 +543,13 @@ One switch only you can flip, and two things to know:
     window held, 1033 s since the last release, tree at e12cf542, 46 GB free, MemAvailable 22.2 GB, MemTotal
     24.6 GB, no phone process, home c on its two original mounts. Word for the warm arm given to the speed
     agent at 15:35 UTC (60-minute claim). The patch agent stays off the lab meanwhile.
-    Warm arm running: window claimed 15:35:31 UTC, 21 of 21 hashes checked before the start.
+    Warm arm ran 15:35:31 to 15:52:41 UTC and ended clean (`bench/lab-r74obs/run/`, 55 of 55 files match the
+    manifest, I checked; report `run-warm-report.md`). Verdict INCONCLUSIVE:NO-STALL: with a warm shader
+    cache (102 Mesa files, 786 metal2vulkan files) the shared mtlvk did not stall, no late buffer, no
+    burning thread. Both phones booted (190 s and 272 s), no phone left, MemTotal did not move. Not part of
+    the verdict: the two launches were slow anyway (Settings 58.7 s, Counter 46.0 s) and the phones never
+    went idle within 300 s. The second phone's sampler saw SpringBoard and backboardd, so the process-tree
+    lookup works on a real boot. Next: the cold arm, not before 16:07:41 UTC, after my checks.
     probe-v3 round 3 (c6f041c6; only the sampler's lookup changed, I checked the rest is identical to round
     2; author's numbers: stub 37 checks, 0 mismatches; 17 of 17 mutations caught, leftovers reaped) went to
     Neon for sign-off at 15:47 UTC.
