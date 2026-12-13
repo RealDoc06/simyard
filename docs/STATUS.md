@@ -582,6 +582,15 @@ One switch only you can flip, and two things to know:
       and `.idx` exist. Work order `bench/work-orders/neon-2026-12-13-r23-followup-aot.md`; stops if it
       saves under 500 MB, cannot recover after a translator rebuild, or needs invasive dynarmic changes.
       Patch agent writes the design note on devbox; no code before Neon reviews it.
+      Design note written (17:46 UTC, `bench/work-orders/r23-followup-design-note.md`, no code). Its findings:
+      the `.aot` cannot simply go. On the normal path the loader needs its header, its exact size, time and
+      inode (they name the `.map`) and a block at its end; every other path (a translator rebuild, sharing
+      off, training) needs the whole file, and the chunk folder cannot rebuild it (38 MB of 694 MB), so the
+      only way back is a full re-translation. Option A (punch holes in place, plus a small loader guard so a
+      punched file is refused, not read as zeros): about 400 MB saved if only code is punched, about 750 MB
+      with the tables. Option B (no `.aot` at all): needs a new format and loader entry, so it hits Neon's
+      stop condition. The author recommends stopping B, and stopping A unless Neon accepts a full rebuild
+      as the recovery path. Waits for Neon (quota).
     - Boot times spread 3x today on the same home and patch set (first phone 190, 453, 543 s; second 272,
       488, 818 s; memory flat). Neon wants that explained before any boot number goes into the table.
       Cheapest first: a read-only look at the logs probe-v3 left on home c (patch agent, now); then io
