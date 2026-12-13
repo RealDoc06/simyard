@@ -406,8 +406,12 @@ One switch only you can flip, and two things to know:
     22.6 s, except one cold launch under load at 49.7 s (the limit behind issue 74 is 50 s). Lab memory moved
     21.4 to 25.1 GB during the run (balloon); available memory never under 10.5 GiB. Raw files (87, manifest
     checked) in `~/.local/share/simyard/bench/lab-r74/`. No conclusion and nothing on issue 74 until Neon has
-    read the raw files. His first review failed at 12:49 UTC (Antigravity quota, resets about 13:02 UTC); it
-    starts again then, same reviewer.
+    read the raw files. Neon read them (13:07 UTC, `bench/work-orders/r74/neon-review-raw-files.md`): valid
+    evidence on ext4, no second capture, issue 74 stays open, summary posted on the issue. The 49.7 s launch
+    was not near the 50 s openurl limit (answered in 2.8 s); it waited for Settings to come to the front while
+    the disk was saturated and the shared `mtlvk` (CPU drawing) hung 34.8 s. In the same window the other
+    phone's app launch waited 31 s for its openurl answer. Speed agent: read-only source check whether one
+    slow `mtlvk` command buffer can block another phone (no lab, no code change).
 
     SquashFS experiment (R2-2) has the lab since 12:57:42 UTC (patch agent, home c on 37687c91, frozen scripts
     r22 02e69d0d, sync22 f9933d78, `SKIP_C80=1`, up to 240 min). Lab before the start: idle, MemTotal 24.6 GB,
@@ -423,7 +427,11 @@ One switch only you can flip, and two things to know:
     the runtime's `upper/` holds only symlinks, Metal and `LaunchAngels/.x86sim-*`; home c's also holds 4 empty
     regular files dated 2026-12-06 (the other 2 failures follow from the early stop). Home c unchanged on its two
     original mounts, lab released. Raw files (16, manifest checked) in `bench/lab-r22/raw-r2-2b/`. Not retried.
-    The patch agent is finding out which setup step writes the 4 files; then Neon rules on the design.
+    The 4 files are fuse-overlayfs's own opaque-directory markers (`.wh..wh..opq`), written by fuse-overlayfs
+    when a booting phone made 4 nested directories under the runtime's `var`; they hide nothing
+    (`bench/lab-r22/r2-2b-upper-other-origin.txt`). Also found: a boot still writes into the shared runtime
+    (one of those directories changed during today's 10:42 boot; writer not named yet). Neon is ruling on the
+    image design, the pre-check and whether the runtime writes are a defect (asked 13:06 UTC).
 
     Near miss on devbox (patch agent, testing): a queued `pkill -x x86sim-ctl` would have hit devbox's
     running phone; an earlier pkill killed the agent's own shell first, so it never ran. Rule now: no
