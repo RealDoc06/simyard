@@ -636,6 +636,17 @@ One switch only you can flip, and two things to know:
       pressure, jetsam kills, memory range.
     - Stale translated chunks (12 and 19 of 896): noise. Jetsam kills during boot: a symptom of slow
       boots, logged passively.
+    Design note written by the speed agent (`bench/work-orders/erased-first-boot-design-note.md`, reading
+    only, no lab, no code), with Neon for review since 18:13 UTC. Its points: the phone's identity does not
+    change on an erase (it is derived from the folder path), so that is not the cause. Only a full erase
+    removes the phone's own Darling prefix and its state folder. Every fresh clone, erased or not, has
+    some guest data deleted when copied (the app database SpringBoard builds its icon list from, widget
+    timelines, search indexes, smaller caches) and rebuilds it on first boot: the strongest suspect for
+    the plateau. The idle-daemon reaper relearns its keep list on every boot and makes slow boots worse
+    (53 kills during the slowest plateau, 7 before it). Unknown: what SpringBoard waits on, which wipe
+    matters, host load. It specifies one experiment (stop and start, re-clone, full erase; needs the
+    balloon off) and six candidate fixes, none changing what is on screen. Our lab runs' own forced pool
+    down at the end is what made most of today's boots erased first boots.
     Lab: holds for everything that measures. Only the SquashFS comparison is left there, and it waits for
     the balloon answer. Patch and fidelity agents hold; the speed agent writes the erased-first-boot note.
     Cold arm ran 16:08:22 to 16:32:26 UTC and ended clean (`bench/lab-r74obs/run-cold/`, 55 of 55 files match
