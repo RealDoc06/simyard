@@ -1,6 +1,7 @@
 // Runs under the per-phone flock in x86sim.record, inside the AppImage environment, as `record.ts DIR PHONE PATH
-// LEASE` to start (LEASE: the JSON of the lease the recording is for) or `record.ts DIR PHONE` to stop. A start
-// leaves `record.ts DIR PHONE "" watch` behind, outside the flock, to end the recording with its lease.
+// LEASE` to start (LEASE: the JSON of the lease the recording is for, empty for a phone outside a pool) or
+// `record.ts DIR PHONE` to stop. A start leaves `record.ts DIR PHONE "" watch` behind, outside the flock, to end the
+// recording with its lease.
 // x86Sim's start/stop recorder hardcodes 60 fps. Its underlying recorder accepts --fps.
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -84,7 +85,7 @@ if (extra === "watch") {
 		await delay(watchEveryMs);
 	}
 } else if (path) {
-	const lease = RecordedLease.parse(JSON.parse(extra ?? ""));
+	const lease = extra ? RecordedLease.parse(JSON.parse(extra)) : undefined;
 	if (previous)
 		throw new Error("Finish the previous recording with record_stop first");
 	// A frozen phone is thawed first (its dropped pages can take 30 s to read back), outside the recorder's own
