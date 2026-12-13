@@ -559,6 +559,10 @@ One switch only you can flip, and two things to know:
     Neon signed round 3 off (`bench/lab-r22/neon-review-probe-v3-3-approved.md`, relayed 15:58 UTC): approved
     to run at probe-v3 c6f041c6; he reproduced 37 of 37 and 17 of 17. Folder frozen. It runs after the mtlvk
     observation (cold arm included) has ended clean, plus the 15-minute gap, on my word.
+    Word given to the patch agent at 16:47 UTC after my read-only lab check at 16:47 UTC (no window held,
+    911 s since the release, 46 GB free, MemAvailable 22.3 GB, no phone process). The launch line uses our
+    own form (`cd ~ || exit 1; nohup ... &`) instead of Neon's `cd ~ && nohup ... &`, which could hold the
+    ssh call open for the whole run; same script, same hash; Neon gets told with the raw files.
     Cold arm ran 16:08:22 to 16:32:26 UTC and ended clean (`bench/lab-r74obs/run-cold/`, 55 of 55 files match
     the manifest, I checked; report `run-cold-report.md`). Verdict again INCONCLUSIVE:NO-STALL: with empty
     Mesa and mtlvk caches the first Settings launch made no stall of 5 s or more (late buffers 1.5 to 3.6 s
