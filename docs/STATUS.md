@@ -401,6 +401,13 @@ One switch only you can flip, and two things to know:
     and waits for every container process holding the phone's mount. Built and tested on devbox in a
     2.6 GB scratch folder (deleted; about 10 minutes of CPU; the running phone untouched). Its lab script
     is being written; its window comes after the fixed #80 check and the cache probe.
+    Issue 74 capture, done (speed agent, lab home b, main c53b5e3, patch set d5ce0b87, 2026-12-13 11:06:59 to
+    12:40:52 UTC): NOT REPRODUCED. 12 of 12 Settings launches ok (4 cold, 8 warm; 6 under load, 6 quiet), 9.9 to
+    22.6 s, except one cold launch under load at 49.7 s (the limit behind issue 74 is 50 s). Lab memory moved
+    21.4 to 25.1 GB during the run (balloon); available memory never under 10.5 GiB. Raw files (87, manifest
+    checked) in `~/.local/share/simyard/bench/lab-r74/`. No conclusion and nothing on issue 74 until Neon has
+    read the raw files (review started 12:50 UTC).
+
     Near miss on devbox (patch agent, testing): a queued `pkill -x x86sim-ctl` would have hit devbox's
     running phone; an earlier pkill killed the agent's own shell first, so it never ran. Rule now: no
     pkill anywhere, devbox included. The BENCHMARKS section is PR #79: Neon asked for seven wording
