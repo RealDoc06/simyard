@@ -448,6 +448,12 @@ One switch only you can flip, and two things to know:
 
     Issue 80 check (c80 v2) has the lab since 13:13 UTC (patch agent, home c on 37687c91, frozen
     `scripts-c80v2/`, about 20 min). Lab before: idle, MemTotal 24.6 GB, 47 GB free.
+    Result (13:13:42 to 13:15:25 UTC): OVERALL PASS, 31 criteria (step 1 3/3, step 3 14/14, step 4 14/14, the
+    build step skipped by Neon's ruling). Cold eviction worked in both steps; the prefetch helper was seen
+    without the phone's identity in its environment and was gone at exit and 5 s later; the clone right after
+    a fast-failed boot and after a stop both succeeded. MemTotal 24.0 GB throughout. Raw files (59, manifest
+    checked by me) in `bench/lab-r22/raw-c80v2/`, report `bench/lab-r22/c80v2-report.md`. Neon is reading the
+    raw files for the PR 81 merge decision (asked 13:27 UTC). Next lab window: cache probe (R2-3), from 13:30.
 
     c82 scripts (PR 83 proof), Neon's review 1 (13:16 UTC, `bench/lab-r82/neon-review-c82-scripts-1.md`):
     changes required, 3 blocking. (1) Pool member 2 on home c is marked dirty, so the two-phone step would fail
