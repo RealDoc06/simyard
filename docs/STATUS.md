@@ -279,7 +279,15 @@ One switch only you can flip, and two things to know:
     twice as slow; noisy on both: 11 to 23 s and 15 to 55 s). Clone 69 to 74 s on ext4, 6 to 12 s on
     btrfs. Flagged: lab memory moved during setup and into cycle 1 (21.7 to 25.2 GB), steady after. Only
     the six logged sudo forms ran; image removed. Results on devbox under `bench/lab-r21/repeat-v2/`.
-    With Neon for the ruling on btrfs as an opt-in. The lab goes to PR #77's rerun after the 15 minute gap.
+    **Neon's ruling: btrfs is an available opt-in, not recommended; ext4 stays the default; this item of
+    the disk plan is closed.** The faster boot on btrfs is the clone only (boot after the clone is 4.2%
+    slower); installs wait on the disk more on btrfs (about 37% more disk wait in the install test), on
+    this rotating disk. An SSD was not measured. Consequence for the asset-sharing idea: it saves nothing
+    on the ext4 default (it needs a file system that shares blocks), so it drops behind the SquashFS
+    runtime and the cache probe. The speed agent adds the section to BENCHMARKS as a PR for Neon. Lab
+    order after PR #77's rerun, per Neon: SquashFS runtime, cache probe, issue #74's capture, asset
+    sharing, then the final five-phone table (which needs the lab's memory held steady: Doc's answer on
+    `balloon: 0`). The lab goes to PR #77's rerun after the 15 minute gap.
   - **The repeat's rerun has the lab since 06:50 lab time** (speed agent, home b, `repeat-v2.sh`).
   - **The ext4 against tuned-btrfs repeat stopped in its setup (2026-12-13 04:43 lab time): no cycle ran,
     no verdict.** The script was wrong, not the phones: x86Sim's device delete returns an error for a
