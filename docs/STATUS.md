@@ -357,6 +357,18 @@ One switch only you can flip, and two things to know:
     `bench/lab-r22/neon-recheck-scripts-2.md`. The #74 capture scripts came back from Neon a second time
     with two blocking changes (a stop during the template's first boot would leave it booting; the
     analyzer could name the wrong cause after a missed event); the speed agent is on them.
+    **The window ran 10:27 to 10:44 lab time and stopped early: the #80 check failed 9 of 31 criteria,
+    so the SquashFS experiment never started** (no mount touched, no image built, the sudo form used 0
+    times). Setup and unit tests passed. On the lab no prefetch helper was seen in either step, and a
+    boot that failed in 3.7 s still left 5 phone processes and 2 mounts at its exit, so the immediate
+    clone was refused ("stop the device first"); 5 s later all were gone. One failure is the script's own:
+    its helper watcher counted itself as a phone process, and that alone said "do not continue". PR #81
+    is not proven. Lab checked twice by hand: home c on its original mounts, phones off, window free.
+    Raw logs: `bench/lab-r22/raw/` (58 files, manifest checked). Neon rules from them next (why no
+    helper; whether the leftover at exit is the patch, the earlier fail-fast patch or the test; whether
+    the SquashFS experiment may run while the check is fixed). #74 capture scripts: Neon's third review
+    found one blocking bug (the script's last-use stamp was never written; 50 error lines in the author's
+    own passing test output); back with the speed agent.
     Near miss on devbox (patch agent, testing): a queued `pkill -x x86sim-ctl` would have hit devbox's
     running phone; an earlier pkill killed the agent's own shell first, so it never ran. Rule now: no
     pkill anywhere, devbox included. The BENCHMARKS section is PR #79: Neon asked for seven wording
