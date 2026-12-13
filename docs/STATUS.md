@@ -522,7 +522,11 @@ One switch only you can flip, and two things to know:
     typical run about 41 minutes. Merge bar for PR 83: OVERALL PASS, 54 of 54. Home c is on 0038 afterwards.
     c82 runs since 14:51:34 UTC (window claimed; 8 copied scripts match on the lab).
     c82 ended: window released 15:17:50 UTC, RESULT "OVERALL PASS: 54 criteria" (patch agent's first line).
-    Raw files are being fetched; Neon reads them before PR 83 is merged.
+    Raw files fetched (`bench/lab-r82/raw/`, 168 files; I checked the manifest: 168 OK, and 54 PASS, 0 FAIL
+    in the result). With Neon since 15:27 UTC for the merge decision. Three points put to him: the fix's own
+    loop logged 0 lines in every round, so does the run prove the fix or only that it does no harm; the
+    balloon moved again (MemTotal 22.1 to 24.0 GB); and the boot sampler saw no guest process at all, so a
+    slow second phone would again stay undecided. probe-v3 uses the same sampler: I hold it for his answer.
 
     Cache probe rerun (`probe-v3.sh`, `bench/lab-r22/scripts-r23b/`): written; Neon's review 1 (14:58 UTC,
     `bench/lab-r22/neon-review-probe-v3-1.md`): changes required, last round. It must start both phones
