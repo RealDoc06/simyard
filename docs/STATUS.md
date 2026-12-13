@@ -369,6 +369,15 @@ One switch only you can flip, and two things to know:
     the SquashFS experiment may run while the check is fixed). #74 capture scripts: Neon's third review
     found one blocking bug (the script's last-use stamp was never written; 50 error lines in the author's
     own passing test output); back with the speed agent.
+    **Neon's ruling on the failed check (`bench/lab-r22/neon-ruling-c80-failed.md`).** The patch is not
+    the cause. No helper was seen most likely because the page cache was hot and the helper finished
+    between two 20 ms polls; the next check empties those pages first (no sudo) and logs every launcher
+    helper process, so it can tell. The leftover processes after the 3.7 s failed boot are a separate,
+    older gap (stop only waits for the container's first process): issue #82, a follow-up patch later.
+    PR #81's code approval stands, the lab check is repeated with a fixed script. **The SquashFS
+    experiment may run before that**, on home c as installed, after a small script edit (skip the gate;
+    a memory rule that would otherwise have stopped it at run 2 because the lab's memory steps by 100 MB)
+    and Neon's re-check of the new hash. The patch agent is on both.
     Near miss on devbox (patch agent, testing): a queued `pkill -x x86sim-ctl` would have hit devbox's
     running phone; an earlier pkill killed the agent's own shell first, so it never ran. Rule now: no
     pkill anywhere, devbox included. The BENCHMARKS section is PR #79: Neon asked for seven wording
