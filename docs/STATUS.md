@@ -72,6 +72,20 @@ boots 1.65 to 2.07 times slower than a restarted one, and keeping the old run fo
 not help. The script's verdict line is "MIXED; HOST-CONTENTION in boots 1,2,3,4,5,6": every boot was flagged
 for disk wait on the lab's rotating disk. Not interpreted by me: Neon is reading the raw files now and
 rules on validity, cause, the next work order and the SquashFS comparison's start.
+**Neon's reading (23:39 UTC, `bench/lab-efb/neon-reading-efb-run.md`): "efb is valid with limits", and
+this line of work stops: no patch.** Cause found: when a phone folder is re-made, x86Sim deletes the app
+database of iOS's launch services (`lsd`, a path fix-up needs that), and the phone rebuilds it on first
+boot while SpringBoard waits. That rebuild is the whole plateau: about 120 s on a quiet disk, 220 to 355 s
+when the lab's disk is busy with the fresh clone. Kept prefix and prefetch files do not help (the full
+erase was faster than the re-clone both times), so those two candidate fixes are refuted. The only real fix
+would be rewriting Apple's undocumented database in place, which Neon rejects (fragile across iOS betas,
+risk to what apps and icons look like). It costs once per new pool phone or explicit erase; a normal
+release keeps the phone booted. The contention flag was the boot's own disk wait, not other guests (steal
+0.0 to 0.1%). Limits: two boots per arm, no cooldown between boots, a 50 Hz watcher, so **none of these
+timings go into `docs/BENCHMARKS.md` or the final table** except as a labelled diagnostic footnote. Noted
+for later, not blocking: x86Sim runs its translation-cache upkeep in the middle of a boot (about 90 s in)
+even when auto-update is off; a clean upstream fix candidate. The SquashFS comparison may start after the
+gap (no earlier than 23:45:27 UTC); the first pool phone passes its gate as it stands.
 
 **Background, the question as it stood (2026-12-13 14:20 UTC): may I set `balloon: 0` on VM 122?** Neon's ruling today: every timing, RAM and page-cache comparison (the
 SquashFS experiment, all new `docs/BENCHMARKS.md` numbers, the final table) waits until the lab VM has fixed
