@@ -432,6 +432,16 @@ One switch only you can flip, and two things to know:
     (`bench/lab-r22/r2-2b-upper-other-origin.txt`). Also found: a boot still writes into the shared runtime
     (one of those directories changed during today's 10:42 boot; writer not named yet). Neon is ruling on the
     image design, the pre-check and whether the runtime writes are a defect (asked 13:06 UTC).
+    Neon's ruling (13:09 UTC, `bench/lab-r22/neon-ruling-r22-opq.md`): the markers count as overlay metadata
+    only with the opaque xattr and no such directory in the lower layer; the pre-check keeps its stop; the
+    image is unchanged (the experiment swaps only the read-only lower mount, the writable overlay stays on
+    both arms); the experiment goes ahead without naming the writer; the runtime writes are a defect on main,
+    filed as issue 84 (low priority, blocks nothing). Script revision: new folder `scripts-r22c/`, patch agent,
+    Neon re-approves. Lab order (Neon): issue 80 check (c80 v2), cache probe (R2-3), PR 83 proof (c82), then
+    the revised experiment on 0038's patch set.
+
+    Issue 80 check (c80 v2) has the lab since 13:13 UTC (patch agent, home c on 37687c91, frozen
+    `scripts-c80v2/`, about 20 min). Lab before: idle, MemTotal 24.6 GB, 47 GB free.
 
     Near miss on devbox (patch agent, testing): a queued `pkill -x x86sim-ctl` would have hit devbox's
     running phone; an earlier pkill killed the agent's own shell first, so it never ran. Rule now: no
