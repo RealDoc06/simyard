@@ -320,6 +320,15 @@ sudo) after my read-only check at 16:54:59 UTC passed (`bench/lab-held-diag/prep
 speed agent fixes the scripts on devbox meanwhile. The launch waits for Neon's approval of the new hashes
 and my check. Next lab timer is at 02:03 UTC, so no sudo is needed.
 
+**Prep ran 16:55:55 to 17:07:45 UTC, clean** (`bench/lab-held-diag/prep-run/`): patch set on `~/sy/b` (11
+minute build), phones, Counter, warm files and translated image as expected. **Neon approved round 2 of the
+scripts (17:20 UTC, `bench/lab-held-diag/neon-review-2-approved.md`): "held-diag scripts approved:
+SHA256SUMS 61070a21".** All four fixes in as he wrote them, each with a test and a planted-bug check
+(126 checks pass, 18 of 18 planted bugs caught). **Launch word given at 17:21 UTC** after my read-only check
+at 17:21:16 UTC passed (`bench/lab-held-diag/launch-prelaunch-check.txt`). Claim up to 120 minutes, about 60
+expected, no sudo; the lab home ends on stock. If a phone ends dirty the run stops and waits for a decision
+instead of erasing it.
+
 **Background, the question as it stood (2026-12-13 14:20 UTC): may I set `balloon: 0` on VM 122?** Neon's ruling today: every timing, RAM and page-cache comparison (the
 SquashFS experiment, all new `docs/BENCHMARKS.md` numbers, the final table) waits until the lab VM has fixed
 memory. What the balloon cost today: it took 5.2 GB during the cache probe (24.0 to 18.8 GB, 176 of 189
