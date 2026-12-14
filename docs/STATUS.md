@@ -108,6 +108,13 @@ caught, no leftover process). The author found four places where the work order 
 code and one honesty point: recordings are padded to a constant 30 fps, so the file's frame rate proves
 nothing; the count of new frames is recorded instead. Neon rules on all of it, on whether stock x86Sim can
 run every command of the "before" arm, and on the prep window.
+Neon's review 1 (01:58 UTC, `bench/lab-final/neon-review-1.md`): "changes required". He reproduced every
+number and confirmed that stock x86Sim v0.12.0 supports every command the "before" arm uses, so both
+columns are measured the same way. Three blockers: the frame counter was read after the recording's last
+action could still be running (would favour the before column); the fps row must show real new frames per
+second, with the padded 30 fps only as a check; the Counter app's button was matched by a wrong label, so
+the tap row would have been empty. Round 2 is with the speed agent, together with the exact command list
+for a 30-minute prep window on `~/sy/b`.
 
 **Background, the question as it stood (2026-12-13 14:20 UTC): may I set `balloon: 0` on VM 122?** Neon's ruling today: every timing, RAM and page-cache comparison (the
 SquashFS experiment, all new `docs/BENCHMARKS.md` numbers, the final table) waits until the lab VM has fixed
