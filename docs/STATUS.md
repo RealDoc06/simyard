@@ -170,6 +170,15 @@ confirmed from the code that phones made by the patched launcher carry nothing i
 arm (stock rebuilds its launch jobs on every boot). My check at 03:49:33 UTC passed (910 s gap, load 0.00,
 memory fixed, 46 GB free, main at 5c3b14eb clean on the lab, patch set matching). **Prep try 3 running
 since 03:50 UTC (speed agent), up to 105 minutes.** No sudo.
+**Prep try 3 ran 03:50:19 to 04:37:57 UTC and ended clean: the lab is ready for the final window.** The
+three pool phones exist on `~/sy/b` (created in 32 min 44 s), each with one unmeasured warm boot after its
+first; the translated-code image was 24 of 1218 chunks out of date and was brought current (3 min 20 s);
+Counter is installed on phone 1 and its tap, the Settings row, full fidelity (1206x2622 at 3x) and taking a
+frozen phone were all checked live. End: no process, no pool mount, 44 GB free, memory fixed. Logs in
+`bench/lab-final/prep-run/try3/` (manifest matches, 0 runtime-path lines, 3 files stay on the lab). Prep
+boots, never in the table: template 230 s, first boot 259 s, warm boots 65 to 94 s. The settings file
+changed in one value (the pinned commit) and is with Neon for its hash approval (sent 05:09 UTC); the six
+approved scripts are byte-identical. Then my read-only check and the 210-minute final window.
 
 **Background, the question as it stood (2026-12-13 14:20 UTC): may I set `balloon: 0` on VM 122?** Neon's ruling today: every timing, RAM and page-cache comparison (the
 SquashFS experiment, all new `docs/BENCHMARKS.md` numbers, the final table) waits until the lab VM has fixed
