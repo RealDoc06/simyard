@@ -146,6 +146,14 @@ running). My check at 03:04:26 UTC: lab idle 31 minutes, load 0.00, memory fixed
 window given to the speed agent: 30 minutes on `~/sy/b`, no sudo:** a clean checkout of main on the lab,
 the runtime mount, the patch set built into that home, three warm pool phones, live checks of the Counter
 tap and the Settings row, clean stop. Then 15-minute gap, Neon's hash for the settings file, final window.
+The prep window stopped itself at step 3 after 49 s (03:07:39 to 03:08:28 UTC), clean: nothing mounted,
+built or booted. Cause: the list made the lab's checkout of main from an existing git clone, and the lab
+has none (its trees are synced copies). The speed agent stopped instead of improvising. Neon's ruling
+(03:13 UTC, `bench/lab-final/neon-ruling-prep-step3.md`): "prep step 3 approved as proposed", a plain
+`git clone` of the public repo on the lab, pinned to main at 5c3b14eb (only docs differ from the PR 83
+merge, patch set unchanged); the prep claim grows to 60 minutes because the build alone took 8 minutes
+last time and a cold boot 7 to 10. He also confirmed that the translated-code follow-up stays closed: the
+disk line is finished. Second prep window starts after the gap (no earlier than 03:23:28 UTC) on my word.
 
 **Background, the question as it stood (2026-12-13 14:20 UTC): may I set `balloon: 0` on VM 122?** Neon's ruling today: every timing, RAM and page-cache comparison (the
 SquashFS experiment, all new `docs/BENCHMARKS.md` numbers, the final table) waits until the lab VM has fixed
