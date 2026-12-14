@@ -162,6 +162,14 @@ approved list did not cover; the speed agent did not improvise. With Neon now: h
 (time needed, and whether each new phone gets one extra unmeasured boot so no phone's slow first or second
 boot lands in a column of the table). Logs in `bench/lab-final/prep-run/try2/`. Next window no earlier than
 03:49:23 UTC.
+Neon's ruling (03:41 UTC, `bench/lab-final/neon-ruling-prep-pool.md`): "create the pool with changes". One
+105-minute window: `pool up 3` (template, three clones, three first boots), clean pool down, then one
+unmeasured warm boot of every phone so all three enter the final window in the same state (two boots
+each, prefetch lists written by a warm boot), Counter installed on phone 1, live checks, clean end. He
+confirmed from the code that phones made by the patched launcher carry nothing into the stock "before"
+arm (stock rebuilds its launch jobs on every boot). My check at 03:49:33 UTC passed (910 s gap, load 0.00,
+memory fixed, 46 GB free, main at 5c3b14eb clean on the lab, patch set matching). **Prep try 3 running
+since 03:50 UTC (speed agent), up to 105 minutes.** No sudo.
 
 **Background, the question as it stood (2026-12-13 14:20 UTC): may I set `balloon: 0` on VM 122?** Neon's ruling today: every timing, RAM and page-cache comparison (the
 SquashFS experiment, all new `docs/BENCHMARKS.md` numbers, the final table) waits until the lab VM has fixed
