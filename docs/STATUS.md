@@ -293,6 +293,11 @@ held phones (read-only) to prove or clear patch 0021 as the cause of the held-ph
 asked for one change first (exact decimals, "no bucket outside it"), the Opus author applied his clause, he
 approved at 22f6bff0. No agent is running; nothing is running on the lab or on devbox for this work.
 
+**Doc answered (15:21 UTC on 2026-12-14): "yes, run the per-process look at held phones".** Read-only
+diagnostic on the lab, both arms, three settled held phones: which processes carry the extra RAM and the CPU
+bursts on simyard, to prove or clear patch 0021. No patch changes. Neon writes the work order, an Opus agent
+writes the script, Neon approves it by hash before it runs, then Neon reads the result.
+
 **Background, the question as it stood (2026-12-13 14:20 UTC): may I set `balloon: 0` on VM 122?** Neon's ruling today: every timing, RAM and page-cache comparison (the
 SquashFS experiment, all new `docs/BENCHMARKS.md` numbers, the final table) waits until the lab VM has fixed
 memory. What the balloon cost today: it took 5.2 GB during the cache probe (24.0 to 18.8 GB, 176 of 189
