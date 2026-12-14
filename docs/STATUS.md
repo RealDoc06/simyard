@@ -298,6 +298,17 @@ diagnostic on the lab, both arms, three settled held phones: which processes car
 bursts on simyard, to prove or clear patch 0021. No patch changes. Neon writes the work order, an Opus agent
 writes the script, Neon approves it by hash before it runs, then Neon reads the result.
 
+**Neon's work order for the diagnostic is written (15:26 UTC,
+`bench/work-orders/neon-2026-12-14-held-diag.md`); the speed agent is writing the scripts on devbox, no lab
+contact yet.** Design: both arms on the three settled phones, all held at Home, nothing launched; 3 minutes
+settle, 12 minutes of per-process sampling (CPU and disk every 5 s, memory every 60 s and on a jump), then 3
+minutes unobserved as a reference; simyard first, then revert to stock, so the lab ends on stock. About one
+hour on the lab plus a 30-minute prep to put the patch set on. No sudo: the run starts after the lab's
+apt-daily timer has fired (16:45 UTC), and the launch script refuses if a timer falls inside the window.
+Process names may leave the lab (short name only, as our docs already use); full command lines and paths
+stay there. devbox disk: 11 GB free at 15:26 UTC (was 15 GB this morning; my folders did not grow, floor is
+8 GB), watching it.
+
 **Background, the question as it stood (2026-12-13 14:20 UTC): may I set `balloon: 0` on VM 122?** Neon's ruling today: every timing, RAM and page-cache comparison (the
 SquashFS experiment, all new `docs/BENCHMARKS.md` numbers, the final table) waits until the lab VM has fixed
 memory. What the balloon cost today: it took 5.2 GB during the cache probe (24.0 to 18.8 GB, 176 of 189
