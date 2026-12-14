@@ -329,6 +329,20 @@ at 17:21:16 UTC passed (`bench/lab-held-diag/launch-prelaunch-check.txt`). Claim
 expected, no sudo; the lab home ends on stock. If a phone ends dirty the run stops and waits for a decision
 instead of erasing it.
 
+**My mistake at 17:21 UTC, caught by the speed agent before anything ran:** my command that saves Neon's
+answers to files matched its own text and wrote that into `neon-review-2-approved.md` instead of his review.
+The agent saw the file lacked the part addressed to it and refused to launch. Restored from Neon's result
+at 17:22 UTC; the other files saved today checked, none affected.
+**The diagnostic ran 17:22:57 to 18:20:48 UTC and ended clean: PASS, no flags, no stop, lab back on stock**
+(`bench/lab-held-diag/run/`, 200 files; my check at 18:27 UTC: manifest 197 of 197, 0 runtime-path lines).
+The sampler cost 0.5 to 0.7 s/min and missed almost nothing (unattributed CPU under 1%). **Not read by Neon
+yet (18:28 UTC); what the tables say before his ruling:** patch 0021's own services are small (64 MiB of
+888 MiB extra RAM, 0.3 of 47 s/min extra CPU). Most of the extra CPU sits in processes both versions run
+(the live wallpaper process, SpringBoard, the display server), and on simyard the three phones kept drawing
+for the whole 12 minutes and beyond, while on stock that drawing stopped about 2 minutes in. This run also
+looks different from run 2, where held simyard phones did go quiet. Whether that is a real simyard fault on
+phones nobody has touched since boot, or something about this run, is the question I put to Neon.
+
 **Background, the question as it stood (2026-12-13 14:20 UTC): may I set `balloon: 0` on VM 122?** Neon's ruling today: every timing, RAM and page-cache comparison (the
 SquashFS experiment, all new `docs/BENCHMARKS.md` numbers, the final table) waits until the lab VM has fixed
 memory. What the balloon cost today: it took 5.2 GB during the cache probe (24.0 to 18.8 GB, 176 of 189
