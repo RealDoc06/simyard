@@ -343,6 +343,30 @@ for the whole 12 minutes and beyond, while on stock that drawing stopped about 2
 looks different from run 2, where held simyard phones did go quiet. Whether that is a real simyard fault on
 phones nobody has touched since boot, or something about this run, is the question I put to Neon.
 
+**Neon's reading (18:35 UTC, `bench/lab-held-diag/neon-reading-held-diag.md`): "held-diag is valid: cause
+not settled".** Two separate things, split cleanly because one simyard phone went quiet and two did not.
+(1) **A quiet held phone on simyard costs about 224 MiB and 4.5 s/min more than stock** (12.0 against 7.5
+s/min), which matches run 2. Proven direct cost of our patches across three phones is 219 MiB and under 0.5
+s/min: patch 0021 122 MiB (`dasd` and the Spotlight updater; the tool had filed half of it under the wrong
+heading because the kernel cuts the name to 15 letters), patch 0042 56 MiB (`installd` and
+`installcoordinationd` do start at every boot without any install, which `docs/SERVICES.md` says they do
+not; stock kills them after 30 s, we keep them), `splashboardd` 37 MiB, our boot helper 4 MiB. The rest sits
+in three services only simyard keeps (`itunescloudd`, `AuthenticationServices`, `sensorkitd`, 132 MiB),
+a larger `darlingserver` (130 MiB) and bursts about every 5 minutes that line up with `dasd` waking a dozen
+other services. That those follow from 0021 is likely, not proven. (2) **Two of three simyard phones never
+stopped drawing the live wallpaper** (18 minutes and counting, about 1.5 cores and 230 MiB of disk writes a
+minute per phone); the three stock phones did the same for 5 to 13 minutes and then stopped. This run booted
+the phones back to back; run 2 left 5 minutes between boots and all six phones settled. No simyard patch
+touches the drawing path, so Neon's first guess is an x86Sim or iOS animation that does not settle under
+load, possibly pushed over the edge by simyard's extra background work. Not proven. It can hit real use: an
+agent that boots two phones close together and holds one without touching it. The merged table stands; its
+footnote 6 gets these facts (PR by an Opus agent, Neon reviews). **Neon's two proposed checks, both waiting
+on Doc (18:37 UTC):** A, about 20 minutes, no build: boot two phones back to back, see whether one stays
+stuck, whether the screen really moves, and whether one tap or screen read clears it. B, about 35 minutes
+with a temporary build without patch 0021 (lab only, never a default): shows how much of the quiet-phone
+cost goes away with it. Any real change to 0021 would need a Settings screen check against the Mac mini
+first; dropping 0042's two services would change nothing visible, only make the first install slower.
+
 **Background, the question as it stood (2026-12-13 14:20 UTC): may I set `balloon: 0` on VM 122?** Neon's ruling today: every timing, RAM and page-cache comparison (the
 SquashFS experiment, all new `docs/BENCHMARKS.md` numbers, the final table) waits until the lab VM has fixed
 memory. What the balloon cost today: it took 5.2 GB during the cache probe (24.0 to 18.8 GB, 176 of 189
