@@ -136,6 +136,16 @@ labelled rejected experiment; the table gets a two-line note (`bench/lab-r22/r22
 helper scripts the patch agent ran without Neon's hash (a fetch and a passive watcher) did nothing else
 and invalidate nothing; not to be repeated. Next on the lab, once Neon approves round 2 of the final-table
 scripts: 30-minute prep window on `~/sy/b`, 15-minute gap, 210-minute final window.
+**Neon approved round 2 of the final-table scripts (03:04 UTC, `bench/lab-final/neon-review-2-approved.md`):
+"approved to run at final.sh fa7a221e, finalrun 3538e3c8, sampfinal 65b79619, judgefinal e804217f,
+syncfinal d2bb8070, fetchfinal b3a8e523 after the prep"**; the settings file gets one more hash approval
+once the prep has settled its keys. He reproduced every count (166, 96, 36 checks, 34 of 34 mutations). The
+prep command list is approved with three command fixes (a wrong cgroup path that existed only in the test
+stubs, a missing runtime-dir variable, an explicit stop before the window release if anything is left
+running). My check at 03:04:26 UTC: lab idle 31 minutes, load 0.00, memory fixed, 46 GB free. **Prep
+window given to the speed agent: 30 minutes on `~/sy/b`, no sudo:** a clean checkout of main on the lab,
+the runtime mount, the patch set built into that home, three warm pool phones, live checks of the Counter
+tap and the Settings row, clean stop. Then 15-minute gap, Neon's hash for the settings file, final window.
 
 **Background, the question as it stood (2026-12-13 14:20 UTC): may I set `balloon: 0` on VM 122?** Neon's ruling today: every timing, RAM and page-cache comparison (the
 SquashFS experiment, all new `docs/BENCHMARKS.md` numbers, the final table) waits until the lab VM has fixed
