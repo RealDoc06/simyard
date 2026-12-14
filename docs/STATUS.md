@@ -179,6 +179,15 @@ frozen phone were all checked live. End: no process, no pool mount, 44 GB free, 
 boots, never in the table: template 230 s, first boot 259 s, warm boots 65 to 94 s. The settings file
 changed in one value (the pinned commit) and is with Neon for its hash approval (sent 05:09 UTC); the six
 approved scripts are byte-identical. Then my read-only check and the 210-minute final window.
+Neon (05:11 UTC, `bench/lab-final/neon-finalenv-approved.md`): "final.env 9a674cca approved: the final
+window may launch after the orchestrator's check". My check at 05:11:34 UTC passed
+(`bench/lab-final/final-prelaunch-check.txt`: 2017 s since the prep window, load 0.00, MemTotal unchanged,
+23.4 GB available, cache warm at 15 GB, 44 GB disk free, no phone process, no earlier run folder).
+**Launch word for the final before/after window given to the speed agent: up to 210 minutes, no sudo,
+both arms (simyard main first, then stock x86Sim v0.12.0) on the same three phones.** Neon estimates 100
+to 115 minutes. After it: fetch, the table rebuilt on devbox with the SquashFS note, Neon reads the raw
+files, then one PR for `docs/BENCHMARKS.md` and the table goes to Doc. Still mine: start the four lab
+timers again when the campaign ends.
 
 **Background, the question as it stood (2026-12-13 14:20 UTC): may I set `balloon: 0` on VM 122?** Neon's ruling today: every timing, RAM and page-cache comparison (the
 SquashFS experiment, all new `docs/BENCHMARKS.md` numbers, the final table) waits until the lab VM has fixed
