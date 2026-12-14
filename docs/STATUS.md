@@ -367,6 +367,11 @@ with a temporary build without patch 0021 (lab only, never a default): shows how
 cost goes away with it. Any real change to 0021 would need a Settings screen check against the Mac mini
 first; dropping 0042's two services would change nothing visible, only make the first install slower.
 
+**PR #87 merged at 18:45 UTC: footnote 6 of the final table now carries the per-process findings.** Neon
+asked for one wording change first ("waking or spawning"; one listed service was running the whole time),
+then approved at aa83c5c6. The author recomputed every figure from the raw files; all matched. No agent is
+running; the lab is idle on the stock launcher with its timers active. Checks A and B wait for Doc.
+
 **Background, the question as it stood (2026-12-13 14:20 UTC): may I set `balloon: 0` on VM 122?** Neon's ruling today: every timing, RAM and page-cache comparison (the
 SquashFS experiment, all new `docs/BENCHMARKS.md` numbers, the final table) waits until the lab VM has fixed
 memory. What the balloon cost today: it took 5.2 GB during the cache probe (24.0 to 18.8 GB, 176 of 189
