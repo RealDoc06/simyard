@@ -219,6 +219,19 @@ put the patch set back on `~/sy/b`, verify the pool), a 15-minute gap, my read-o
 (claim 210 minutes, about 85 expected). The four lab timers stay stopped until run 2 has passed Neon's
 review. Lab checked read-only at 06:55 UTC: idle, 41 GB free, memory 24,612,916 kB, no phone process.
 
+**Prep for run 2 ran 06:56:58 to 07:14:18 UTC and ended clean, every step passed**
+(`bench/lab-final/prep-run/try4/`, 7 files, manifest OK, 0 runtime-path lines; 2 originals stay on the lab).
+Run 1 is archived on devbox (`lab-final/run1`, 366 files, and `run1-records/`) and on the lab
+(`~/logs/b/final-table-run1`). Patch set back on `~/sy/b` (16 min 35 s build, stamp matches main's set). Pool
+verified without booting: 3 phones off, free, warm, Counter on phone 1, translated image unchanged. Phones are
+settled: 1581 / 1558 / 1502 MB, exactly where the stock arm of run 1 left them. One finding: the folder Neon
+named for the 0.85 GB growth does not exist on any phone; his prep list had the wrong path (a missing
+`private/`), the growth sits in the uncounted rest, 871 to 874 MB more than the template on all three.
+**Neon (07:17 UTC, `bench/lab-final/neon-check-try4-run2-may-launch.md`): "Run 2 may launch as planned".**
+Until the folder is confirmed (counts only, phones off, after run 2) the wording is "one-time growth of about
+0.85 GB per phone on one-hour-old clones, consistent with Apple's deferred asset download seen before on this
+iOS build", not a proven cause. Earliest launch 07:29:18 UTC (15-minute gap), after my read-only check.
+
 **Background, the question as it stood (2026-12-13 14:20 UTC): may I set `balloon: 0` on VM 122?** Neon's ruling today: every timing, RAM and page-cache comparison (the
 SquashFS experiment, all new `docs/BENCHMARKS.md` numbers, the final table) waits until the lab VM has fixed
 memory. What the balloon cost today: it took 5.2 GB during the cache probe (24.0 to 18.8 GB, 176 of 189
