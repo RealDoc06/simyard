@@ -232,6 +232,12 @@ Until the folder is confirmed (counts only, phones off, after run 2) the wording
 0.85 GB per phone on one-hour-old clones, consistent with Apple's deferred asset download seen before on this
 iOS build", not a proven cause. Earliest launch 07:29:18 UTC (15-minute gap), after my read-only check.
 
+**Launch word for run 2 given to the speed agent after my check passed at 07:29:50 UTC**
+(`bench/lab-final/final-run2-prelaunch-check.txt`: gap 932 s, memory 24,612,916 kB, 41 GB free, timers
+inactive, no phone process, patch set on, scripts 27 of 27 unchanged). Same frozen scripts as run 1, up to
+210 minutes, no sudo. The agent also writes a settled check (per-phone disk growth and disk wait per window)
+so a repeat of run 1's problem would show at once.
+
 **Background, the question as it stood (2026-12-13 14:20 UTC): may I set `balloon: 0` on VM 122?** Neon's ruling today: every timing, RAM and page-cache comparison (the
 SquashFS experiment, all new `docs/BENCHMARKS.md` numbers, the final table) waits until the lab VM has fixed
 memory. What the balloon cost today: it took 5.2 GB during the cache probe (24.0 to 18.8 GB, 176 of 189
