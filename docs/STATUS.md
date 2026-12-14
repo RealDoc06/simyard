@@ -270,6 +270,12 @@ the stock boot stall. **Next (09:10 UTC):** the speed agent runs follow-up 2 and
 timers again (sudo on the lab, logged below before it runs); an Opus agent opens the BENCHMARKS PR with
 Neon's text for his review. Follow-up 1 and any change to patch 0021 are Doc's decision.
 
+**PR #85 merged at 09:16 UTC: the final before/after table is the first section of `docs/BENCHMARKS.md`.**
+Written by an Opus agent from Neon's text, byte for byte; Neon reviewed it at 6e9b52d5 ("approved with
+description edits", `bench/lab-final/neon-review-pr85-approved.md`); I applied his three description edits
+and merged. Doc has the table in the thread. Open: the speed agent's closing lab window (where the 0.85 GB
+went, then the four timers back on).
+
 **Background, the question as it stood (2026-12-13 14:20 UTC): may I set `balloon: 0` on VM 122?** Neon's ruling today: every timing, RAM and page-cache comparison (the
 SquashFS experiment, all new `docs/BENCHMARKS.md` numbers, the final table) waits until the lab VM has fixed
 memory. What the balloon cost today: it took 5.2 GB during the cache probe (24.0 to 18.8 GB, 176 of 189
