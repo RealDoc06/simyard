@@ -309,6 +309,17 @@ Process names may leave the lab (short name only, as our docs already use); full
 stay there. devbox disk: 11 GB free at 15:26 UTC (was 15 GB this morning; my folders did not grow, floor is
 8 GB), watching it.
 
+**Neon reviewed the diagnostic scripts (16:53 UTC, `bench/lab-held-diag/neon-review-1.md`): "changes
+required".** Four real bugs, all in how numbers are attributed or in cleanup, none touched the lab: a
+process born within a second of a sample could be counted as old; the simyard arm accepted a missing scope
+check; an unreadable I/O counter could be counted as a burst of I/O; and the cleanup would have erased a
+phone marked dirty (losing Counter and the warm files), which now stops and waits for a decision instead.
+The author's own tests had already found and fixed three other problems. The prep commands are approved.
+**16:55 UTC: prep word given** (patch set back onto `~/sy/b`, about 10 minutes of building, no boots, no
+sudo) after my read-only check at 16:54:59 UTC passed (`bench/lab-held-diag/prep-prelaunch-check.txt`); the
+speed agent fixes the scripts on devbox meanwhile. The launch waits for Neon's approval of the new hashes
+and my check. Next lab timer is at 02:03 UTC, so no sudo is needed.
+
 **Background, the question as it stood (2026-12-13 14:20 UTC): may I set `balloon: 0` on VM 122?** Neon's ruling today: every timing, RAM and page-cache comparison (the
 SquashFS experiment, all new `docs/BENCHMARKS.md` numbers, the final table) waits until the lab VM has fixed
 memory. What the balloon cost today: it took 5.2 GB during the cache probe (24.0 to 18.8 GB, 176 of 189
