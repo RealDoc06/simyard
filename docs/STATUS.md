@@ -102,6 +102,12 @@ host load, warm boot time, recording fps at full size, screen/tap/launch latency
 the "why did disk get worse" question and carry the erased-first-boot diagnostic. SquashFS enters as the
 after column, a footnote or a one-line note, depending on tonight's result. Neon approves the scripts by
 hash before they run.
+Final-table scripts round 1 went to Neon at 01:33 UTC on 2026-12-14 (`bench/lab-final/`, 27 files, I
+checked the hashes; author's numbers: 128, 91 and 36 stub checks with 0 failures, 24 of 24 mutations
+caught, no leftover process). The author found four places where the work order disagrees with the real
+code and one honesty point: recordings are padded to a constant 30 fps, so the file's frame rate proves
+nothing; the count of new frames is recorded instead. Neon rules on all of it, on whether stock x86Sim can
+run every command of the "before" arm, and on the prep window.
 
 **Background, the question as it stood (2026-12-13 14:20 UTC): may I set `balloon: 0` on VM 122?** Neon's ruling today: every timing, RAM and page-cache comparison (the
 SquashFS experiment, all new `docs/BENCHMARKS.md` numbers, the final table) waits until the lab VM has fixed
