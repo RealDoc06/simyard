@@ -202,6 +202,23 @@ against 1.01 and 3.00 s), fixed disk the same (15.47 GB), total with three phone
 Neon reads the raw files and decides: table with caveats, or a rerun now that the phones are settled.
 Lab idle since 06:41:31 UTC; `~/sy/b` is on the stock launcher; timers still stopped.
 
+**Neon's reading of that run (06:53 UTC, `bench/lab-final/neon-reading-run1-rerun.md`): "final run valid
+but confounded: rerun required".** The run itself is sound (hashes, gates, memory, steal, all 10 boots warm,
+clean end). The order effect is real: the phones were about one hour old (not two, my slip above) and did
+Apple's one-time background asset download during the simyard arm. Neon's row ruling: usable as they stand
+are released CPU and freeze, fixed disk and total disk; usable with a caveat are one-phone warm boot,
+recording, screen/tap/launch times and the os_log direction; not usable are all RAM rows, held CPU, one held
+plus two released, load and disk wait while held, second and third phone boot, per-phone disk. He expects a
+small real RAM cost in the simyard arm (about 50 MiB, the three services patches 0020, 0021 and 0023 keep
+alive for fidelity) and one open question, whether `dasd` (patch 0021) costs CPU on held phones.
+**Decision: rerun the same approved scripts unchanged on the now settled phones (run 2). Run 2 alone is the
+table; run 1 is kept as provenance; the runs are not averaged. Whatever difference remains is reported as it
+is.** Plan: the speed agent archives run 1 on devbox, then a 30-minute prep window on the lab (explicit
+commands, no sudo, no boots: a counts-only look at what grew in the phones, move the run 1 log folder aside,
+put the patch set back on `~/sy/b`, verify the pool), a 15-minute gap, my read-only check, the launch
+(claim 210 minutes, about 85 expected). The four lab timers stay stopped until run 2 has passed Neon's
+review. Lab checked read-only at 06:55 UTC: idle, 41 GB free, memory 24,612,916 kB, no phone process.
+
 **Background, the question as it stood (2026-12-13 14:20 UTC): may I set `balloon: 0` on VM 122?** Neon's ruling today: every timing, RAM and page-cache comparison (the
 SquashFS experiment, all new `docs/BENCHMARKS.md` numbers, the final table) waits until the lab VM has fixed
 memory. What the balloon cost today: it took 5.2 GB during the cache probe (24.0 to 18.8 GB, 176 of 189
