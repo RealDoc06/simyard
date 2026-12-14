@@ -125,6 +125,17 @@ larger, 256k blocks 0.04 GB smaller), and first app launches are slower (Setting
 35 s). The one gain is the runtime daemon's CPU (38 to 40 s against 100 s per run). Not interpreted by me:
 Neon is reading the raw files and rules on the verdict, on what is left of the disk plan, and on the final
 table's SquashFS note. Lab idle since 02:33:45 UTC.
+**Neon's ruling (02:47 UTC, `bench/lab-r22/neon-reading-r22c-reject.md`): "r22c is valid: SquashFS
+REJECT".** He recomputed every number from the raw files. Apple's runtime image (8.92 GB) is already
+compressed to about half of its 17.3 GB contents, so repacking it gains nothing and slows first launches;
+apfs-fuse stays the default and the SquashFS fidelity check is dropped. **The disk line is finished:** the
+cleanup already on main (PR 67, 0070, 0071) is what there is. Neon's text names the translated-code
+duplicate (0.76 GB) as still open, but he closed that follow-up himself on 2026-12-13; I put the
+contradiction to him with the next task. The r22c numbers may go into `docs/BENCHMARKS.md` only as a
+labelled rejected experiment; the table gets a two-line note (`bench/lab-r22/r22c-table-note.txt`). The two
+helper scripts the patch agent ran without Neon's hash (a fetch and a passive watcher) did nothing else
+and invalidate nothing; not to be repeated. Next on the lab, once Neon approves round 2 of the final-table
+scripts: 30-minute prep window on `~/sy/b`, 15-minute gap, 210-minute final window.
 
 **Background, the question as it stood (2026-12-13 14:20 UTC): may I set `balloon: 0` on VM 122?** Neon's ruling today: every timing, RAM and page-cache comparison (the
 SquashFS experiment, all new `docs/BENCHMARKS.md` numbers, the final table) waits until the lab VM has fixed
