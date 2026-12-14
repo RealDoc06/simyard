@@ -276,6 +276,19 @@ description edits", `bench/lab-final/neon-review-pr85-approved.md`); I applied h
 and merged. Doc has the table in the thread. Open: the speed agent's closing lab window (where the 0.85 GB
 went, then the four timers back on).
 
+**Measuring campaign closed: the closing lab window ran 09:14:09 to 09:14:41 UTC, clean**
+(`bench/lab-final/campaign-close/`, manifest OK, 0 runtime-path lines). **The four lab timers are active
+again** (one `sudo systemctl start`, logged below before it ran; three missed jobs ran at once and were done
+within two minutes; my own check at 09:17 UTC: all four active, lab idle, 41 GB free, memory unchanged).
+**The 0.85 GB is found:** the asset folder (`AssetsV2`) holds 1000 MB on each phone against 131 MB in the
+template, 868 MB and about 510 files more, the same on all three; no other part differs by more than 80 MB.
+So the one-time growth is iOS's own asset download; which iOS service schedules it is still inferred. The
+footnote in BENCHMARKS that says "pending confirmation" is being updated by an Opus agent (one clause, Neon
+reviews). Lab state: `~/sy/b` on the stock launcher, pool `se841c81` off and free, runtime mounted, VM 122
+still `balloon: 0`. Left on the lab: raw listings with runtime paths (not copied by rule) and the stock
+boot's stall folder. **Waiting on Doc (09:18 UTC):** whether to run Neon's 10-minute per-process look at
+held phones (read-only) to prove or clear patch 0021 as the cause of the held-phone RAM and CPU cost.
+
 **Background, the question as it stood (2026-12-13 14:20 UTC): may I set `balloon: 0` on VM 122?** Neon's ruling today: every timing, RAM and page-cache comparison (the
 SquashFS experiment, all new `docs/BENCHMARKS.md` numbers, the final table) waits until the lab VM has fixed
 memory. What the balloon cost today: it took 5.2 GB during the cache probe (24.0 to 18.8 GB, 176 of 189
