@@ -252,6 +252,24 @@ first phone 2185 against 2392 MiB and for three phones 4610 against 5189 MiB; th
 RAM cost, as far as the files show. Lab idle since 08:58:55 UTC, `~/sy/b` on the stock launcher, timers still
 stopped.
 
+**Neon's ruling on run 2 (09:09 UTC, `bench/lab-final/neon-reading-run2-approved.md`): "Run 2 is valid: final
+table approved with changes".** Every number is approved; the changes are wording (two row labels and the
+footnotes). His exact text for `docs/BENCHMARKS.md` is in `bench/lab-final/neon-benchmarks-text.md`. Bottom
+line as he wrote it. Better: released phones cost about nothing (22.3 to 1.1 s/min host CPU, 3 of 3 frozen
+in 55 s), tap 3.18 to 2.00 s, os_log bounded, fixed disk 15.47 GB (was 18.4). Same: warm boot, recording
+(30 fps encoded on every clip), screen read, app launch, disk with three phones. **Worse: a held phone costs
+more RAM (207 MiB more for the first phone, 579 MiB more for three, 31 more processes) and more CPU and disk
+wait in bursts (three held 30.5 against 19.3 s/min).** Cause not proven because the harness records totals
+per phone, not per process; the likely cause is patch 0021, which keeps `dasd` and the Spotlight knowledge
+services running so Settings shows what Apple's simulator shows. Between bursts simyard and stock sit at the
+same floor. Screen read and recording differences are noise (they flipped between run 1 and run 2). Neon's
+follow-ups, none blocking the table: (1) a 10-minute per-process look at three held phones on both arms
+before any patch is considered; (2) the counts-only check of where the 0.85 GB went; (3) the idle watcher
+outlives `pool down` by 60 s and survives a patch apply or revert, a small bug to fix; (4) optional look at
+the stock boot stall. **Next (09:10 UTC):** the speed agent runs follow-up 2 and then starts the four lab
+timers again (sudo on the lab, logged below before it runs); an Opus agent opens the BENCHMARKS PR with
+Neon's text for his review. Follow-up 1 and any change to patch 0021 are Doc's decision.
+
 **Background, the question as it stood (2026-12-13 14:20 UTC): may I set `balloon: 0` on VM 122?** Neon's ruling today: every timing, RAM and page-cache comparison (the
 SquashFS experiment, all new `docs/BENCHMARKS.md` numbers, the final table) waits until the lab VM has fixed
 memory. What the balloon cost today: it took 5.2 GB during the cache probe (24.0 to 18.8 GB, 176 of 189
@@ -2068,3 +2086,6 @@ Doc's instruction on 2026-12-04: finish everything still open.
   c): `tee /proc/sys/vm/drop_caches` (writing `3`, after `sync`) once before each boot cycle, at most 9
   times, so every arm boots from a cold page cache. No other sudo is approved for it: the SquashFS tools
   are to be unpacked without root; if that fails the agent stops and asks. Nothing on devbox.
+- Lab VM, logged 2026-12-14 09:10 UTC before it runs (speed agent, end of the measuring campaign, Neon's word):
+  `sudo systemctl start apt-daily.timer apt-daily-upgrade.timer fstrim.timer man-db.timer`, once, to put back
+  the four timers stopped on 2026-12-13 22:12 UTC. No other sudo. Nothing on devbox.
