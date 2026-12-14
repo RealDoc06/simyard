@@ -8,6 +8,43 @@ Stock CPU selection picked Debian's lavapipe (Mesa 25.0.7, LLVM 19.1.7), confirm
 `mtlvk-cpu.log`. There was no hub or viewer. x86Sim's 3 GiB minimum available RAM check stayed enabled.
 [x86Sim release](https://github.com/x86sim/x86sim/releases/tag/v0.10.2)
 
+## Before vs After: Stock x86Sim v0.12.0 vs simyard main (2026-12-14)
+
+Measured back to back on VM 122 (`balloon: 0`, fixed `MemTotal 24,612,916 kB`, 0 drift) with the frozen `lab-final` harness (Run 2, 07:30:15Z to 08:58:55Z UTC, `VERDICT PASS`, 29 valid samples, 1 excluded, bare ext4 home `~/sy/b`, 3 settled phones). Both arms run full visual fidelity: iPhone 17 Pro, iOS 27.3 beta 2 (`24C5049d`), `fidelity high` (1206x2622, 3x), widgets and live wallpaper on, CPU Vulkan (`lavapipe`), native-size 30 fps `libx264` recording. Raw data: `~/.local/share/simyard/bench/lab-final/run/`.
+
+| Metric | Before (Stock x86Sim v0.12.0) | After (simyard main) |
+| --- | ---: | ---: |
+| RAM: 1st phone total PSS (phone / mtlvk / FUSE), MiB | 2185 (1140 / 610 / 436) | 2392 (1310 / 647 / 436) |
+| RAM: 1st phone host MemAvailable drop, MiB | 1783 | 2121 |
+| RAM: extra phone PSS (1->2 / 2->3), MiB | 1714 / 711 | 1725 / 1072 |
+| RAM: extra phone MemAvailable drop (1->2 / 2->3), MiB | 2133 / 949 | 2162 / 1275 |
+| RAM: 3 phones total PSS (MemAvailable left), MiB (GiB) | 4610 (17.4) | 5189 (16.8) |
+| CPU at rest: 3 held, host busy (phones / mtlvk), s/min | 19.3 (24.7 / 0.1) | 30.5 (32.6 / 0.1) |
+| CPU at rest: 3 released, host busy (phones / mtlvk), s/min | 22.3 (29.1 / 0.1) | 1.1 (0.0 / 0.0) |
+| CPU at rest: 3 released, frozen count / time to freeze | 0/3 / n/a | 3/3 / 55 s |
+| CPU at rest: 1 held + 2 released, host busy (phones / mtlvk), s/min | 11.9 (19.5 / 0.1) | 24.2 (21.5 / 0.0) |
+| Host impact: load1 mean (3 held / 3 rel / 1 held) | 0.14 / 0.54 / 0.50 | 1.46 / 0.16 / 0.54 |
+| Host impact: iowait s/min (3 held / 3 rel / 1 held) | 6.3 / 10.7 / 2.7 | 20.0 / 0.9 / 7.5 |
+| Boot time: warm 1 phone, n=3, median (min-max) s | 74.6 (69.1-80.0), n=2 | 72.6 (65.9-113.0) |
+| Boot time: warm 2nd / 3rd phone, n=1, s | 68.0 / 80.2 | 74.2 / 109.7 |
+| Recording: active ring FPS / encoded CFR fps (1206x2622, 30 fps target, n=3), med (min-max) | 4.33 (3.62-8.36) / 30.00 | 3.32 (2.62-3.83) / 30.00 |
+| Recording: new ring frames / host cores used (med) | 43 / 4.24 | 33 / 4.06 |
+| Agent latency: screen n=3 / tap n=5 / warm launch n=2, med s | 0.79 / 3.18 / 7.55 | 1.08 / 2.00 / 7.61 |
+| Disk: fixed home (rt / jc / app / tools / tmpl), GB | 15.47 (8.93 / 4.22 / 1.71 / 0.00 / 0.61) | 15.47 (8.93 / 4.22 / 1.71 / 0.00 / 0.61) |
+| Disk: per-phone clone on ext4, settled (start -> end, med of 3), GB | 1.58 (1.52-1.60) -> 1.59 (1.52-1.61) | 1.58 (1.52-1.60) -> 1.58 (1.52-1.60) |
+| Disk: live os_log diagnostics growth (held phone 1), MB/hr | +8.7 (20.83 -> 26.22 MB) | -20.1 (28.84 -> 16.60 MB) |
+| Disk: total home with 3 phones, GB | 22.64 | 22.62 |
+
+1. **Environment and validity:** VM 122 (`balloon: 0`, `MemTotal 24612916 kB`, 0 drift across 5,306 `host.tsv` rows and 532 `mem.log` lines), kernel `6.12.121+deb13-amd64`, 16 vCPU Xeon E5-2660 v3, rotating disk, bare ext4, KSM `run=0`, THP `[always] madvise never`, iOS 27.3 beta 2 (`24C5049d`), iPhone 17 Pro `fidelity high` (1206x2622 3x, widgets and live wallpaper on, CPU Vulkan `lavapipe`), `X86SIM_AOT_AUTOUPDATE=0`, host `steal` 0.0-0.1% (`steal_hot_s 0`) across all 22 measured windows, AOT image unchanged (`1797222435 1631814152`), `simyard main` `5c3b14eb468a980d1f83e7d7d5368698279306a9`, patch set `simyard-v1:59abac3aea8acffde0838429c2d530a8b997990488090cac6328fdbaebeef3b7` (shims skipped on lab), After runtime `apfs-fuse` + `fuse-overlayfs`. After ran first, then `apply-patches.sh revert` (~10 s, zero compilation) switched to Stock v0.12.0 on the same settled pool (`se841c81`). During the 26 s switch, After's `x86sim ctl idle watch` remained in its 60 s post-stop grace period through `arm-before` start; Stock writes no `.idle.scope`, so it touched no phone and exited on its own ~35 s into `arm-before/boot-1`.
+2. **Disk provenance (why the earlier fixed home read 18.4 GB) and live `os_log` cap:** The earlier 18.4 GB fixed home measurement held 2.56 GB of dual v0.10.2/v0.12.0 payloads, a 0.28 GB `tools` build directory, and 0.19 GB of `.orig` backups (removed by PR #67), plus 2.46 GB of unfolded `.bin` JIT training files folded into archives by patch `0070` / PR #69 (`3.77 -> 1.90 GB`). Live `os_log` trimming (patch `0071` / PR #73) enforces an 8 MB/book cap every 10 minutes: After's `-20.1 MB/hr` (`28.84 -> 16.60 MB` over 36.5 min) is active trimming back down to the cap from prior accumulation (~0 MB/hr steady state once at cap), whereas Stock grew continuously (`+8.7 MB/hr`, `20.83 -> 26.22 MB` over 37.3 min).
+3. **Diagnostic only (`efb`, VM 122 `balloon: 0`, kernel `6.12.121`, back-to-back instrumented, `n=2` per arm): fresh-clone or erased first-boot penalty:** `i` 259 to 264 s (confounded), `iii` erase+clone 417 to 446 s, `ii` re-clone 525 to 560 s, driven by the `lsd` `.csstore` rebuild plus XFS I/O stalls. Paid once per new pool slot or explicit `--reset erase`, never on a normal `--reset apps` release.
+4. **SquashFS (`r22c`):** Evaluated and rejected on VM 122 (`balloon: 0`, kernel `6.12.121`, `~/sy/c`, 1-phone cold-cache `n=3`): `zstd-3` images saved -0.20 GB (128k, 9.12 GB) and +0.04 GB (256k, 8.88 GB) vs Apple's compressed 8.92 GB DMG (install peak 17.80 to 18.04 GB). First launches slowed +26.4% to +87.2% (Settings 44.18 / 65.41 s vs 34.94 s; Counter 9.33 / 11.68 s vs 7.23 s) despite lower FUSE daemon CPU (38 to 40 s vs 100 s); `apfs-fuse` remains default.
+5. **Run 1 provenance (archived at `~/.local/share/simyard/bench/lab-final/run1/`, not combined with Run 2):** Run 1 (`VERDICT PASS`, 30/30 valid) ran earlier on the same day while the three pool clones were ~1 hour old. During Run 1 After, all three phones underwent a one-time ~0.85 GB per-phone background disk growth on 1-hour-old clones (0.62-0.82 GB to 1.50-1.58 GB device data, 0.64-0.84 GB to 1.52-1.59 GB total clone, not repeated once settled, where Run 1 Before grew 7-15 MB and Run 2 grew -8 to +7 MB; consistent with Apple's deferred MobileAsset download seen previously on this iOS build, pending subfolder confirmation under `data/private/var/MobileAsset`). That confounded Run 1's RAM, held-CPU/iowait, 2nd/3rd-phone boot, and per-phone disk rows, so Run 2 was run unchanged on the now-settled phones and is the sole source of the table above. Run 1 independently replicated the unconfounded wins: 3 released host busy `0.9 vs 10.9 s/min` (`0.0 vs 18.9` phones, `3/3` frozen in `33 s`), tap `2.03 vs 3.00 s`, 1-phone warm boot parity (`72.8 vs 72.4 s`), fixed home `15.47 GB`, and live `os_log` trim (`-9.6 vs +7.8 MB/hr`).
+6. **Held-phone RAM and CPU/iowait cost on `simyard main`:** On settled phones with zero disk-growth confound, After used `+207 MiB` total PSS for 1 phone (`+170 MiB` phone PSS, `+8` procs; the 3 `ram-1` snapshots at `+300/+310/+320 s` were `1231 / 1726 / 1310 MiB` during a transient burst) and `+579 MiB` for 3 phones (`214 vs 183` guest processes; `mtlvk` and `FUSE` matched at `1120 vs 1140` and `435 vs 435 MiB`). Between `ram-2` and `ram-3`, Stock shed `-529 MiB` (`-36` procs) on `p1`+`p2` vs `-249 MiB` (`-25` procs) on After, widening `2->3` (`1072 vs 711 MiB`). In held rest windows, After settled to the same quiet floor as Stock between bursts (`3.8 vs 4.1 s/min` on 1 phone, `14.6 vs 12.7 s/min` on 3 phones), but fired heavier periodic background CPU/iowait bursts (`30.5 vs 19.3 s/min` host busy on 3 held; `21.48 s/min` on `p1` alone in `1 held + 2 released` while `p2` and `p3` stayed frozen at `0.01 / 0.01 s/min`). The gap between host busy and phone cgroup CPU in `1 held + 2 released` (`24.2 - 21.5 = +2.7` vs Stock `11.9 - 19.5 = -7.6 s/min`) reflects 100 Hz `/proc/stat` sub-tick undercounting across Stock's 3 awake phones (`-5.3` to `-7.4 s/min`) plus After's host baseline/FUSE/kernel I/O (`+2.6 s/min`). Because the harness logs cgroup totals rather than per-process CPU/PSS, the exact guest daemons responsible are not yet proven; the primary suspect is patch `0021` (`com.apple.dasd`, `com.apple.spotlightknowledged`, `com.apple.spotlightknowledged.updater` kept resident for Settings' "Optimizing Search and Siri" row), alongside `splashboardd` (`0020`/`0023`).
+7. **Warm boots (excluded Stock `boot-3` and ~110 s upper tail):** Before's 1-phone warm boot has `n=2` (`69.1, 80.0 s`) because `boot-3` was excluded after stock x86Sim's own `bootwatch` restarted a stalled boot after 171 s with no CPU (`wall_s 242.14 s`, `67.59 s` after restart). After's `113.0 s` (`boot-3`) and `109.7 s` (`scale-p3`) were valid warm boots with normal prefetch (`1132`/`1114 MB`) and 0 HOT kills, matching the ~105-113 s upper tail observed on both arms in Run 1 (`Before boot-3 104.9 s`, `Before scale-p3 111.8 s`, `After boot-3 109.3 s`).
+8. **Recording ring FPS and agent latency (`n=3` variance vs real win):** Every recording encoded at `30.00` CFR fps (`298` frames in `9.933 s`, `1206x2622 h264`). Active ring FPS counts on-demand UI animation frames triggered by 3 scripted Settings actions and flipped across runs (`Run 1: 2.72 vs 3.52`, `Run 2: 4.33 vs 3.32`), driven by whether action 2 triggered a full subpage push transition (`+83` frames once in Run 1 After and once in Run 2 Before); recording is at parity. In agent latency, `tap` (`2.00 vs 3.18 s`, `-1.18 s`) is a repeatable win from patch `0032` (`x86sim status --sample 0`), which only action commands call; `screen` (`[1.75, 1.08, 0.62]` vs `[2.49, 0.79, 0.58]`, flipped vs Run 1 `0.77 vs 1.01 s`) and `warm launch` (`[10.16, 5.05]` vs `[10.15, 4.95]`) are at parity.
+9. **Known upstream note (non-blocking):** x86Sim `aot_upkeep` (`boot/mod.rs:865-896`) runs `aot maintain` and `status` mid-boot (~90 s in) on both Stock and `main` even with `X86SIM_AOT_AUTOUPDATE=0`.
+
 ## Disk and runtime setup
 
 Sizes in this section are decimal. Times are elapsed wall clock on devbox.
@@ -1438,6 +1475,8 @@ fresh boot (105 s) the tap on Settings' search field returned after 17.2 s with 
 2.7 s; 5 CLI taps on Counter's button 2.06 to 2.32 s.
 
 ## Five phones on one server (2026-12-08, third column 2026-12-09)
+
+The current stock x86Sim v0.12.0 vs simyard main numbers are in [Before vs After](#before-vs-after-stock-x86sim-v0120-vs-simyard-main-2026-12-14); this section is the earlier five-phone comparison.
 
 **Machine:** the lab VM.
 - Debian 13 on kernel 6.12.118.
