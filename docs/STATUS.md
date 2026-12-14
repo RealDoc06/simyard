@@ -238,6 +238,20 @@ inactive, no phone process, patch set on, scripts 27 of 27 unchanged). Same froz
 210 minutes, no sudo. The agent also writes a settled check (per-phone disk growth and disk wait per window)
 so a repeat of run 1's problem would show at once.
 
+**Run 2 ran 07:30:15 to 08:58:55 UTC (89 minutes) and ended by itself: PASS, 29 samples valid, 1 excluded,
+memory fixed, steal 0.0 to 0.1%, no forced pool down.** Raw files in `bench/lab-final/run/` (367 files, my
+check at 09:03 UTC: manifest OK except the two files the devbox rerun rewrites, 0 runtime-path lines). The
+phones stayed settled (largest change 7.5 MB), so run 1's problem is gone. The one excluded sample is a stock
+boot that x86Sim itself restarted after a stall. **Not approved yet; Neon is reading the raw files.** What the
+table says before his ruling, stock against simyard: three released phones 22.3 against 1.1 s/min host CPU
+(3 of 3 frozen in 55 s); tap 3.18 against 2.00 s; warm boot of one phone 74.6 against 72.6 s; fixed disk
+15.47 GB both; total with three phones 22.6 GB both. **Against simyard, and this time on settled phones:**
+three held phones 19.3 against 30.5 s/min; one held plus two released 11.9 against 24.2 s/min; RAM for the
+first phone 2185 against 2392 MiB and for three phones 4610 against 5189 MiB; third phone boot 80.2 against
+109.7 s; screen read 0.79 against 1.08 s. I asked Neon which patch or process causes the held cost and the
+RAM cost, as far as the files show. Lab idle since 08:58:55 UTC, `~/sy/b` on the stock launcher, timers still
+stopped.
+
 **Background, the question as it stood (2026-12-13 14:20 UTC): may I set `balloon: 0` on VM 122?** Neon's ruling today: every timing, RAM and page-cache comparison (the
 SquashFS experiment, all new `docs/BENCHMARKS.md` numbers, the final table) waits until the lab VM has fixed
 memory. What the balloon cost today: it took 5.2 GB during the cache probe (24.0 to 18.8 GB, 176 of 189
