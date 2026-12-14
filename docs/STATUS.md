@@ -154,6 +154,14 @@ has none (its trees are synced copies). The speed agent stopped instead of impro
 merge, patch set unchanged); the prep claim grows to 60 minutes because the build alone took 8 minutes
 last time and a cold boot 7 to 10. He also confirmed that the translated-code follow-up stays closed: the
 disk line is finished. Second prep window starts after the gap (no earlier than 03:23:28 UTC) on my word.
+Second prep window ran 03:24:10 to 03:34:23 UTC and stopped itself after step 6, clean. Done: main cloned
+on the lab at 5c3b14eb, the runtime mounted for `~/sy/b` (left mounted), the patch set built into that home
+in 8 min 11 s and matching, Counter's bundle id confirmed. **Why it stopped: `~/sy/b` has no pool phones at
+all** (an earlier run's end removed them), so the three phones have to be made from nothing, which the
+approved list did not cover; the speed agent did not improvise. With Neon now: how to create the pool
+(time needed, and whether each new phone gets one extra unmeasured boot so no phone's slow first or second
+boot lands in a column of the table). Logs in `bench/lab-final/prep-run/try2/`. Next window no earlier than
+03:49:23 UTC.
 
 **Background, the question as it stood (2026-12-13 14:20 UTC): may I set `balloon: 0` on VM 122?** Neon's ruling today: every timing, RAM and page-cache comparison (the
 SquashFS experiment, all new `docs/BENCHMARKS.md` numbers, the final table) waits until the lab VM has fixed
