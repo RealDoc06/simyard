@@ -289,6 +289,10 @@ still `balloon: 0`. Left on the lab: raw listings with runtime paths (not copied
 boot's stall folder. **Waiting on Doc (09:18 UTC):** whether to run Neon's 10-minute per-process look at
 held phones (read-only) to prove or clear patch 0021 as the cause of the held-phone RAM and CPU cost.
 
+**PR #86 merged at 09:22 UTC: footnote 5 in BENCHMARKS now states where the one-time growth sits.** Neon
+asked for one change first (exact decimals, "no bucket outside it"), the Opus author applied his clause, he
+approved at 22f6bff0. No agent is running; nothing is running on the lab or on devbox for this work.
+
 **Background, the question as it stood (2026-12-13 14:20 UTC): may I set `balloon: 0` on VM 122?** Neon's ruling today: every timing, RAM and page-cache comparison (the
 SquashFS experiment, all new `docs/BENCHMARKS.md` numbers, the final table) waits until the lab VM has fixed
 memory. What the balloon cost today: it took 5.2 GB during the cache probe (24.0 to 18.8 GB, 176 of 189
