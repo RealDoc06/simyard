@@ -115,6 +115,16 @@ action could still be running (would favour the before column); the fps row must
 second, with the padded 30 fps only as a check; the Counter app's button was matched by a wrong label, so
 the tap row would have been empty. Round 2 is with the speed agent, together with the exact command list
 for a 30-minute prep window on `~/sy/b`.
+Round 2 of the final-table scripts went to Neon at 02:35 UTC (27 files, hashes checked by me; author's
+numbers 166, 96 and 36 stub checks with 0 failures, 34 of 34 mutations caught), with the prep command list.
+**The SquashFS comparison ran 23:46:36 to 02:33:45 UTC and ended by itself: 97 criteria pass, 0 fail, no
+forced pool down, memory fixed throughout, home c restored exactly.** Raw files in `bench/lab-r22/raw-r2-2c/`
+(122 files, manifest matches, 0 runtime-path lines; 40 files stay on the lab). **The script's verdict is DROP
+for both SquashFS variants:** the images are no smaller than Apple's compressed image (128k blocks 0.20 GB
+larger, 256k blocks 0.04 GB smaller), and first app launches are slower (Settings 65 s and 44 s against
+35 s). The one gain is the runtime daemon's CPU (38 to 40 s against 100 s per run). Not interpreted by me:
+Neon is reading the raw files and rules on the verdict, on what is left of the disk plan, and on the final
+table's SquashFS note. Lab idle since 02:33:45 UTC.
 
 **Background, the question as it stood (2026-12-13 14:20 UTC): may I set `balloon: 0` on VM 122?** Neon's ruling today: every timing, RAM and page-cache comparison (the
 SquashFS experiment, all new `docs/BENCHMARKS.md` numbers, the final table) waits until the lab VM has fixed
