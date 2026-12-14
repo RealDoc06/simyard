@@ -188,6 +188,19 @@ both arms (simyard main first, then stock x86Sim v0.12.0) on the same three phon
 to 115 minutes. After it: fetch, the table rebuilt on devbox with the SquashFS note, Neon reads the raw
 files, then one PR for `docs/BENCHMARKS.md` and the table goes to Doc. Still mine: start the four lab
 timers again when the campaign ends.
+**The final window ran 05:12:10 to 06:41:31 UTC (89 minutes) and ended by itself: PASS, 30 samples valid,
+none excluded, memory fixed, steal 0.0 to 0.1%, no forced pool down.** Raw files in `bench/lab-final/run/`
+(366 files, 0 runtime-path lines, 2 stay on the lab). **The table exists but is not final: I found an order
+effect in the raw files and put it to Neon before anything goes into `docs/BENCHMARKS.md`.** The simyard
+arm ran first, on phones made two hours earlier, and during it each phone's folder grew by about 0.85 GB
+(0.7 to 1.55 GB); during the stock arm, second on the same phones, they grew by 7 to 15 MB. So the simyard
+arm measured phones still doing one-time first-run work (disk wait 56.8 s/min against 4.0), and the rows
+for held CPU, load, RAM and the second and third phone's boot penalise simyard for the phones' age.
+Rows that do not depend on that: released phones freeze (3 of 3 in 33 s; host CPU 0.9 against 10.9 s/min
+on stock), warm boot of one phone the same (72.8 against 72.4 s), screen and tap faster (0.77 and 2.03 s
+against 1.01 and 3.00 s), fixed disk the same (15.47 GB), total with three phones the same (22.6 GB).
+Neon reads the raw files and decides: table with caveats, or a rerun now that the phones are settled.
+Lab idle since 06:41:31 UTC; `~/sy/b` is on the stock launcher; timers still stopped.
 
 **Background, the question as it stood (2026-12-13 14:20 UTC): may I set `balloon: 0` on VM 122?** Neon's ruling today: every timing, RAM and page-cache comparison (the
 SquashFS experiment, all new `docs/BENCHMARKS.md` numbers, the final table) waits until the lab VM has fixed
