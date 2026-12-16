@@ -1,6 +1,17 @@
 # Status
 
 ## Blocked / needs Doc
+**Doc said at 22:58 UTC on 2026-12-16: "yes go ahead, drop ios 27.2 too". devbox moves to x86Sim v0.12.0 now
+(written before acting).** devbox rebooted on 2026-12-15 19:06 UTC, so no phone runs, nothing is mounted and
+all three pool phones are free and reset; 16 GB free. I do this myself, in this order, only under
+`~/.local/share/simyard`: (1) delete the old pool phones and templates (`x86sim/data/var`, 6.6 GB), the
+iOS 27.2 runtime (7.8 GB) and its translation cache (`x86sim/cache/jc-24B8117`, 5.4 GB); (2)
+`simyard setup x86sim`, `simyard setup patches` (4 build jobs), mount iOS 27.3 beta 2, take a phone through
+the registered MCP tools; (3) only when that phone works: delete x86Sim v0.10.2, old phone working files,
+`tmp` and the pinned copy `worktrees/live`. Kept: the 27.3 runtime, the iOS SDK, the Swift toolchain,
+Xcode's parts, `bench`, `src`, `tools`, `fidelity`, the Apple ID files. No sudo planned; no T3 Code setting
+changes (the registered server already points at this checkout).
+
 **simyard on devbox has been broken for every T3 Code thread since 2026-12-11 14:05 (found 2026-12-13
 11:20). My mistake.** I wrote here that the checkout in `/home/doc/code/simyard` stays at d18a0e9 and I
 never checked it. It did not stay: something fast-forwards that checkout about 30 s after every push to
