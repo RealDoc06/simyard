@@ -12,6 +12,30 @@ the registered MCP tools; (3) only when that phone works: delete x86Sim v0.10.2,
 Xcode's parts, `bench`, `src`, `tools`, `fidelity`, the Apple ID files. No sudo planned; no T3 Code setting
 changes (the registered server already points at this checkout).
 
+**Done at 23:38 UTC on 2026-12-16: devbox runs x86Sim v0.12.0 with main's patch set; phones work through the
+registered MCP tools again; builds do not yet (needs Doc, below).** No sudo, no T3 Code setting changed.
+- Deleted as planned: old pools, iOS 27.2 and its cache, then (after the phone check) the v0.10.2 AppImage,
+  `x86sim/xdg-cache/x86sim`, the working folders of pools that no longer exist, old crash notes and boot logs
+  in `x86sim/cache`, 441 old `tmp` entries, and the pinned copy `worktrees/live` (`git worktree remove`).
+  `setup patches` itself removed the v0.10.2 payload. simyard's folder went from 48 GB to 30 GB; devbox has
+  32 GB free.
+- `simyard setup x86sim`: v0.12.0 downloaded, checksum verified. `simyard setup patches` (4 jobs): 8 min 41 s,
+  exit 0, stamp `simyard-v1:59abac3a...` (the same set as main and the lab), shims openurl and simax built.
+  Its log has 6 error-word hits, all crate names (thiserror, regex-syntax).
+- First cold take (CLI): 21 min 45 s (pool template, translation cache 4.8 GB, first boot); load about 14
+  during it and for some minutes after, then 0.7. Through the MCP tools: `ls`, `take`, `screenshot`,
+  `screen`, `tap` (Settings opened), `release`, a second warm `take`, `release`. Pool `s41120f3`, one
+  iPhone 17 Pro on iOS 27.3 beta 2, now free. Logs and both screenshots: `bench/devbox-v12/`.
+- **Open, needs Doc: `simyard_build` fails** ("xtool: commit 0a2b5d077 installed, x86Sim pins 7a243e2f7").
+  The app toolchain from 2026-12-04 sits in Doc's home, not in simyard's folder (`~/.local/bin/xtool`, a link
+  into `~/.local/lib/omarchy-apple-dev`), so the fix (`simyard setup toolchain`) would build xtool in
+  `~/.cache/omarchy-apple-dev`, install it in `~/.local/lib/omarchy-apple-dev` and re-point that link. The
+  iOS SDK's stamp already matches the new pin, so no Xcode download. I do not write in Doc's home without
+  his word.
+- Seen in `setup status`: Apple now offers iOS 27.3 final (24C64); devbox has beta 2 (24C5049d), which every
+  lab number was measured on. The stored Apple sign-in has expired (only needed to download Xcode).
+- The old paragraph below ("broken since 2026-12-11") is closed by this; the pinned copy it mentions is gone.
+
 **simyard on devbox has been broken for every T3 Code thread since 2026-12-11 14:05 (found 2026-12-13
 11:20). My mistake.** I wrote here that the checkout in `/home/doc/code/simyard` stays at d18a0e9 and I
 never checked it. It did not stay: something fast-forwards that checkout about 30 s after every push to
@@ -491,7 +515,8 @@ One switch only you can flip, and two things to know:
 - `upstream-watch` (daily): compares the pins in `upstream.json` (x86Sim release, Darling, dynarmic and
   metal2vulkan fork heads) with upstream and keeps one rolling issue open while any pin is behind.
 - `runtime-watch` (daily): publishes `runtimes.json` on the `data` branch and opens an issue per new iOS runtime.
-- x86Sim v0.10.2 and the iOS 27.2 (24B8117) DMG are installed under `~/.local/share/simyard/`.
+- x86Sim v0.10.2 and the iOS 27.2 (24B8117) DMG were installed under `~/.local/share/simyard/` (replaced on
+  2026-12-16 by v0.12.0 with iOS 27.3 beta 2 only; see the top of this file).
   A read-only APFS FUSE mount with a writable FUSE overlay exposes the runtime in the stock layout.
   The first headless, high-fidelity boot reached the iPhone 17 Pro home screen in 11 min 56 s.
 - Milestone 1 measured cold and AOT boots, single and paired PSS, idle CPU, and native-size CPU
