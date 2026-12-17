@@ -1,6 +1,12 @@
 # Status
 
 ## Blocked / needs Doc
+**Doc said at 12:19 UTC on 2026-12-17: "just leave latest version of ios, you can delete old xtool and caches". Doing
+it now (written before acting).** (1) `simyard runtime rm 24C5049d`: iOS 27.3 beta 2, its pool `s41120f3`
+and its translation cache; iOS 27.3 final (24C64) and pool `s60f84d6` stay. (2) In Doc's home, only what the
+toolchain step made: `~/.cache/omarchy-apple-dev` (2.5 GB build cache) and the old
+`~/.local/lib/omarchy-apple-dev/xtool-0a2b5d07...` (218 MB). The new xtool folder and the links stay.
+
 **Doc said at 03:11 UTC on 2026-12-17: "yes, run the xtool update and install ios 27.3 final too". Doing both now
 (written before acting).** (1) `simyard setup toolchain`: writes in Doc's home, only where the 2026-12-04
 install already lives: builds xtool at x86Sim's pin in `~/.cache/omarchy-apple-dev`, installs it in
