@@ -1,6 +1,15 @@
 # Status
 
 ## Blocked / needs Doc
+**Doc said at 03:11 UTC on 2026-12-17: "yes, run the xtool update and install ios 27.3 final too". Doing both now
+(written before acting).** (1) `simyard setup toolchain`: writes in Doc's home, only where the 2026-12-04
+install already lives: builds xtool at x86Sim's pin in `~/.cache/omarchy-apple-dev`, installs it in
+`~/.local/lib/omarchy-apple-dev`, re-points the link `~/.local/bin/xtool`; x86Sim may also refresh its other
+pinned tools there (`~/.local/bin/ipsw`, `rcodesign`). The rustup step is not part of it. (2)
+`simyard runtime install 24C64` (iOS 27.3 final, about 8 GB from Apple, under `~/.local/share/simyard`).
+iOS 27.3 beta 2 stays until Doc says otherwise. No sudo planned. Then: build and run `examples/Counter`
+through the MCP tools.
+
 **Doc said at 22:58 UTC on 2026-12-16: "yes go ahead, drop ios 27.2 too". devbox moves to x86Sim v0.12.0 now
 (written before acting).** devbox rebooted on 2026-12-15 19:06 UTC, so no phone runs, nothing is mounted and
 all three pool phones are free and reset; 16 GB free. I do this myself, in this order, only under
