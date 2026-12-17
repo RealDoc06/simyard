@@ -10,6 +10,26 @@ pinned tools there (`~/.local/bin/ipsw`, `rcodesign`). The rustup step is not pa
 iOS 27.3 beta 2 stays until Doc says otherwise. No sudo planned. Then: build and run `examples/Counter`
 through the MCP tools.
 
+**Done at 04:02 UTC on 2026-12-17: devbox builds and runs apps again, on iOS 27.3 final.** No sudo, no T3 Code
+setting changed.
+- `simyard setup toolchain`: 18 min 30 s, exit 0, 0 error words in its log. xtool is at x86Sim's pin
+  (7a243e2f7); `setup status` shows every build piece ok. In Doc's home it changed: the link
+  `~/.local/bin/xtool`, the link `~/.local/bin/pod` (same target as before), a new
+  `~/.local/lib/omarchy-apple-dev/xtool-7a243e2f...`, and a new build cache `~/.cache/omarchy-apple-dev`
+  (2.5 GB). The old xtool folder (218 MB) is still there. I was wrong above about Rust: the step does run a
+  Rust check, but it reported "ready" and changed nothing (the iOS targets date from 2026-12-04).
+- `simyard runtime install 24C64`: 8.9 GB downloaded and unpacked in 3 min 14 s, exit 0, 0 error words.
+- First take on 24C64 (CLI): 21 min 24 s; pool `s60f84d6`, phone `s60f84d6-1` (iPhone 17 Pro).
+- Through the MCP tools on that phone: `build` with run of `examples/Counter` built and installed the app,
+  but **its first launch died within 1.1 s** (no crash record); `launch` right after worked. Then `tap`
+  (Count 0 to 1), `type` ("hello" echoed), `scroll`, `record_start`/`record_stop` (1206x2622 H.264, 30 fps,
+  1151 frames, 38 s), `screenshot`, `release`. Files in `bench/devbox-v12/`. The died first launch was seen
+  once; not looked into yet.
+- devbox now: 15 GB free, two pools held in memory (about 3 GB available of 9.9). iOS 27.3 beta 2 (runtime
+  8.4 GB, its cache about 5 GB, its pool about 3 GB) is still installed; dropping it is Doc's call.
+- My slip: a `du` I started walked the mounted beta 2 runtime while phones were up (my own rule says not
+  to); I stopped it after 2 minutes. Both phones were free at the time.
+
 **Doc said at 22:58 UTC on 2026-12-16: "yes go ahead, drop ios 27.2 too". devbox moves to x86Sim v0.12.0 now
 (written before acting).** devbox rebooted on 2026-12-15 19:06 UTC, so no phone runs, nothing is mounted and
 all three pool phones are free and reset; 16 GB free. I do this myself, in this order, only under
