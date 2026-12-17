@@ -7,6 +7,19 @@ and its translation cache; iOS 27.3 final (24C64) and pool `s60f84d6` stay. (2) 
 toolchain step made: `~/.cache/omarchy-apple-dev` (2.5 GB build cache) and the old
 `~/.local/lib/omarchy-apple-dev/xtool-0a2b5d07...` (218 MB). The new xtool folder and the links stay.
 
+**Done at 12:21 UTC on 2026-12-17: devbox has only iOS 27.3 final (24C64), one pool (`s60f84d6`, one iPhone 17 Pro,
+free); 33G free on disk, 3777 MB of RAM available.** No sudo, no T3 Code setting changed.
+- `simyard runtime rm 24C5049d` first refused ("Phones still run on 24C5049d: s41120f3-1"): a free pool phone
+  counts as running and simyard has no command that stops a pool. I stopped that pool with x86Sim's own
+  non-forced `pool down --pool s41120f3` (through `src/x86sim.ts`, no new script), then the removal ran: exit
+  0, runtime, pool and `jc-24C5049d` gone. Two empty working folders of that pool were left in
+  `x86sim/cache`; removed by hand. **Product gap to fix later:** `runtime rm` should stop free phones itself.
+- In Doc's home: `~/.cache/omarchy-apple-dev` and the old xtool folder deleted, after checking that
+  `~/.local/bin/xtool` points at the new one. `setup status` still shows every build piece ok.
+- Check after the deletions, through the MCP tools: `take`, `build` with run of `examples/Counter` (the app
+  came up at Count 0; the first-launch death from the earlier run did not repeat), `release`. The build may
+  have reused earlier build products, so this proves the toolchain runs, not a from-scratch build.
+
 **Doc said at 03:11 UTC on 2026-12-17: "yes, run the xtool update and install ios 27.3 final too". Doing both now
 (written before acting).** (1) `simyard setup toolchain`: writes in Doc's home, only where the 2026-12-04
 install already lives: builds xtool at x86Sim's pin in `~/.cache/omarchy-apple-dev`, installs it in
