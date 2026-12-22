@@ -5,6 +5,18 @@
 problem, using opus 5.6". Running `chmod g-w /home/doc/.t3` now (written before acting);** that one folder,
 nothing below it. Undo: `chmod g+w /home/doc/.t3`.
 
+**00:34 UTC on 2026-12-22: simyard phones work in T3 Code's Device panel on devbox.** `/home/doc/.t3` is now
+`drwxr-xr-x`. Checked through T3 Code's own tools: `device_open` leased "iPhone 17 Pro, iOS 27.3" from the
+Simlock host (simyard phone `s60f84d6-1`), `device_screenshot` returned the Home screen at 1206x2622,
+agent-device `open com.apple.Preferences` (46.7 s), `snapshot -i`, `press` on General (2.4 s, the screen moved
+to General); the gateway started its H.264 encoder, so a panel viewer was connected. Not checked by me: what
+the live video looks like in the panel and touch from the panel (Doc's eyes and hands). Seen: the snapshot
+right after the press still showed the previous screen (the known "screen returned before the app settled"
+flaw). No T3 Code thread opened: the chmod was enough here. The cause stays upstream (T3 Code's `~/.t3` is
+group-writable under umask 002 and its agent-device 0.22.0 refuses that); reporting it is Doc's call.
+The phone is left open in the panel for Doc to try; the lease ends after 60 minutes or with "Return device
+to the pool". The gateway is a transient service and does not survive a reboot.
+
 **00:31 UTC on 2026-12-22: Doc added the Simlock source himself; the panel lists the phone, opening it fails on a
 folder permission.** Doc's settings: Simlock host at `http://127.0.0.1:7381`, devbox token ("Accepted as
 simyard"), 1 device, 60 minutes. `device_list` now shows host "Simlock" with "iPhone 17 Pro, iOS 27.3".
