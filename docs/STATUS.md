@@ -1,6 +1,15 @@
 # Status
 
 ## Blocked / needs Doc
+**00:31 UTC on 2026-12-22: Doc added the Simlock source himself; the panel lists the phone, opening it fails on a
+folder permission.** Doc's settings: Simlock host at `http://127.0.0.1:7381`, devbox token ("Accepted as
+simyard"), 1 device, 60 minutes. `device_list` now shows host "Simlock" with "iPhone 17 Pro, iOS 27.3".
+`device_open` fails before it reaches the gateway: T3 Code's agent-device 0.22.0 refuses its state folder
+`~/.t3/userdata/device/simlock/...` because `/home/doc/.t3` is group-writable (`drwxrwxr-x doc:doc`; the
+folders below it are 0700, `/home/doc` is 0700, and group `doc` has no other member). Fix: `chmod g-w
+/home/doc/.t3`. That is T3 Code's folder, so it waits for Doc's word. Likely an upstream T3 Code bug on any
+machine with umask 002; a report there is Doc's call.
+
 **Doc said at 00:24 UTC on 2026-12-22: "yes, go ahead with the settings page". Doing it now (written before
 acting).** Through T3 Code's shared browser I open T3 Code's own Settings on devbox and change exactly
 three things: Labs "Simlock device hosts (alpha)" on; Devices "Use devices" on; Devices, Add source, Simlock
