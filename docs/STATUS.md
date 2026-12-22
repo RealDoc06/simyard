@@ -9,6 +9,16 @@ gone at the next reboot; stop with `systemctl --user stop simyard-gateway`), and
 what T3 Code's Simlock host asks for. The two switches in T3 Code's settings (Labs, Devices source) have no
 tool I can use; Doc flips them. Known and open: the gateway's lease gaps, issue #65.
 
+**Gateway up at 00:21 UTC on 2026-12-22; the Device panel now waits on Doc's two switches.** Service
+`simyard-gateway` is active on 127.0.0.1:7381 (linger is on; it is gone at a reboot). With the token:
+`/v1/identity` 200 (`simyard`, `agent`), `/v1/status` 200 (no enrolled phones), `/v1/catalog` 200 (iPhone 17
+Pro on 27.3); without the token 401. The three answers have the shape T3 Code's `SimlockDeviceHost.ts` decodes
+(read at t3code 4c4490d). Not checked: lease, stream and input against today's T3 Code (last checked
+2026-12-04 with `agent-device`; T3 Code now asks for agent-device 0.22.0); `device_list` shows no Simlock
+host yet. Doc's steps: Settings, Labs, "Simlock device hosts (alpha)" on; Settings, Devices, "Use devices" on;
+Add source, Simlock pool, URL `http://127.0.0.1:7381`, token from `~/.local/share/simyard/gateway.token`,
+1 lease, 60 minutes, environment devbox. Then I open a phone in the panel and check it.
+
 **Doc said at 12:19 UTC on 2026-12-17: "just leave latest version of ios, you can delete old xtool and caches". Doing
 it now (written before acting).** (1) `simyard runtime rm 24C5049d`: iOS 27.3 beta 2, its pool `s41120f3`
 and its translation cache; iOS 27.3 final (24C64) and pool `s60f84d6` stay. (2) In Doc's home, only what the
