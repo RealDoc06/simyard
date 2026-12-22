@@ -1,6 +1,10 @@
 # Status
 
 ## Blocked / needs Doc
+**Doc said at 00:32 UTC on 2026-12-22: "yes, run the chmod, if necessary, open a t3code thread investigating that
+problem, using opus 5.6". Running `chmod g-w /home/doc/.t3` now (written before acting);** that one folder,
+nothing below it. Undo: `chmod g+w /home/doc/.t3`.
+
 **00:31 UTC on 2026-12-22: Doc added the Simlock source himself; the panel lists the phone, opening it fails on a
 folder permission.** Doc's settings: Simlock host at `http://127.0.0.1:7381`, devbox token ("Accepted as
 simyard"), 1 device, 60 minutes. `device_list` now shows host "Simlock" with "iPhone 17 Pro, iOS 27.3".
