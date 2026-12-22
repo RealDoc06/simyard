@@ -1,6 +1,14 @@
 # Status
 
 ## Blocked / needs Doc
+**Doc said at 00:21 UTC on 2026-12-22: "then make it available on t3code". Starting the Device panel gateway
+(written before acting).** The MCP server is already registered for every T3 Code thread and works (checked
+today: take, screen, release). What is missing is the Device panel. I start `simyard gateway` on devbox as a
+transient user service named `simyard-gateway` (`systemd-run --user`, no unit file, loopback 127.0.0.1:7381,
+gone at the next reboot; stop with `systemctl --user stop simyard-gateway`), and check its answers against
+what T3 Code's Simlock host asks for. The two switches in T3 Code's settings (Labs, Devices source) have no
+tool I can use; Doc flips them. Known and open: the gateway's lease gaps, issue #65.
+
 **Doc said at 12:19 UTC on 2026-12-17: "just leave latest version of ios, you can delete old xtool and caches". Doing
 it now (written before acting).** (1) `simyard runtime rm 24C5049d`: iOS 27.3 beta 2, its pool `s41120f3`
 and its translation cache; iOS 27.3 final (24C64) and pool `s60f84d6` stay. (2) In Doc's home, only what the
