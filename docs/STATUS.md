@@ -8,6 +8,12 @@ pool (`http://127.0.0.1:7381`, the gateway token, 1 lease, 60 minutes). No setti
 nothing else in Settings is touched. The token passes through a tool call, so it lands in this thread's
 transcript on devbox; Doc knows.
 
+**00:26 UTC on 2026-12-22: not done, no setting changed.** T3 Code's shared browser is not signed in to the
+devbox environment: `http://localhost:3773/settings/labs` lands on "Pair with this environment". I asked Doc
+for a one-time pairing token through the secret card; the card closed unanswered when he asked whether I
+could use computer use on the Mac mini instead. This session has no computer-use tool. Tab closed. The gateway
+service stays up. Waiting on Doc: a pairing token, or his own three clicks.
+
 **Doc said at 00:21 UTC on 2026-12-22: "then make it available on t3code". Starting the Device panel gateway
 (written before acting).** The MCP server is already registered for every T3 Code thread and works (checked
 today: take, screen, release). What is missing is the Device panel. I start `simyard gateway` on devbox as a
