@@ -1,6 +1,13 @@
 # Status
 
 ## Blocked / needs Doc
+**Doc said at 00:24 UTC on 2026-12-22: "yes, go ahead with the settings page". Doing it now (written before
+acting).** Through T3 Code's shared browser I open T3 Code's own Settings on devbox and change exactly
+three things: Labs "Simlock device hosts (alpha)" on; Devices "Use devices" on; Devices, Add source, Simlock
+pool (`http://127.0.0.1:7381`, the gateway token, 1 lease, 60 minutes). No settings file is edited by hand,
+nothing else in Settings is touched. The token passes through a tool call, so it lands in this thread's
+transcript on devbox; Doc knows.
+
 **Doc said at 00:21 UTC on 2026-12-22: "then make it available on t3code". Starting the Device panel gateway
 (written before acting).** The MCP server is already registered for every T3 Code thread and works (checked
 today: take, screen, release). What is missing is the Device panel. I start `simyard gateway` on devbox as a
