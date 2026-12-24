@@ -165,6 +165,18 @@ simyard build --path examples/Counter --run
 simyard tap --ref @e9
 ```
 
+A Rust app with a build script of its own around `cargo`, such as a Tauri app whose plugins have Swift packages,
+gets the toolchain from `simyard rust-env`. It prints shell exports for `aarch64-apple-ios-sim`: the linker, the C
+and C++ compiler for cc-rs, bindgen's arguments, `SDKROOT` and an `xcrun` on `PATH`. To link by hand, call
+`$CC_aarch64_apple_ios_sim`. Set `IPHONEOS_DEPLOYMENT_TARGET` first for another minimum than iOS 17.0.
+
+```sh
+rustup target add aarch64-apple-ios-sim
+exports=$(simyard rust-env)     # on its own line: eval "$(simyard rust-env)" would hide a failure from set -e
+eval "$exports"
+cargo build --target aarch64-apple-ios-sim
+```
+
 [examples/Counter](examples/Counter) is a small SwiftUI app for checking input: a counter button, a text field
 that echoes what is typed, and a long list to scroll. Install takes one to two minutes on devbox; see
 [BENCHMARKS.md](docs/BENCHMARKS.md).
